@@ -195,7 +195,7 @@ function renderDirect(){
 
 function buildStatic(){
   $('stage').innerHTML = CFG.fixtures.map(f => `<div class="fx"><i id="fx_${f.id}" style="background:#1C232B"></i><span>${f.name}</span><span id="st_${f.id}" style="font-size:11px"></span></div>`).join('');
-  buttons($('src'), ['PC SOUND','PC MIC','PHONE MIC'], -1, i => { send({op:'source', value:['PC SOUND','PC MIC','PHONE MIC'][i]}); }, '#FFB000');
+  buttons($('src'), ['OFF','PC SOUND','PC MIC'], -1, i => { send({op:'source', value:[null,'PC SOUND','PC MIC'][i]}); }, '#FFB000');
   const ex = [['STAB ALL','#FF2E88'],['FLAG RUN','#35E0FF'],['STROBE','#F2F6FA'],['WHITE HIT','#F2F6FA'],['BUILD','#FFB000'],['DROP','#FF2E88'],['FREEZE','#7A5CFF'],['BLACKOUT','#FF4A3D']];
   $('execs').innerHTML = '';
   ex.forEach(([n,c]) => { const b = document.createElement('button'); b.textContent = n; b.style.color = c; b.onclick = () => send({op:'hit', name:n}); $('execs').appendChild(b); });
@@ -223,7 +223,7 @@ function connect(){
       $('audioErr').textContent = m.audio_error || '';
       const on = Object.values(m.status||{}).filter(s => s==='online' || s==='sim').length;
       $('link').textContent = on + '/' + Object.keys(m.status||{}).length;
-      document.querySelectorAll('#src button').forEach(b => { const a = b.textContent === m.source; b.classList.toggle('on', a); b.style.background = a ? '#FFB000' : ''; });
+      document.querySelectorAll('#src button').forEach(b => { const a = b.textContent === (m.source || 'OFF'); b.classList.toggle('on', a); b.style.background = a ? '#FFB000' : ''; });
     }
   };
   ws.onopen = () => { $('drv').style.color = ''; };

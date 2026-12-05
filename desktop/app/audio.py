@@ -61,6 +61,7 @@ class AudioInput:
         self.stop()
         self.source = source
         self.error = ""
+        self.det.level = 0.0
         if source in ("PC SOUND", "PC MIC"):
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, daemon=True)

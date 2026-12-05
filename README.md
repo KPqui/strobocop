@@ -27,7 +27,7 @@ It starts in **simulator** mode: nothing is sent to bulbs until `desktop\DATA\fi
 1. Close the Govee app on your phone (it can hold the Bluetooth connection).
 2. In the `desktop` folder, open a command window (type `cmd` in Explorer's address bar) and run
    `app\.venv\Scripts\python.exe app\ble_probe.py`. Each lamp blinks, then tries red, green and blue;
-   you type which colours you saw and a name. Govee sensors are skipped.
+   you answer y/n after each and type a name. Govee sensors are skipped.
 3. It writes `desktop\DATA\fixtures.json`. Start `Strobocop.bat` again: it replaces the running copy
    and drives the real lamps.
 

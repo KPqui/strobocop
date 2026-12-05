@@ -48,19 +48,18 @@ async def test(dev, model):
     print(f"\n=== {model}  [{dev.address}]")
     async with BleakClient(dev, timeout=20) as c:
         print("  This lamp now BLINKS 3 times, so you know which one it is.")
+        print("  Then it tries RED, GREEN and BLUE one after another; answer after each one.")
         await c.write_gatt_char(CHAR, POWER(True))
         await c.write_gatt_char(CHAR, BRIGHT)
         await blink(c)
-        print("  Now watching colours: it may turn RED, then GREEN, then BLUE (3 s each).")
+        works = []
         for letter, name, fn, rgb in VARIANTS:
-            # switch off and on between tries, so a colour that does not change is easy to spot
-            await c.write_gatt_char(CHAR, POWER(False)); await asyncio.sleep(0.8)
-            await c.write_gatt_char(CHAR, POWER(True))
             await c.write_gatt_char(CHAR, fn(*rgb))
-            print(f"    try {letter}: {name}")
-            await asyncio.sleep(3)
-    seen = input("  Which colours did you see? (e.g. red green, or none): ").lower()
-    works = [l for l, n, _, _ in VARIANTS if n.lower() in seen]
+            await asyncio.sleep(1)
+            ans = input(f"    try {letter}: did the lamp turn {name} just now? (y/n): ").strip().lower()
+            if ans.startswith(("y", "j")):
+                works.append(letter)
+            await c.write_gatt_char(CHAR, POWER(True))
     name = input("  Name for this lamp (e.g. Fensterbrett): ").strip() or model
     return {"name": name, "model": model, "address": dev.address, "color_cmd": works[0] if works else "", "works": works}
 

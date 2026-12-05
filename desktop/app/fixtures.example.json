@@ -1,0 +1,16 @@
+{
+  "_comment": "Copy to DATA/fixtures.json (the app does this on first start) and fill in the Bluetooth addresses. ble_probe.py prints them.",
+  "driver": "sim",
+  "fixtures": [
+    {"id": "fenstr", "name": "Fensterbrett", "model": "H600C", "address": "", "color_cmd": "B"},
+    {"id": "desk",   "name": "Desk",         "model": "H600C", "address": "", "color_cmd": "B"},
+    {"id": "shelf",  "name": "Shelf",        "model": "H600C", "address": "", "color_cmd": "B"},
+    {"id": "bed_l",  "name": "Bed left",     "model": "H6008", "address": "", "color_cmd": "B"},
+    {"id": "bed_r",  "name": "Bed right",    "model": "H6008", "address": "", "color_cmd": "B"}
+  ],
+  "groups": {
+    "A": {"name": "WINDOW", "fixtures": ["fenstr", "desk", "shelf"]},
+    "B": {"name": "BED",    "fixtures": ["bed_l", "bed_r"]},
+    "C": {"name": "ALL",    "fixtures": ["fenstr", "desk", "shelf", "bed_l", "bed_r"]}
+  }
+}

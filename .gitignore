@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+desktop/app/.venv/
+desktop/DATA/
+*.log

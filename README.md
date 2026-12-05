@@ -14,6 +14,7 @@ Design mockup: https://claude.ai/artifact/EfeLPNRMZ72GEwmJAX3DRK
 
 1. Download this repo (green **Code** button > Download ZIP) and unzip it somewhere, e.g. `Documents\Strobocop`.
 2. Double-click `desktop\Strobocop.bat`. The first start installs Python parts (a few minutes).
+   Every start checks GitHub and updates itself; your settings in `desktop\DATA` are never touched.
 3. Windows Firewall asks about Python: allow **Private networks** only. That lets your phone connect at home.
 4. The control page opens in your browser. The **PHONE REMOTE** box shows a link: open it on your phone
    (same Wi-Fi) and "Add to Home Screen". The link holds a pairing key, so other devices on the

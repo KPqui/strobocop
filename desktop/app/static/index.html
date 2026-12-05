@@ -144,6 +144,8 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
       <div class="row"><span class="lbl">MASTER</span><b class="ro" id="masterV"></b></div>
       <input type="range" id="master" min="0" max="100">
       <div class="ex" id="execs"></div>
+      <div class="row"><span>Snappy (faster, less exact when dim)</span><button class="b" id="snappy" style="min-height:34px;width:90px">OFF</button></div>
+      <button class="b" id="speedTest" style="min-height:40px">SPEED TEST · RED/BLUE 4× A SECOND FOR 4 S</button>
     </div>
 
     <div class="panel"><span class="lbl">PHONE REMOTE · OPEN ON YOUR PHONE (SAME WI-FI)</span><span id="phone"></span></div>
@@ -178,6 +180,7 @@ function render(){
   $('master').value = S.master; $('masterV').textContent = S.master + '%';
   // mood
   renderSleep();
+  $('snappy').textContent = S.snappy ? 'ON' : 'OFF'; $('snappy').style.background = S.snappy ? '#35E0FF' : ''; $('snappy').style.color = S.snappy ? '#050607' : '';
   $('bpmMode').textContent = S.rave.bpm_lock ? 'MANUAL' : 'AUTO';
   $('bpmMode').style.background = S.rave.bpm_lock ? '#FFB000' : ''; $('bpmMode').style.color = S.rave.bpm_lock ? '#050607' : '';
   // layers
@@ -336,6 +339,8 @@ function buildStatic(){
   $('tap').onclick = () => { const t = performance.now(); taps = taps.filter(x => t - x < 3000); taps.push(t);
     send({op:'tap'});
     if (taps.length >= 2) { const iv = (taps[taps.length-1] - taps[0]) / (taps.length - 1); set(['rave','bpm_lock'], true); set(['rave','bpm'], Math.round(600000 / iv) / 10); } };
+  $('snappy').onclick = () => set(['snappy'], !S.snappy);
+  $('speedTest').onclick = () => send({op:'hit', name:'SPEED TEST'});
   $('bpmMode').onclick = () => set(['rave','bpm_lock'], !S.rave.bpm_lock);
   $('dI').oninput = e => dApply({intensity:+e.target.value});
   [['mPer','period'],['mDep','depth'],['mSpr','spread'],['mRat','ratio'],['mIdx','index'],['mSts','step_s'],['mHit','hits'],['mStp','steps']]

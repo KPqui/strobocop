@@ -211,7 +211,8 @@ async def show_loop(app):
     n = 0
     while True:
         frame = ENGINE.frame()
-        await DRIVER.send(frame)
+        st = ENGINE.state
+        await DRIVER.send(frame, fast=bool(st.get("snappy")) or st["mode"] == "rave" or ENGINE.testing())
         n += 1
         if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
             await broadcast({"type": "frame",

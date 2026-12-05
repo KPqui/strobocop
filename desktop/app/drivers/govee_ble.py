@@ -12,7 +12,7 @@ import asyncio
 
 CHAR = "00010203-0405-0607-0809-0a0b0c0d2b11"
 KEEPALIVE = 2.0       # seconds; Govee drops idle connections
-GAP = 1 / 20          # at most 20 packets a second per bulb
+GAP = 0.025           # at most 40 packets a second per bulb; only the newest value is ever sent
 OFF_BELOW = 0.02      # level under 2% = lamp off
 
 
@@ -52,6 +52,9 @@ class _Bulb:
     def __init__(self, fx):
         self.fx = fx
         self.want = None
+        self.fast = False
+        self.changed = asyncio.Event()
+        self.sent_count = 0
         self.status = "offline"
 
     async def run(self):
@@ -65,33 +68,47 @@ class _Bulb:
                 self.status = "connecting"
                 async with BleakClient(addr, timeout=15) as c:
                     self.status = "online"
-                    sent_col, sent_bri, is_on = None, None, None
+                    sent_col, sent_bri, sent_fast, is_on = None, None, None, None
                     last = 0.0
                     loop = asyncio.get_running_loop()
-                    turn = 0
                     while c.is_connected:
-                        now = loop.time()
-                        pkt = None
+                        # wake as soon as a new value arrives (no fixed polling delay)
+                        try:
+                            await asyncio.wait_for(self.changed.wait(), timeout=KEEPALIVE / 2)
+                        except asyncio.TimeoutError:
+                            pass
+                        self.changed.clear()
+                        pkts = []
                         if self.want is not None:
                             col, bri = split(self.want)
                             on = bri / 100 >= OFF_BELOW
                             if on != is_on:
-                                pkt, is_on = power(on), on
+                                pkts.append(power(on))
+                                is_on = on
+                                sent_col = sent_bri = sent_fast = None
+                            if on and self.fast:
+                                # FAST: one packet per change, brightness baked into the colour
+                                rgb = tuple(int(v) for v in self.want)
+                                if sent_fast != rgb:
+                                    if sent_bri != 100:
+                                        pkts.append(brightness(100))
+                                        sent_bri = 100
+                                    pkts.append(colour(self.fx.get("color_cmd", "B"), *rgb))
+                                    sent_fast, sent_col = rgb, None
                             elif on:
-                                need_col = sent_col is None or sum(abs(a - b) for a, b in zip(col, sent_col)) > 9
-                                need_bri = sent_bri is None or abs(bri - sent_bri) >= 2
-                                # alternate so colour and brightness both keep up
-                                if need_col and (turn % 2 == 0 or not need_bri):
-                                    pkt, sent_col = colour(self.fx.get("color_cmd", "B"), *col), col
-                                elif need_bri:
-                                    pkt, sent_bri = brightness(bri), bri
-                                turn += 1
-                        if pkt is None and now - last > KEEPALIVE:
-                            pkt = packet(0xAA, 0x01)
-                        if pkt is not None:
-                            await c.write_gatt_char(CHAR, pkt, response=False)
-                            last = now
-                        await asyncio.sleep(GAP)
+                                if sent_col is None or sum(abs(a - b) for a, b in zip(col, sent_col)) > 3:
+                                    pkts.append(colour(self.fx.get("color_cmd", "B"), *col))
+                                    sent_col, sent_fast = col, None
+                                if sent_bri is None or abs(bri - sent_bri) >= 1:
+                                    pkts.append(brightness(bri))
+                                    sent_bri = bri
+                        if not pkts and loop.time() - last > KEEPALIVE:
+                            pkts.append(packet(0xAA, 0x01))
+                        for p in pkts:
+                            await c.write_gatt_char(CHAR, p, response=False)
+                            last = loop.time()
+                            self.sent_count += 1
+                            await asyncio.sleep(GAP)
             except Exception as ex:  # out of range, bulb off, phone app holding it...
                 self.status = "retrying: " + type(ex).__name__
             await asyncio.sleep(3)
@@ -111,10 +128,15 @@ class GoveeBleDriver:
     async def start(self):
         self.tasks = [asyncio.create_task(b.run()) for b in self.bulbs.values()]
 
-    async def send(self, frame):
+    async def send(self, frame, fast=False):
         for fid, rgb in frame.items():
-            if fid in self.bulbs:
-                self.bulbs[fid].want = tuple(int(v) for v in rgb)
+            b = self.bulbs.get(fid)
+            if b is None:
+                continue
+            rgb = tuple(int(v) for v in rgb)
+            if rgb != b.want or fast != b.fast:
+                b.want, b.fast = rgb, fast
+                b.changed.set()
 
     async def stop(self):
         for t in self.tasks:

@@ -10,7 +10,7 @@ class SimDriver:
     async def start(self):
         pass
 
-    async def send(self, frame):
+    async def send(self, frame, fast=False):
         pass
 
     async def stop(self):

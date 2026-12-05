@@ -41,6 +41,7 @@ def default_state():
                               # sync: lengths follow the tempo in musical steps instead of seconds
                               "sync": False, "period_beats": 16, "step_beats": 1}},   # assign: fixture_id -> {"type": "colour"|"white", "colour", "kelvin", "intensity"}
         "master": 85,
+        "snappy": False,          # True = one packet per change (faster, slightly less exact colours when dim)
         "blackout": False,
         "sleep": {
             "bedtime": "00:00",                     # lights are off from here
@@ -267,7 +268,12 @@ class Engine:
         self.fade = None
         self.state["sleep"]["asleep"] = False
 
+    def testing(self):
+        return time.monotonic() < getattr(self, "test_until", 0)
+
     def hit(self, name):
+        if name == "SPEED TEST":
+            self.test_until = time.monotonic() + 4
         if name == "WHITE HIT":
             self.flash_until = time.monotonic() + 0.12
         elif name == "BLACKOUT":
@@ -281,6 +287,9 @@ class Engine:
             return {f["id"]: (0, 0, 0) for f in self.fixtures}
         if time.monotonic() < self.flash_until:
             return {f["id"]: (255, 255, 255) for f in self.fixtures}
+        if self.testing():                     # red/blue at 4 flips a second: shows how fast the lamps follow
+            c = (255, 0, 0) if int(time.monotonic() * 4) % 2 else (0, 0, 255)
+            return {f["id"]: c for f in self.fixtures}
         if self.fade:
             t0, dur, start = self.fade
             u = (time.monotonic() - t0) / dur

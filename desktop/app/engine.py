@@ -37,7 +37,9 @@ def default_state():
         "direct": {"group": "C", "assign": {},
                    # gentle movement on top of the chosen colours
                    "motion": {"type": "STILL", "period": 20, "depth": 40, "spread": 90,
-                              "ratio": 1.5, "index": 2.0, "hits": 3, "steps": 8, "step_s": 1.0}},   # assign: fixture_id -> {"type": "colour"|"white", "colour", "kelvin", "intensity"}
+                              "ratio": 1.5, "index": 2.0, "hits": 3, "steps": 8, "step_s": 1.0,
+                              # sync: lengths follow the tempo in musical steps instead of seconds
+                              "sync": False, "period_beats": 16, "step_beats": 1}},   # assign: fixture_id -> {"type": "colour"|"white", "colour", "kelvin", "intensity"}
         "master": 85,
         "blackout": False,
         "sleep": {
@@ -67,6 +69,7 @@ def default_state():
         },
         "rave": {
             "bpm": 128.0,
+            "bpm_lock": False,        # True = typed/tapped tempo wins over the detected one
             "layers": [
                 {"on": True, "group": "A", "fx": 1, "trig": 0, "rate": 2, "sync": 0, "spread": 90, "decay": 180, "col": 0},
                 {"on": True, "group": "B", "fx": 0, "trig": 1, "rate": 1, "sync": 1, "spread": 0, "decay": 60, "col": 1},
@@ -171,6 +174,9 @@ def euclid(hits, steps):
     return [1 if (i * hits) % steps < hits else 0 for i in range(steps)]
 
 
+BEAT_DIVS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]          # in beats: 1/16 note ... 16 bars
+BEAT_LABELS = ["1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS"]
+
 MOTIONS = ["STILL", "DRIFT", "BREATHE", "ROTATE", "FM", "EUCLID"]
 
 
@@ -243,7 +249,7 @@ class Engine:
     def on_beat(self, bpm=None, downbeat=False):
         """Audio analysis calls this on each detected kick, to lock the step clock to the music."""
         now = time.monotonic()
-        if bpm:
+        if bpm and not self.state["rave"].get("bpm_lock"):
             self.state["rave"]["bpm"] = float(bpm)
         if downbeat:
             self.beat_phase_t = now
@@ -323,8 +329,16 @@ class Engine:
             rgb = kelvin_rgb(d.get("kelvin", 3000)) if d.get("type") == "white" else hex_rgb(d.get("colour", "#FFFFFF"))
             base.append((rgb, d.get("intensity", 70) / 100))
             kel.append(d.get("kelvin", 3000) if d.get("type") == "white" else None)
-        t = time.monotonic() - self.t0
-        typ, per = mo.get("type", "STILL"), max(1.0, float(mo.get("period", 20)))
+        typ = mo.get("type", "STILL")
+        if mo.get("sync"):
+            beat = 60 / max(30.0, float(self.state["rave"]["bpm"]))
+            t = time.monotonic() - self.beat_phase_t          # locked to the beat clock
+            per = max(0.1, beat * float(mo.get("period_beats", 16)))
+            step_len = max(0.05, beat * float(mo.get("step_beats", 1)))
+        else:
+            t = time.monotonic() - self.t0
+            per = max(1.0, float(mo.get("period", 20)))
+            step_len = max(0.2, float(mo.get("step_s", 1.0)))
         depth, spread = mo.get("depth", 40) / 100, math.radians(mo.get("spread", 90))
         out = {}
         for i, f in enumerate(self.fixtures):
@@ -357,7 +371,7 @@ class Engine:
                 lvl *= 1 - depth * 0.35 * (1 - m) / 2
             elif typ == "EUCLID":                    # gentle accents on an evenly spread rhythm
                 pat = euclid(int(mo.get("hits", 3)), max(1, int(mo.get("steps", 8))))
-                step_s = max(0.2, float(mo.get("step_s", 1.0)))
+                step_s = step_len
                 pos = t / step_s - i * (mo.get("spread", 90) / 360) * len(pat) / max(1, n)
                 st = int(math.floor(pos)) % len(pat)
                 since = (pos - math.floor(pos)) * step_s

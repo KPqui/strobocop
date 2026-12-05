@@ -47,7 +47,10 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
   <span class="mu" style="font:12px var(--mono)">v<span id="ver">-</span> · <span id="drv">-</span></span>
   <div class="tabs"><button class="direct" data-mode="direct">DIRECT</button><button class="mood" data-mode="mood">SUNDOWN</button><button class="rave" data-mode="rave">RAVE</button></div>
   <span style="flex:1"></span>
-  <span class="mu">BPM <b class="ro" id="bpm">--</b></span>
+  <span class="mu" style="display:flex;align-items:center;gap:6px">BPM
+    <input id="bpm" type="number" step="0.5" min="40" max="220" aria-label="tempo in BPM" style="width:84px;font:20px var(--mono);color:var(--am);background:var(--lo);border:1px solid var(--hi);padding:2px 4px">
+    <button class="b" id="tap" style="min-height:34px">TAP</button>
+    <button class="b" id="bpmMode" style="min-height:34px" title="AUTO follows the music, MANUAL keeps your tempo">AUTO</button></span>
   <span class="mu">LINK <b class="ro" id="link">--</b></span>
 </header>
 
@@ -69,8 +72,11 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
       <input type="range" id="dI" min="1" max="100">
       <span class="lbl" style="margin-top:6px">MOTION · GENTLE MOVEMENT ON ALL LAMPS</span>
       <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="mType"></div>
+      <div class="row"><span>Timing</span><span class="grid" style="grid-template-columns:repeat(2,110px)" id="mSync"></span></div>
       <div id="mParams" style="display:flex;flex-direction:column;gap:4px">
-        <div class="row" data-for="DRIFT BREATHE ROTATE FM"><span>Cycle length</span><b class="ro" id="mPerV"></b></div><input data-for="DRIFT BREATHE ROTATE FM" type="range" id="mPer" min="2" max="180">
+        <div class="row" data-for="DRIFT BREATHE ROTATE FM" data-sync="1"><span>Cycle length</span><b class="ro" id="mPbV"></b></div>
+        <div class="grid" data-for="DRIFT BREATHE ROTATE FM" data-sync="1" style="grid-template-columns:repeat(9,minmax(0,1fr))" id="mPb"></div>
+        <div class="row" data-for="DRIFT BREATHE ROTATE FM" data-sync="0"><span>Cycle length</span><b class="ro" id="mPerV"></b></div><input data-for="DRIFT BREATHE ROTATE FM" data-sync="0" type="range" id="mPer" min="2" max="180">
         <div class="row" data-for="DRIFT BREATHE FM EUCLID"><span>Depth</span><b class="ro" id="mDepV"></b></div><input data-for="DRIFT BREATHE FM EUCLID" type="range" id="mDep" min="0" max="100">
         <div class="row" data-for="DRIFT BREATHE FM EUCLID"><span>Spread across lamps</span><b class="ro" id="mSprV"></b></div><input data-for="DRIFT BREATHE FM EUCLID" type="range" id="mSpr" min="0" max="360" step="15">
         <div class="row" data-for="FM"><span>FM ratio (wobble speed)</span><b class="ro" id="mRatV"></b></div><input data-for="FM" type="range" id="mRat" min="0.1" max="4" step="0.05">
@@ -78,7 +84,9 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
         <div class="row" data-for="EUCLID"><span>Hits / steps</span><b class="ro" id="mEucV"></b></div>
         <div data-for="EUCLID" style="display:flex;gap:8px"><input type="range" id="mHit" min="1" max="16"><input type="range" id="mStp" min="2" max="16"></div>
         <div data-for="EUCLID" id="mEucDots" style="display:flex;gap:4px"></div>
-        <div class="row" data-for="EUCLID"><span>Step length</span><b class="ro" id="mStsV"></b></div><input data-for="EUCLID" type="range" id="mSts" min="0.25" max="4" step="0.05">
+        <div class="row" data-for="EUCLID" data-sync="0"><span>Step length</span><b class="ro" id="mStsV"></b></div><input data-for="EUCLID" data-sync="0" type="range" id="mSts" min="0.25" max="4" step="0.05">
+        <div class="row" data-for="EUCLID" data-sync="1"><span>Step length</span><b class="ro" id="mSbV"></b></div>
+        <div class="grid" data-for="EUCLID" data-sync="1" style="grid-template-columns:repeat(9,minmax(0,1fr))" id="mSb"></div>
       </div>
     </div>
 
@@ -170,6 +178,8 @@ function render(){
   $('master').value = S.master; $('masterV').textContent = S.master + '%';
   // mood
   renderSleep();
+  $('bpmMode').textContent = S.rave.bpm_lock ? 'MANUAL' : 'AUTO';
+  $('bpmMode').style.background = S.rave.bpm_lock ? '#FFB000' : ''; $('bpmMode').style.color = S.rave.bpm_lock ? '#050607' : '';
   // layers
   const gk = Object.keys(CFG.groups);
   $('layers').innerHTML = '';
@@ -270,7 +280,16 @@ function euclid(k, n){ k = Math.max(0, Math.min(k, n)); return Array.from({lengt
 function renderMotion(){
   const mo = S.direct.motion || (S.direct.motion = {type:'STILL', period:20, depth:40, spread:90, ratio:1.5, index:2, hits:3, steps:8, step_s:1});
   buttons($('mType'), L.motions || ['STILL','DRIFT','BREATHE','ROTATE','FM','EUCLID'], (L.motions || []).indexOf(mo.type), i => set(['direct','motion','type'], L.motions[i]), '#35E0FF');
-  document.querySelectorAll('#mParams [data-for]').forEach(el => el.classList.toggle('hide', !el.dataset.for.split(' ').includes(mo.type)));
+  const sy = mo.sync ? '1' : '0';
+  document.querySelectorAll('#mParams [data-for]').forEach(el => el.classList.toggle('hide', !el.dataset.for.split(' ').includes(mo.type) || (!!el.dataset.sync && el.dataset.sync !== sy)));
+  $('mSync').parentElement.classList.toggle('hide', mo.type === 'STILL');
+  buttons($('mSync'), ['FREE (SEC)','TEMPO'], mo.sync ? 1 : 0, i => set(['direct','motion','sync'], i === 1), '#FFB000');
+  const lab = L.beat_labels || [], dv = L.beat_divs || [];
+  buttons($('mPb'), lab, dv.indexOf(+mo.period_beats), i => set(['direct','motion','period_beats'], dv[i]), '#FFB000');
+  buttons($('mSb'), lab, dv.indexOf(+mo.step_beats), i => set(['direct','motion','step_beats'], dv[i]), '#FFB000');
+  const sec = b => (60 / S.rave.bpm * b).toFixed(2) + 'S';
+  $('mPbV').textContent = (lab[dv.indexOf(+mo.period_beats)] || '') + ' = ' + sec(mo.period_beats);
+  $('mSbV').textContent = (lab[dv.indexOf(+mo.step_beats)] || '') + ' = ' + sec(mo.step_beats);
   const v = (id, val, txt) => { if (document.activeElement !== $(id)) $(id).value = val; $(id + 'V') && ($(id + 'V').textContent = txt); };
   v('mPer', mo.period, mo.period + 'S'); v('mDep', mo.depth, mo.depth + '%'); v('mSpr', mo.spread, mo.spread + '°');
   v('mRat', mo.ratio, (+mo.ratio).toFixed(2)); v('mIdx', mo.index, (+mo.index).toFixed(1)); v('mSts', mo.step_s, (+mo.step_s).toFixed(2) + 'S');
@@ -312,6 +331,12 @@ function buildStatic(){
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => set(['mode'], b.dataset.mode));
   $('master').oninput = e => set(['master'], +e.target.value);
   $('dK').oninput = e => dApply({type:'white', kelvin:+e.target.value});
+  $('bpm').onchange = e => { const v = Math.max(40, Math.min(220, +e.target.value || 120)); set(['rave','bpm_lock'], true); set(['rave','bpm'], v); };
+  let taps = [];
+  $('tap').onclick = () => { const t = performance.now(); taps = taps.filter(x => t - x < 3000); taps.push(t);
+    send({op:'tap'});
+    if (taps.length >= 2) { const iv = (taps[taps.length-1] - taps[0]) / (taps.length - 1); set(['rave','bpm_lock'], true); set(['rave','bpm'], Math.round(600000 / iv) / 10); } };
+  $('bpmMode').onclick = () => set(['rave','bpm_lock'], !S.rave.bpm_lock);
   $('dI').oninput = e => dApply({intensity:+e.target.value});
   [['mPer','period'],['mDep','depth'],['mSpr','spread'],['mRat','ratio'],['mIdx','index'],['mSts','step_s'],['mHit','hits'],['mStp','steps']]
     .forEach(([id,k]) => $(id).oninput = e => set(['direct','motion',k], +e.target.value));
@@ -340,7 +365,7 @@ function connect(){
     else if (m.type === 'frame') {
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = c; el.style.boxShadow = `0 0 40px 10px ${c}`; } }
       for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) el.textContent = s; }
-      $('bpm').textContent = m.bpm.toFixed(1);
+      if (document.activeElement !== $('bpm')) $('bpm').value = (+m.bpm).toFixed(1);
       if (m.sleep) { $('slSunset').textContent = m.sleep.sunset; $('slHead').style.left = 'calc(' + Math.max(0, Math.min(1, m.sleep.u))*100 + '% - 1px)';
         $('slNow').textContent = m.sleep.fade_left ? 'FADING · ' + Math.ceil(m.sleep.fade_left/60) + ' MIN LEFT' : (m.sleep.asleep ? 'ASLEEP · CANCEL = LIGHTS BACK' : m.sleep.u < 0 ? 'BEFORE SUNSET' : m.sleep.u > 1 ? 'AFTER BEDTIME · LIGHTS OFF' : 'NOW ' + Math.round(m.sleep.u*100) + '%'); }
       $('drv').textContent = m.blackout ? 'BLACKOUT · TAP BLACKOUT TO TURN ON' : (CFG.driver === 'sim' ? 'SIMULATOR' : 'LIVE LAMPS');

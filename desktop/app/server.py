@@ -52,6 +52,8 @@ def load_state():
             for k in ("direct", "sleep"):
                 base.setdefault(k, E.default_state()[k])
             base["direct"].setdefault("motion", E.default_state()["direct"]["motion"])
+            for k, v in E.default_state()["direct"]["motion"].items():
+                base["direct"]["motion"].setdefault(k, v)
             return base
         except Exception:
             pass
@@ -159,7 +161,7 @@ async def ws_handler(request):
     CLIENTS.add(ws)
     await ws.send_json({"type": "hello", "version": VERSION, "state": ENGINE.state, "config": CFG,
                         "phone_url": f"http://{lan_ip()}:{PORT}/?k={KEY}", "lists": {
-                            "fx": E.FX, "motions": E.MOTIONS, "triggers": E.TRIGGERS, "sync": E.SYNC, "ease": E.EASE, "colours": E.COLOURS}})
+                            "fx": E.FX, "motions": E.MOTIONS, "beat_divs": E.BEAT_DIVS, "beat_labels": E.BEAT_LABELS, "triggers": E.TRIGGERS, "sync": E.SYNC, "ease": E.EASE, "colours": E.COLOURS}})
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -175,6 +177,8 @@ async def ws_handler(request):
             elif op == "bed_now":
                 ENGINE.state["blackout"] = False
                 ENGINE.bed_now(m.get("minutes"))
+            elif op == "tap":
+                ENGINE.on_beat(downbeat=True)
             elif op == "cancel_fade":
                 ENGINE.cancel_fade()
             elif op == "source":

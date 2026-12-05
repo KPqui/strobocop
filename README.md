@@ -25,10 +25,11 @@ It starts in **simulator** mode: nothing is sent to bulbs until `desktop\DATA\fi
 ## Connect the bulbs
 
 1. Close the Govee app on your phone (it can hold the Bluetooth connection).
-2. Run `tools\ble_probe.py` (`py -m pip install bleak`, then `py tools\ble_probe.py`). Note each bulb's
-   address and which colour variant (A, B or C) worked.
-3. In `desktop\DATA\fixtures.json`: set `"driver": "govee_ble"`, fill in each `address` and `color_cmd`.
-4. Restart STROBOCOP.
+2. In the `desktop` folder, open a command window (type `cmd` in Explorer's address bar) and run
+   `app\.venv\Scripts\python.exe app\ble_probe.py`. Each lamp blinks, then tries red, green and blue;
+   you type which colours you saw and a name. Govee sensors are skipped.
+3. It writes `desktop\DATA\fixtures.json`. Start `Strobocop.bat` again: it replaces the running copy
+   and drives the real lamps.
 
 ## Layout
 
@@ -40,7 +41,7 @@ desktop/app/audio.py         kick detection from PC sound (loopback) or a mic
 desktop/app/drivers/         sim (no hardware) and govee_ble
 desktop/app/static/          the control page (PC and phone)
 desktop/DATA/                your settings, pairing key, log (not in git)
-tools/ble_probe.py           finds bulbs and tests Bluetooth control
+desktop/app/ble_probe.py     finds bulbs, tests them, writes DATA/fixtures.json
 ```
 
 ## Not done yet

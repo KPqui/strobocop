@@ -6,6 +6,7 @@ on the home Wi-Fi. Other devices on the network need the pairing key (in the pho
 """
 import asyncio
 import json
+import os
 import secrets
 import shutil
 import socket
@@ -103,6 +104,23 @@ async def index(request):
     return resp
 
 
+async def quit_handler(request):
+    if (request.remote or "") not in ("127.0.0.1", "::1"):
+        raise web.HTTPForbidden()
+    asyncio.get_running_loop().call_later(0.3, lambda: os._exit(0))
+    return web.Response(text="bye")
+
+
+def stop_old_instance():
+    """A second start replaces the running one (e.g. after setting up the lamps)."""
+    import urllib.request
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/quit", timeout=2).read()
+        time.sleep(1.5)
+    except Exception:
+        pass
+
+
 async def ws_handler(request):
     if not allowed(request):
         raise web.HTTPForbidden()
@@ -171,9 +189,11 @@ async def on_stop(app):
 
 
 def main():
+    stop_old_instance()
     app = web.Application()
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/api/quit", quit_handler)
     app.on_startup.append(on_start)
     app.on_cleanup.append(on_stop)
     if "--no-browser" not in sys.argv:

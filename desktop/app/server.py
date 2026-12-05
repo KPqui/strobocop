@@ -112,14 +112,40 @@ async def quit_handler(request):
     return web.Response(text="bye")
 
 
+def _port_busy():
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        return s.connect_ex(("127.0.0.1", PORT)) == 0
+    finally:
+        s.close()
+
+
 def stop_old_instance():
     """A second start replaces the running one (e.g. after setting up the lamps)."""
+    import subprocess
     import urllib.request
+    if not _port_busy():
+        return
     try:
         urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/quit", timeout=2).read()
         time.sleep(1.5)
     except Exception:
         pass
+    if not _port_busy() or os.name != "nt":
+        return
+    # an older STROBOCOP without /api/quit: end the Python process that holds our port, nothing else
+    try:
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=10).stdout
+        pids = {ln.split()[-1] for ln in out.splitlines() if f":{PORT} " in ln and "LISTENING" in ln}
+        for pid in pids:
+            info = subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/fo", "csv", "/nh"],
+                                  capture_output=True, text=True, timeout=10).stdout.lower()
+            if "python" in info:
+                subprocess.run(["taskkill", "/pid", pid, "/f"], capture_output=True, timeout=10)
+                print(f"stopped old STROBOCOP (pid {pid})")
+        time.sleep(1.5)
+    except Exception as ex:
+        print("could not stop the old copy:", ex)
 
 
 async def ws_handler(request):

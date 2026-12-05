@@ -18,7 +18,7 @@ h1{margin:0;font:900 22px/1 var(--mono);letter-spacing:3px;color:var(--cy);text-
 .mu{color:var(--mu)}
 .tabs{display:flex;border:2px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi)}
 .tabs button{width:100px;height:40px;border:0;background:var(--p3);color:var(--mu);font:800 12px var(--mono);letter-spacing:2px;cursor:pointer}
-.tabs button.on.mood{background:var(--am);color:var(--lo)}.tabs button.on.rave{background:var(--mg);color:var(--lo)}
+.tabs button.on.direct{background:var(--cy);color:var(--lo)}.tabs button.on.mood{background:var(--am);color:var(--lo)}.tabs button.on.rave{background:var(--mg);color:var(--lo)}
 main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;padding:14px 16px}
 @media (max-width:820px){main{grid-template-columns:1fr}}
 .panel{background:var(--p1);border:2px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);padding:12px;display:flex;flex-direction:column;gap:10px}
@@ -45,7 +45,7 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
 <header>
   <h1>STROBOCOP</h1>
   <span class="mu" style="font:12px var(--mono)">v<span id="ver">-</span> · <span id="drv">-</span></span>
-  <div class="tabs"><button class="mood" data-mode="mood">MOOD</button><button class="rave" data-mode="rave">RAVE</button></div>
+  <div class="tabs"><button class="direct" data-mode="direct">DIRECT</button><button class="mood" data-mode="mood">MOOD</button><button class="rave" data-mode="rave">RAVE</button></div>
   <span style="flex:1"></span>
   <span class="mu">BPM <b class="ro" id="bpm">--</b></span>
   <span class="mu">LINK <b class="ro" id="link">--</b></span>
@@ -56,6 +56,17 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
     <div class="panel">
       <div class="row"><span class="lbl">STAGE</span><span class="lbl" id="stepLbl"></span></div>
       <div class="stage" id="stage"></div>
+    </div>
+
+    <div class="panel" id="directPanel">
+      <div class="row"><span class="lbl">DIRECT · PICK LAMPS, THEN A COLOUR</span></div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr))" id="dTarget"></div>
+      <span class="lbl">COLOUR</span>
+      <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="dSwatch"></div>
+      <div class="row"><span>White · colour temperature</span><b class="ro" id="dKV"></b></div>
+      <input type="range" id="dK" min="2000" max="9000" step="100">
+      <div class="row"><span>Brightness</span><b class="ro" id="dIV"></b></div>
+      <input type="range" id="dI" min="1" max="100">
     </div>
 
     <div class="panel" id="ravePanel">
@@ -126,7 +137,9 @@ function render(){
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
   const rave = S.mode === 'rave';
   ['ravePanel','editor'].forEach(id => $(id).classList.toggle('hide', !rave));
-  $('moodPanel').classList.toggle('hide', rave);
+  $('moodPanel').classList.toggle('hide', S.mode !== 'mood');
+  $('directPanel').classList.toggle('hide', S.mode !== 'direct');
+  renderDirect();
   $('master').value = S.master; $('masterV').textContent = S.master + '%';
   // mood
   const mo = S.mood; $('prog').textContent = mo.program;
@@ -157,6 +170,29 @@ function render(){
   L.colours.forEach((c,i) => { const b = document.createElement('button'); b.className = 'b'; b.style.background = c; b.style.borderColor = i===ly.col ? '#F2F6FA' : '#050607'; b.setAttribute('aria-label','colour ' + c); b.onclick = () => set(P('col'), i); $('edCol').appendChild(b); });
 }
 
+let dSel = null;
+const SWATCH = ['#FF0000','#FF5A00','#FFB000','#FFE600','#9DFF3A','#00FF6A','#00E5FF','#0066FF','#3A00FF','#9B00FF','#FF00C8','#FF2E88'];
+function dTargets(){ return [...Object.entries(CFG.groups).map(([k,g]) => ({key:'g:'+k, name:g.name, ids:g.fixtures})), ...CFG.fixtures.map(f => ({key:'f:'+f.id, name:f.name, ids:[f.id]}))]; }
+function dCur(){ const t = dTargets().find(t => t.key === dSel) || dTargets()[dTargets().length > 0 ? 0 : 0]; return t; }
+function dGet(){ const t = dCur(); return (S.direct.assign[t.ids[0]]) || {type:'white', kelvin:3000, intensity:70}; }
+function dApply(patch){
+  const t = dCur(), a = Object.assign({}, S.direct.assign);
+  for (const id of t.ids) a[id] = Object.assign({type:'white', kelvin:3000, intensity:70}, a[id] || {}, patch);
+  set(['direct','assign'], a);
+}
+function renderDirect(){
+  if (!S.direct) S.direct = {group:'C', assign:{}};
+  const ts = dTargets(); if (!dSel) dSel = (ts.find(t => t.key === 'g:C') || ts[0]).key;
+  $('dTarget').innerHTML = '';
+  ts.forEach(t => { const b = document.createElement('button'); b.className = 'b' + (t.key===dSel ? ' on' : ''); b.textContent = t.name; if (t.key===dSel) { b.style.background = '#35E0FF'; b.style.borderColor = '#35E0FF'; } b.onclick = () => { dSel = t.key; render(); }; $('dTarget').appendChild(b); });
+  const d = dGet();
+  $('dSwatch').innerHTML = '';
+  SWATCH.forEach(c => { const b = document.createElement('button'); b.className = 'b'; b.style.background = c; b.style.minHeight = '48px'; b.setAttribute('aria-label', 'colour ' + c);
+    b.style.borderColor = (d.type === 'colour' && (d.colour||'').toUpperCase() === c) ? '#F2F6FA' : '#050607'; b.onclick = () => dApply({type:'colour', colour:c}); $('dSwatch').appendChild(b); });
+  $('dK').value = d.kelvin || 3000; $('dKV').textContent = (d.kelvin || 3000) + 'K' + (d.type === 'white' ? '' : ' (tap slider for white)');
+  $('dI').value = d.intensity || 70; $('dIV').textContent = (d.intensity || 70) + '%';
+}
+
 function buildStatic(){
   $('stage').innerHTML = CFG.fixtures.map(f => `<div class="fx"><i id="fx_${f.id}" style="background:#1C232B"></i><span>${f.name}</span><span id="st_${f.id}" style="font-size:11px"></span></div>`).join('');
   buttons($('src'), ['PC SOUND','PC MIC','PHONE MIC'], -1, i => { send({op:'source', value:['PC SOUND','PC MIC','PHONE MIC'][i]}); }, '#FFB000');
@@ -165,6 +201,8 @@ function buildStatic(){
   ex.forEach(([n,c]) => { const b = document.createElement('button'); b.textContent = n; b.style.color = c; b.onclick = () => send({op:'hit', name:n}); $('execs').appendChild(b); });
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => set(['mode'], b.dataset.mode));
   $('master').oninput = e => set(['master'], +e.target.value);
+  $('dK').oninput = e => dApply({type:'white', kelvin:+e.target.value});
+  $('dI').oninput = e => dApply({intensity:+e.target.value});
   for (const k of ['drift','breathe','period']) $(k).oninput = e => set(['mood',k], +e.target.value);
   $('spread').oninput = e => set(['rave','layers',sel,'spread'], +e.target.value);
   $('decay').oninput = e => set(['rave','layers',sel,'decay'], +e.target.value);

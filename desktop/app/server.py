@@ -49,6 +49,7 @@ def load_state():
             st = json.loads(f.read_text(encoding="utf-8"))
             base = E.default_state()
             base.update(st)
+            base.setdefault("direct", E.default_state()["direct"])
             return base
         except Exception:
             pass

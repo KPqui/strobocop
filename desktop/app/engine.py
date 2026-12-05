@@ -33,7 +33,8 @@ def kelvin_rgb(k):
 
 def default_state():
     return {
-        "mode": "mood",
+        "mode": "direct",
+        "direct": {"group": "C", "assign": {}},   # assign: fixture_id -> {"type": "colour"|"white", "colour", "kelvin", "intensity"}
         "master": 85,
         "blackout": False,
         "mood": {
@@ -151,9 +152,24 @@ class Engine:
             return {f["id"]: (0, 0, 0) for f in self.fixtures}
         if time.monotonic() < self.flash_until:
             return {f["id"]: (255, 255, 255) for f in self.fixtures}
-        out = self._rave() if s["mode"] == "rave" else self._mood(now_clock)
+        if s["mode"] == "rave":
+            out = self._rave()
+        elif s["mode"] == "mood":
+            out = self._mood(now_clock)
+        else:
+            out = self._direct()
         m = s["master"] / 100
         return {k: tuple(int(c * m) for c in v) for k, v in out.items()}
+
+    def _direct(self):
+        a = self.state.get("direct", {}).get("assign", {})
+        out = {}
+        for f in self.fixtures:
+            d = a.get(f["id"]) or {"type": "white", "kelvin": 3000, "intensity": 70}
+            base = kelvin_rgb(d.get("kelvin", 3000)) if d.get("type") == "white" else hex_rgb(d.get("colour", "#FFFFFF"))
+            lvl = d.get("intensity", 70) / 100
+            out[f["id"]] = tuple(int(c * lvl) for c in base)
+        return out
 
     def _mood(self, now_clock):
         mo = self.state["mood"]

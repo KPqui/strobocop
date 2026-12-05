@@ -188,7 +188,8 @@ function connect(){
       document.querySelectorAll('#src button').forEach(b => { const a = b.textContent === m.source; b.classList.toggle('on', a); b.style.background = a ? '#FFB000' : ''; });
     }
   };
-  ws.onclose = () => setTimeout(connect, 1500);
+  ws.onopen = () => { $('drv').style.color = ''; };
+  ws.onclose = () => { $('drv').textContent = 'NOT CONNECTED: START STROBOCOP.BAT'; $('drv').style.color = '#FF4A3D'; setTimeout(connect, 1500); };
 }
 connect();
 </script>

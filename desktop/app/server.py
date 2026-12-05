@@ -22,6 +22,7 @@ BASE = APP.parent
 DATA = BASE / "DATA"
 DATA.mkdir(parents=True, exist_ok=True)
 PORT = 8808
+VERSION = (APP / "VERSION").read_text().strip() if (APP / "VERSION").exists() else "dev"
 FPS = 40
 
 if sys.stdout is None or not sys.stdout.isatty():
@@ -127,7 +128,7 @@ async def ws_handler(request):
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
     CLIENTS.add(ws)
-    await ws.send_json({"type": "hello", "state": ENGINE.state, "config": CFG,
+    await ws.send_json({"type": "hello", "version": VERSION, "state": ENGINE.state, "config": CFG,
                         "phone_url": f"http://{lan_ip()}:{PORT}/?k={KEY}", "lists": {
                             "fx": E.FX, "triggers": E.TRIGGERS, "sync": E.SYNC, "ease": E.EASE, "colours": E.COLOURS}})
     try:
@@ -198,7 +199,7 @@ def main():
     app.on_cleanup.append(on_stop)
     if "--no-browser" not in sys.argv:
         webbrowser.open(f"http://127.0.0.1:{PORT}/")
-    print(f"STROBOCOP on port {PORT}, driver={DRIVER.name}")
+    print(f"STROBOCOP {VERSION} on port {PORT}, driver={DRIVER.name}")
     web.run_app(app, host="0.0.0.0", port=PORT, print=None)
 
 

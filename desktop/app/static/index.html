@@ -44,6 +44,7 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
 <body>
 <header>
   <h1>STROBOCOP</h1>
+  <span class="mu" style="font:12px var(--mono)">v<span id="ver">-</span> · <span id="drv">-</span></span>
   <div class="tabs"><button class="mood" data-mode="mood">MOOD</button><button class="rave" data-mode="rave">RAVE</button></div>
   <span style="flex:1"></span>
   <span class="mu">BPM <b class="ro" id="bpm">--</b></span>
@@ -173,7 +174,7 @@ function connect(){
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + location.search);
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
-    if (m.type === 'hello') { S = m.state; CFG = m.config; L = m.lists; $('phone').textContent = m.phone_url; buildStatic(); render(); }
+    if (m.type === 'hello') { $('ver').textContent = m.version; $('drv').textContent = m.config.driver === 'sim' ? 'SIMULATOR' : 'LIVE LAMPS'; S = m.state; CFG = m.config; L = m.lists; $('phone').textContent = m.phone_url; buildStatic(); render(); }
     else if (m.type === 'state') { S = m.state; render(); }
     else if (m.type === 'frame') {
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = c; el.style.boxShadow = `0 0 40px 10px ${c}`; } }

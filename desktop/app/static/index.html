@@ -45,7 +45,7 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
 <header>
   <h1>STROBOCOP</h1>
   <span class="mu" style="font:12px var(--mono)">v<span id="ver">-</span> · <span id="drv">-</span></span>
-  <div class="tabs"><button class="direct" data-mode="direct">DIRECT</button><button class="mood" data-mode="mood">MOOD</button><button class="rave" data-mode="rave">RAVE</button></div>
+  <div class="tabs"><button class="direct" data-mode="direct">DIRECT</button><button class="mood" data-mode="mood">SUNDOWN</button><button class="rave" data-mode="rave">RAVE</button></div>
   <span style="flex:1"></span>
   <span class="mu">BPM <b class="ro" id="bpm">--</b></span>
   <span class="mu">LINK <b class="ro" id="link">--</b></span>
@@ -75,17 +75,31 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
     </div>
 
     <div class="panel" id="moodPanel">
-      <div class="row"><span class="lbl">MOOD · <span id="prog"></span></span><span class="lbl">CURVE EDITOR COMES IN THE UI PASS</span></div>
-      <div class="row"><span>Drift (colour sway)</span><b class="ro" id="driftV"></b></div>
-      <input type="range" id="drift" min="0" max="100">
-      <div class="row"><span>Breathe (intensity)</span><b class="ro" id="breatheV"></b></div>
-      <input type="range" id="breathe" min="0" max="30">
-      <div class="row"><span>Cycle length</span><b class="ro" id="periodV"></b></div>
-      <input type="range" id="period" min="10" max="300" step="10">
+      <div class="row"><span class="lbl">SUNDOWN → SLEEP</span><span class="lbl" id="slNow"></span></div>
+      <div class="row" style="flex-wrap:wrap;gap:10px">
+        <span>Sunset <b class="ro" id="slSunset">--</b></span>
+        <label>Bedtime <input type="time" id="slBed" style="font:18px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi);padding:2px 6px"></label>
+      </div>
+      <div style="position:relative;height:46px;border:2px solid var(--lo)" id="slBar"><span id="slHead" style="position:absolute;top:-4px;bottom:-4px;width:3px;background:#F2F6FA"></span></div>
+      <div style="position:relative;height:30px" id="slStops"></div>
+      <div class="row"><span class="lbl" id="slSelLbl">STOP</span><span style="display:flex;gap:6px"><button class="b" id="slAdd">+ STOP</button><button class="b" id="slDel">DELETE</button></span></div>
+      <div class="row"><span>Position (sunset → bedtime)</span><b class="ro" id="slAtV"></b></div><input type="range" id="slAt" min="0" max="100">
+      <div class="row"><span>Brightness at this stop</span><b class="ro" id="slIV"></b></div><input type="range" id="slI" min="0" max="100">
+      <span class="lbl">CURVE BETWEEN STOPS</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="slCurve"></div>
+      <span class="lbl">GOING TO BED NOW</span>
+      <div class="row" style="gap:8px"><label>Fade over <input type="number" id="slMin" min="1" max="120" style="width:64px;font:18px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> min</label>
+        <span style="display:flex;gap:6px"><button class="b" id="slGo" style="background:#FF6A1E;color:#050607;border-color:#FF6A1E">FADE TO SLEEP</button><button class="b" id="slStop">CANCEL</button></span></div>
+      <details><summary class="lbl" style="cursor:pointer">LOCATION FOR SUNSET (STAYS ON THIS PC)</summary>
+        <div class="row" style="gap:8px;margin-top:6px"><label>Lat <input id="slLat" type="number" step="0.01" style="width:90px"></label><label>Lon <input id="slLon" type="number" step="0.01" style="width:90px"></label></div></details>
     </div>
   </section>
 
   <aside style="display:flex;flex-direction:column;gap:14px">
+    <div class="panel">
+      <div class="row"><span class="lbl">COLOUR WHEEL</span><span class="lbl" id="wTarget" style="color:var(--cy)"></span></div>
+      <canvas id="wheel" width="240" height="240" style="width:240px;height:240px;align-self:center;touch-action:none;cursor:crosshair" aria-label="colour wheel"></canvas>
+      <div class="row"><span class="ro" id="wHex">#------</span><span id="wSw" style="width:60px;height:24px;border:2px solid var(--lo)"></span></div>
+    </div>
     <div class="panel" id="editor">
       <div class="row"><span class="lbl" id="edTitle">LAYER</span></div>
       <span class="lbl">GROUP</span><div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edGroup"></div>
@@ -142,14 +156,12 @@ function render(){
   renderDirect();
   $('master').value = S.master; $('masterV').textContent = S.master + '%';
   // mood
-  const mo = S.mood; $('prog').textContent = mo.program;
-  for (const k of ['drift','breathe','period']) { $(k).value = mo[k]; }
-  $('driftV').textContent = mo.drift + '%'; $('breatheV').textContent = '±' + mo.breathe + '%'; $('periodV').textContent = mo.period + 'S';
+  renderSleep();
   // layers
   const gk = Object.keys(CFG.groups);
   $('layers').innerHTML = '';
   S.rave.layers.forEach((ly,i) => {
-    const c = L.colours[ly.col];
+    const c = ly.hex || L.colours[ly.col];
     const d = document.createElement('div'); d.className = 'layer' + (i===sel ? ' sel' : ''); d.style.setProperty('--c', c);
     d.innerHTML = `<button class="b" style="width:44px;background:${ly.on?c:'#2A333D'};color:#050607">◉</button><span class="n">L${i+1}</span>
       <span style="flex:1">${CFG.groups[ly.group].name} · <span style="color:${c}">${L.fx[ly.fx]}</span> · ${L.triggers[ly.trig]} · ${['1/1','1/2','1/4','1/8','1/16'][ly.rate]} · ${L.sync[ly.sync]}</span>`;
@@ -157,7 +169,7 @@ function render(){
     d.onclick = () => { sel = i; render(); };
     $('layers').appendChild(d);
   });
-  const ly = S.rave.layers[sel], ac = L.colours[ly.col], P = k => ['rave','layers',sel,k];
+  const ly = S.rave.layers[sel], ac = ly.hex || L.colours[ly.col], P = k => ['rave','layers',sel,k];
   $('edTitle').textContent = 'LAYER ' + (sel+1) + ' EDIT'; $('edTitle').style.color = ac;
   buttons($('edGroup'), gk.map(k => k + ' ' + CFG.groups[k].name), gk.indexOf(ly.group), i => set(P('group'), gk[i]), ac);
   buttons($('edFx'), L.fx, ly.fx, i => set(P('fx'), i), ac);
@@ -167,8 +179,79 @@ function render(){
   $('spread').value = ly.spread; $('spreadV').textContent = ly.spread + '°';
   $('decay').value = ly.decay; $('decayV').textContent = ly.decay + 'MS';
   $('edCol').innerHTML = '';
-  L.colours.forEach((c,i) => { const b = document.createElement('button'); b.className = 'b'; b.style.background = c; b.style.borderColor = i===ly.col ? '#F2F6FA' : '#050607'; b.setAttribute('aria-label','colour ' + c); b.onclick = () => set(P('col'), i); $('edCol').appendChild(b); });
+  L.colours.forEach((c,i) => { const b = document.createElement('button'); b.className = 'b'; b.style.background = c; b.style.borderColor = i===ly.col ? '#F2F6FA' : '#050607'; b.setAttribute('aria-label','colour ' + c); b.onclick = () => { S.rave.layers[sel].hex = null; send({op:'set', path:P('hex'), value:null}); set(P('col'), i); }; $('edCol').appendChild(b); });
+  wheelSync();
 }
+
+let slSel = 0;
+function sortedStops(){ return S.sleep.stops.map((s,i) => ({...s, i})).sort((a,b) => a.at - b.at); }
+function setStop(i, patch){ const st = S.sleep.stops.map((s,j) => j===i ? Object.assign({}, s, patch) : s); set(['sleep','stops'], st); }
+function hexA(hex, a){ const n = parseInt(hex.slice(1),16); return `rgb(${Math.round((n>>16&255)*a)},${Math.round((n>>8&255)*a)},${Math.round((n&255)*a)})`; }
+function renderSleep(){
+  const sl = S.sleep; if (!sl) return;
+  slSel = Math.min(slSel, sl.stops.length-1);
+  const ss = sortedStops();
+  $('slBar').style.background = 'linear-gradient(90deg,' + ss.map(s => hexA(s.colour, 0.15 + 0.85*s.intensity/100) + ' ' + (s.at*100) + '%').join(',') + ')';
+  $('slStops').innerHTML = '';
+  sl.stops.forEach((s,i) => { const b = document.createElement('button'); b.setAttribute('aria-label','stop ' + (i+1));
+    b.style.cssText = `position:absolute;left:calc(${s.at*100}% - 12px);top:2px;width:24px;height:24px;transform:rotate(45deg);background:${s.colour};border:3px solid ${i===slSel?'#F2F6FA':'#050607'};cursor:pointer;padding:0`;
+    b.onclick = () => { slSel = i; render(); }; $('slStops').appendChild(b); });
+  const cur = sl.stops[slSel];
+  $('slSelLbl').textContent = 'STOP ' + (slSel+1) + ' OF ' + sl.stops.length; $('slSelLbl').style.color = cur.colour;
+  $('slAt').value = Math.round(cur.at*100); $('slAtV').textContent = Math.round(cur.at*100) + '%';
+  $('slI').value = cur.intensity; $('slIV').textContent = cur.intensity + '%';
+  buttons($('slCurve'), ['SMOOTH','LINEAR','EASE IN','EASE OUT'], ['SMOOTH','LINEAR','EASE IN','EASE OUT'].indexOf(sl.curve), i => set(['sleep','curve'], ['SMOOTH','LINEAR','EASE IN','EASE OUT'][i]), '#FFB000');
+  if (document.activeElement !== $('slBed')) $('slBed').value = sl.bedtime;
+  if (document.activeElement !== $('slMin')) $('slMin').value = sl.fade_min;
+  $('slLat').value = sl.lat; $('slLon').value = sl.lon;
+  wheelSync();
+}
+
+/* ---------- colour wheel: applies to whatever the current page is editing ---------- */
+let wImg = null, wLast = 0;
+function hsv2rgb(h, s, v){ const f = n => { const k = (n + h/60) % 6; return v - v*s*Math.max(0, Math.min(k, 4-k, 1)); }; return [f(5), f(3), f(1)].map(x => Math.round(x*255)); }
+function rgb2hsv(r, g, b){ r/=255; g/=255; b/=255; const mx = Math.max(r,g,b), mn = Math.min(r,g,b), d = mx-mn; let h = 0;
+  if (d) h = mx===r ? ((g-b)/d)%6 : mx===g ? (b-r)/d+2 : (r-g)/d+4; h = (h*60+360)%360; return [h, mx ? d/mx : 0, mx]; }
+const toHex = a => '#' + a.map(x => x.toString(16).padStart(2,'0')).join('').toUpperCase();
+function initWheel(){
+  const c = $('wheel'), ctx = c.getContext('2d'), W = c.width, r = W/2, img = ctx.createImageData(W, W);
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+    const dx = x - r, dy = y - r, d = Math.hypot(dx, dy), o = (y*W + x)*4;
+    if (d > r) continue;
+    const [R,G,B] = hsv2rgb((Math.atan2(dy, dx)*180/Math.PI + 360) % 360, d/r, 1);
+    img.data[o] = R; img.data[o+1] = G; img.data[o+2] = B; img.data[o+3] = 255;
+  }
+  wImg = img; ctx.putImageData(img, 0, 0);
+  const pick = (e, final) => {
+    const b = c.getBoundingClientRect(), x = (e.clientX - b.left) * W / b.width - r, y = (e.clientY - b.top) * W / b.height - r;
+    const d = Math.min(1, Math.hypot(x, y) / r), hex = toHex(hsv2rgb((Math.atan2(y, x)*180/Math.PI + 360) % 360, d, 1));
+    drawMarker(hex);
+    const now = performance.now(); if (final || now - wLast > 90) { wLast = now; wheelApply(hex); }
+  };
+  c.onpointerdown = e => { c.setPointerCapture(e.pointerId); pick(e); };
+  c.onpointermove = e => { if (e.buttons) pick(e); };
+  c.onpointerup = e => pick(e, true);
+}
+function drawMarker(hex){
+  const c = $('wheel'), ctx = c.getContext('2d'), r = c.width/2; if (!wImg) return;
+  ctx.putImageData(wImg, 0, 0);
+  $('wHex').textContent = hex; $('wSw').style.background = hex;
+  if (!/^#[0-9A-F]{6}$/i.test(hex)) return;
+  const n = parseInt(hex.slice(1),16), [h, s] = rgb2hsv(n>>16&255, n>>8&255, n&255), a = h*Math.PI/180;
+  ctx.beginPath(); ctx.arc(r + Math.cos(a)*s*r, r + Math.sin(a)*s*r, 9, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#050607'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(r + Math.cos(a)*s*r, r + Math.sin(a)*s*r, 6, 0, 7); ctx.strokeStyle = '#F2F6FA'; ctx.lineWidth = 2; ctx.stroke();
+}
+function wheelInfo(){
+  if (S.mode === 'direct') { const t = dCur(), d = dGet(); return {label: '→ ' + t.name, hex: d.type === 'colour' ? d.colour : null}; }
+  if (S.mode === 'mood') { const st = S.sleep.stops[slSel]; return {label: '→ STOP ' + (slSel+1), hex: st.colour}; }
+  const ly = S.rave.layers[sel]; return {label: '→ LAYER ' + (sel+1), hex: ly.hex || L.colours[ly.col]};
+}
+function wheelApply(hex){
+  if (S.mode === 'direct') dApply({type:'colour', colour:hex});
+  else if (S.mode === 'mood') setStop(slSel, {colour:hex});
+  else set(['rave','layers',sel,'hex'], hex);
+}
+function wheelSync(){ if (!S || !L) return; const w = wheelInfo(); $('wTarget').textContent = w.label; drawMarker(w.hex || '#------'); }
 
 let dSel = null;
 const SWATCH = ['#FF0000','#FF5A00','#FFB000','#FFE600','#9DFF3A','#00FF6A','#00E5FF','#0066FF','#3A00FF','#9B00FF','#FF00C8','#FF2E88'];
@@ -191,6 +274,7 @@ function renderDirect(){
     b.style.borderColor = (d.type === 'colour' && (d.colour||'').toUpperCase() === c) ? '#F2F6FA' : '#050607'; b.onclick = () => dApply({type:'colour', colour:c}); $('dSwatch').appendChild(b); });
   $('dK').value = d.kelvin || 3000; $('dKV').textContent = (d.kelvin || 3000) + 'K' + (d.type === 'white' ? '' : ' (tap slider for white)');
   $('dI').value = d.intensity || 70; $('dIV').textContent = (d.intensity || 70) + '%';
+  wheelSync();
 }
 
 function buildStatic(){
@@ -203,7 +287,18 @@ function buildStatic(){
   $('master').oninput = e => set(['master'], +e.target.value);
   $('dK').oninput = e => dApply({type:'white', kelvin:+e.target.value});
   $('dI').oninput = e => dApply({intensity:+e.target.value});
-  for (const k of ['drift','breathe','period']) $(k).oninput = e => set(['mood',k], +e.target.value);
+  $('slBed').onchange = e => { if (e.target.value) set(['sleep','bedtime'], e.target.value); };
+  $('slAt').oninput = e => { const st = S.sleep.stops[slSel]; if (st) setStop(slSel, {at: +e.target.value / 100}); };
+  $('slI').oninput = e => setStop(slSel, {intensity: +e.target.value});
+  $('slAdd').onclick = () => { const st = S.sleep.stops.slice(), a = st[slSel], b = st[slSel+1] || st[slSel-1] || a;
+    st.splice(slSel+1, 0, {at: Math.min(1, (a.at + b.at) / 2 || a.at), colour: a.colour, intensity: a.intensity}); slSel++; set(['sleep','stops'], st); };
+  $('slDel').onclick = () => { if (S.sleep.stops.length <= 2) return; const st = S.sleep.stops.slice(); st.splice(slSel, 1); slSel = Math.max(0, slSel-1); set(['sleep','stops'], st); };
+  $('slMin').onchange = e => set(['sleep','fade_min'], Math.max(1, +e.target.value || 25));
+  $('slGo').onclick = () => send({op:'bed_now', minutes: S.sleep.fade_min});
+  $('slStop').onclick = () => send({op:'cancel_fade'});
+  $('slLat').onchange = e => set(['sleep','lat'], +e.target.value);
+  $('slLon').onchange = e => set(['sleep','lon'], +e.target.value);
+  initWheel();
   $('spread').oninput = e => set(['rave','layers',sel,'spread'], +e.target.value);
   $('decay').oninput = e => set(['rave','layers',sel,'decay'], +e.target.value);
 }
@@ -212,12 +307,15 @@ function connect(){
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + location.search);
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
-    if (m.type === 'hello') { $('ver').textContent = m.version; $('drv').textContent = m.config.driver === 'sim' ? 'SIMULATOR' : 'LIVE LAMPS'; S = m.state; CFG = m.config; L = m.lists; $('phone').textContent = m.phone_url; buildStatic(); render(); }
+    if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; $('phone').textContent = m.phone_url; buildStatic(); render(); }
     else if (m.type === 'state') { S = m.state; render(); }
     else if (m.type === 'frame') {
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = c; el.style.boxShadow = `0 0 40px 10px ${c}`; } }
       for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) el.textContent = s; }
       $('bpm').textContent = m.bpm.toFixed(1);
+      if (m.sleep) { $('slSunset').textContent = m.sleep.sunset; $('slHead').style.left = 'calc(' + Math.max(0, Math.min(1, m.sleep.u))*100 + '% - 1px)';
+        $('slNow').textContent = m.sleep.fade_left ? 'FADING · ' + Math.ceil(m.sleep.fade_left/60) + ' MIN LEFT' : (m.sleep.asleep ? 'ASLEEP · CANCEL = LIGHTS BACK' : m.sleep.u < 0 ? 'BEFORE SUNSET' : m.sleep.u > 1 ? 'AFTER BEDTIME · LIGHTS OFF' : 'NOW ' + Math.round(m.sleep.u*100) + '%'); }
+      $('drv').textContent = m.blackout ? 'BLACKOUT · TAP BLACKOUT TO TURN ON' : (CFG.driver === 'sim' ? 'SIMULATOR' : 'LIVE LAMPS');
       $('stepLbl').textContent = S && S.mode === 'rave' ? 'STEP ' + String(m.step+1).padStart(2,'0') + '/16' : '';
       $('meter').style.width = Math.round((m.level||0)*100) + '%';
       $('audioErr').textContent = m.audio_error || '';

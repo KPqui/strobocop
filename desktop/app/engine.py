@@ -37,6 +37,18 @@ def default_state():
         "direct": {"group": "C", "assign": {}},   # assign: fixture_id -> {"type": "colour"|"white", "colour", "kelvin", "intensity"}
         "master": 85,
         "blackout": False,
+        "sleep": {
+            "bedtime": "00:00",                     # lights are off from here
+            "lat": 52.52, "lon": 13.40,             # for the sunset time; change in the page
+            "curve": "SMOOTH",                      # how stops blend: SMOOTH | LINEAR | EASE IN | EASE OUT
+            "stops": [                              # at: 0 = sunset, 1 = bedtime
+                {"at": 0.0, "colour": "#FFE4C4", "intensity": 85},
+                {"at": 0.35, "colour": "#FFB060", "intensity": 65},
+                {"at": 0.7, "colour": "#FF6A1E", "intensity": 35},
+                {"at": 1.0, "colour": "#FF2200", "intensity": 4},
+            ],
+            "fade_min": 25,
+        },
         "mood": {
             "program": "WIND DOWN",
             "start_hour": 18, "length_h": 8,
@@ -59,6 +71,73 @@ def default_state():
             ],
         },
     }
+
+
+def sunset_hour(lat, lon, lt=None):
+    """Local sunset as decimal hours (sunrise equation, good to a few minutes). No internet needed."""
+    lt = lt or time.localtime()
+    n = lt.tm_yday
+    lng_h = lon / 15
+    t = n + ((18 - lng_h) / 24)
+    m = 0.9856 * t - 3.289
+    rad = math.radians
+    L = (m + 1.916 * math.sin(rad(m)) + 0.020 * math.sin(rad(2 * m)) + 282.634) % 360
+    ra = math.degrees(math.atan(0.91764 * math.tan(rad(L)))) % 360
+    ra = (ra + (math.floor(L / 90) * 90 - math.floor(ra / 90) * 90)) / 15
+    sin_dec = 0.39782 * math.sin(rad(L))
+    cos_dec = math.cos(math.asin(sin_dec))
+    cos_h = (math.cos(rad(90.833)) - sin_dec * math.sin(rad(lat))) / (cos_dec * math.cos(rad(lat)))
+    if cos_h < -1 or cos_h > 1:      # polar day/night
+        return 18.0
+    h = math.degrees(math.acos(cos_h)) / 15
+    ut = (h + ra - 0.06571 * t - 6.622 - lng_h) % 24
+    return (ut + lt.tm_gmtoff / 3600) % 24
+
+
+def hhmm(text):
+    hh, mm = (text or "00:00").split(":")
+    return int(hh) + int(mm) / 60
+
+
+def ease(u, curve):
+    if curve == "LINEAR":
+        return u
+    if curve == "EASE IN":
+        return u * u
+    if curve == "EASE OUT":
+        return 1 - (1 - u) * (1 - u)
+    return u * u * (3 - 2 * u)
+
+
+def sleep_colour(sl, u):
+    """Colour and intensity at position u (0 = sunset, 1 = bedtime) along the stops."""
+    st = sorted(sl["stops"], key=lambda x: x["at"])
+    if u <= st[0]["at"]:
+        a = b = st[0]; k = 0
+    elif u >= st[-1]["at"]:
+        a = b = st[-1]; k = 0
+    else:
+        for a, b in zip(st, st[1:]):
+            if u <= b["at"]:
+                break
+        k = ease((u - a["at"]) / max(1e-6, b["at"] - a["at"]), sl.get("curve", "SMOOTH"))
+    ca, cb = hex_rgb(a["colour"]), hex_rgb(b["colour"])
+    rgb = tuple(x + (y - x) * k for x, y in zip(ca, cb))
+    inten = a["intensity"] + (b["intensity"] - a["intensity"]) * k
+    return rgb, inten
+
+
+def sleep_position(sl, lt=None):
+    """(u, info) for now: u<0 before sunset, 0..1 during, >1 after bedtime."""
+    lt = lt or time.localtime()
+    h = lt.tm_hour + lt.tm_min / 60 + lt.tm_sec / 3600
+    ss = sunset_hour(sl["lat"], sl["lon"], lt)
+    bt = hhmm(sl["bedtime"])
+    if bt <= ss:
+        bt += 24
+    if h < ss - 6:              # early morning still belongs to last night
+        h += 24
+    return (h - ss) / (bt - ss), ss, bt % 24
 
 
 def lane_value(lane, h):
@@ -123,6 +202,8 @@ class Engine:
         self.env = {f["id"]: [0.0, (0, 0, 0)] for f in fixtures}   # level, colour per fixture (rave)
         self.decay = {f["id"]: 0.18 for f in fixtures}
         self.beat_phase_t = self.t0                    # time of the last bar start (audio can re-sync)
+        self.fade = None                               # (start, seconds, from_frame) for "going to bed now"
+        self.last = {f["id"]: (0, 0, 0) for f in fixtures}
 
     # ---- inputs -------------------------------------------------------------
     def on_beat(self, bpm=None, downbeat=False):
@@ -138,6 +219,14 @@ class Engine:
         n = round((now - self.beat_phase_t) / q)
         self.beat_phase_t = now - n * q
 
+    def bed_now(self, minutes=None):
+        mins = minutes or self.state["sleep"].get("fade_min", 25)
+        self.fade = (time.monotonic(), mins * 60, dict(self.last))
+
+    def cancel_fade(self):
+        self.fade = None
+        self.state["sleep"]["asleep"] = False
+
     def hit(self, name):
         if name == "WHITE HIT":
             self.flash_until = time.monotonic() + 0.12
@@ -152,14 +241,42 @@ class Engine:
             return {f["id"]: (0, 0, 0) for f in self.fixtures}
         if time.monotonic() < self.flash_until:
             return {f["id"]: (255, 255, 255) for f in self.fixtures}
+        if self.fade:
+            t0, dur, start = self.fade
+            u = (time.monotonic() - t0) / dur
+            if u >= 1:
+                self.fade = None
+                s["sleep"]["asleep"] = True       # stays off until the next day, then the program resumes
+                return {f["id"]: (0, 0, 0) for f in self.fixtures}
+            red = hex_rgb(s["sleep"]["stops"][-1]["colour"]) if s["sleep"]["stops"] else (255, 34, 0)
+            k = ease(u, "SMOOTH")
+            out = {}
+            for fid, c in start.items():
+                lvl = max(c) / 255 if max(c) else 0
+                tgt = tuple(x * lvl for x in red)
+                mix = tuple(a + (b - a) * min(1, k * 1.6) for a, b in zip(c, tgt))
+                out[fid] = tuple(int(x * (1 - k)) for x in mix)
+            return out
         if s["mode"] == "rave":
             out = self._rave()
         elif s["mode"] == "mood":
-            out = self._mood(now_clock)
+            out = self._sleep(now_clock)
         else:
             out = self._direct()
         m = s["master"] / 100
-        return {k: tuple(int(c * m) for c in v) for k, v in out.items()}
+        out = {k: tuple(int(c * m) for c in v) for k, v in out.items()}
+        self.last = out
+        return out
+
+    def _sleep(self, now_clock):
+        sl = self.state["sleep"]
+        u, _, _ = sleep_position(sl, now_clock)
+        if sl.get("asleep") and u < 0:
+            sl["asleep"] = False                  # a new day: program runs again
+        if u > 1 or sl.get("asleep"):
+            return {f["id"]: (0, 0, 0) for f in self.fixtures}
+        rgb, inten = sleep_colour(sl, max(0.0, u))
+        return {f["id"]: tuple(int(c * inten / 100) for c in rgb) for f in self.fixtures}
 
     def _direct(self):
         a = self.state.get("direct", {}).get("assign", {})
@@ -208,7 +325,7 @@ class Engine:
                 ids = self.groups.get(layer["group"], {}).get("fixtures", [])
                 for fid, lvl in layer_pattern(layer, ids).get(step, []):
                     if fid in self.env and lvl >= self.env[fid][0]:
-                        self.env[fid] = [lvl, hex_rgb(COLOURS[layer["col"]])]
+                        self.env[fid] = [lvl, hex_rgb(layer.get("hex") or COLOURS[layer["col"]])]
                         self.decay[fid] = layer["decay"] / 1000
         out = {}
         dt = 1 / 40

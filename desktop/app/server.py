@@ -49,7 +49,8 @@ def load_state():
             st = json.loads(f.read_text(encoding="utf-8"))
             base = E.default_state()
             base.update(st)
-            base.setdefault("direct", E.default_state()["direct"])
+            for k in ("direct", "sleep"):
+                base.setdefault(k, E.default_state()[k])
             return base
         except Exception:
             pass
@@ -170,6 +171,11 @@ async def ws_handler(request):
                 await broadcast({"type": "state", "state": ENGINE.state}, skip=ws)
             elif op == "hit":
                 ENGINE.hit(m["name"])
+            elif op == "bed_now":
+                ENGINE.state["blackout"] = False
+                ENGINE.bed_now(m.get("minutes"))
+            elif op == "cancel_fade":
+                ENGINE.cancel_fade()
             elif op == "source":
                 AUDIO.set_source(m["value"])
             elif op == "phone_bass":
@@ -188,6 +194,14 @@ async def broadcast(obj, skip=None):
                 CLIENTS.discard(c)
 
 
+def sleep_info():
+    u, ss, bt = E.sleep_position(ENGINE.state["sleep"])
+    f = ENGINE.fade
+    return {"u": u, "sunset": "%02d:%02d" % (int(ss), int(ss % 1 * 60)), "bedtime": ENGINE.state["sleep"]["bedtime"],
+            "fade_left": max(0, int(f[1] - (time.monotonic() - f[0]))) if f else 0,
+            "asleep": bool(ENGINE.state["sleep"].get("asleep"))}
+
+
 async def show_loop(app):
     n = 0
     while True:
@@ -198,7 +212,8 @@ async def show_loop(app):
             await broadcast({"type": "frame",
                              "rgb": {k: "#%02x%02x%02x" % v for k, v in frame.items()},
                              "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
-                             "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status})
+                             "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
+                             "blackout": ENGINE.state["blackout"], "sleep": sleep_info()})
         if _dirty["t"] and time.monotonic() - _dirty["t"] > 1:
             (DATA / "state.json").write_text(json.dumps(ENGINE.state, indent=1), encoding="utf-8")
             _dirty["t"] = 0

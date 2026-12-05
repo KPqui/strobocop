@@ -51,6 +51,7 @@ def load_state():
             base.update(st)
             for k in ("direct", "sleep"):
                 base.setdefault(k, E.default_state()[k])
+            base["direct"].setdefault("motion", E.default_state()["direct"]["motion"])
             return base
         except Exception:
             pass
@@ -158,7 +159,7 @@ async def ws_handler(request):
     CLIENTS.add(ws)
     await ws.send_json({"type": "hello", "version": VERSION, "state": ENGINE.state, "config": CFG,
                         "phone_url": f"http://{lan_ip()}:{PORT}/?k={KEY}", "lists": {
-                            "fx": E.FX, "triggers": E.TRIGGERS, "sync": E.SYNC, "ease": E.EASE, "colours": E.COLOURS}})
+                            "fx": E.FX, "motions": E.MOTIONS, "triggers": E.TRIGGERS, "sync": E.SYNC, "ease": E.EASE, "colours": E.COLOURS}})
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:

@@ -34,7 +34,10 @@ def kelvin_rgb(k):
 def default_state():
     return {
         "mode": "direct",
-        "direct": {"group": "C", "assign": {}},   # assign: fixture_id -> {"type": "colour"|"white", "colour", "kelvin", "intensity"}
+        "direct": {"group": "C", "assign": {},
+                   # gentle movement on top of the chosen colours
+                   "motion": {"type": "STILL", "period": 20, "depth": 40, "spread": 90,
+                              "ratio": 1.5, "index": 2.0, "hits": 3, "steps": 8, "step_s": 1.0}},   # assign: fixture_id -> {"type": "colour"|"white", "colour", "kelvin", "intensity"}
         "master": 85,
         "blackout": False,
         "sleep": {
@@ -138,6 +141,37 @@ def sleep_position(sl, lt=None):
     if h < ss - 6:              # early morning still belongs to last night
         h += 24
     return (h - ss) / (bt - ss), ss, bt % 24
+
+
+def rgb_hsv(rgb):
+    r, g, b = (c / 255 for c in rgb)
+    mx, mn = max(r, g, b), min(r, g, b)
+    d = mx - mn
+    h = 0.0
+    if d:
+        if mx == r:
+            h = ((g - b) / d) % 6
+        elif mx == g:
+            h = (b - r) / d + 2
+        else:
+            h = (r - g) / d + 4
+    return (h * 60) % 360, (d / mx if mx else 0), mx
+
+
+def hsv_rgb(h, s, v):
+    def f(n):
+        k = (n + h / 60) % 6
+        return v - v * s * max(0, min(k, 4 - k, 1))
+    return tuple(f(n) * 255 for n in (5, 3, 1))
+
+
+def euclid(hits, steps):
+    """Bjorklund-style evenly spread pattern, e.g. (3, 8) -> x..x..x."""
+    hits = max(0, min(hits, steps))
+    return [1 if (i * hits) % steps < hits else 0 for i in range(steps)]
+
+
+MOTIONS = ["STILL", "DRIFT", "BREATHE", "ROTATE", "FM", "EUCLID"]
 
 
 def lane_value(lane, h):
@@ -279,13 +313,57 @@ class Engine:
         return {f["id"]: tuple(int(c * inten / 100) for c in rgb) for f in self.fixtures}
 
     def _direct(self):
-        a = self.state.get("direct", {}).get("assign", {})
-        out = {}
+        dr = self.state.get("direct", {})
+        a = dr.get("assign", {})
+        mo = dr.get("motion") or {"type": "STILL"}
+        n = len(self.fixtures)
+        base, kel = [], []
         for f in self.fixtures:
             d = a.get(f["id"]) or {"type": "white", "kelvin": 3000, "intensity": 70}
-            base = kelvin_rgb(d.get("kelvin", 3000)) if d.get("type") == "white" else hex_rgb(d.get("colour", "#FFFFFF"))
-            lvl = d.get("intensity", 70) / 100
-            out[f["id"]] = tuple(int(c * lvl) for c in base)
+            rgb = kelvin_rgb(d.get("kelvin", 3000)) if d.get("type") == "white" else hex_rgb(d.get("colour", "#FFFFFF"))
+            base.append((rgb, d.get("intensity", 70) / 100))
+            kel.append(d.get("kelvin", 3000) if d.get("type") == "white" else None)
+        t = time.monotonic() - self.t0
+        typ, per = mo.get("type", "STILL"), max(1.0, float(mo.get("period", 20)))
+        depth, spread = mo.get("depth", 40) / 100, math.radians(mo.get("spread", 90))
+        out = {}
+        for i, f in enumerate(self.fixtures):
+            rgb, lvl = base[i]
+            ph = spread * i / max(1, n - 1) if n > 1 else 0
+            w = 2 * math.pi * t / per
+            if typ == "DRIFT":                       # hue sways around the chosen colour (white: warmer/cooler)
+                if kel[i]:
+                    rgb = kelvin_rgb(max(1800, kel[i] + 1500 * depth * math.sin(w - ph)))
+                else:
+                    h, s_, v = rgb_hsv(rgb)
+                    rgb = hsv_rgb((h + 60 * depth * math.sin(w - ph)) % 360, s_, v)
+            elif typ == "BREATHE":                   # brightness swells slowly
+                lvl *= 1 - depth * 0.5 * (1 - math.sin(w - ph))
+            elif typ == "ROTATE":                    # the lamps' colours travel from lamp to lamp
+                pos = (t / per * n + i) % n
+                j, k = int(pos), pos - int(pos)
+                k = k * k * (3 - 2 * k)
+                (c1, l1), (c2, l2) = base[j], base[(j + 1) % n]
+                rgb = tuple(x + (y - x) * k for x, y in zip(c1, c2))
+                lvl = l1 + (l2 - l1) * k
+            elif typ == "FM":                        # a slow wave whose speed is itself wobbling
+                ratio, index = float(mo.get("ratio", 1.5)), float(mo.get("index", 2.0))
+                m = math.sin(w - ph + index * math.sin(w * ratio))
+                if kel[i]:
+                    rgb = kelvin_rgb(max(1800, kel[i] + 1200 * depth * m))
+                else:
+                    h, s_, v = rgb_hsv(rgb)
+                    rgb = hsv_rgb((h + 45 * depth * m) % 360, s_, v)
+                lvl *= 1 - depth * 0.35 * (1 - m) / 2
+            elif typ == "EUCLID":                    # gentle accents on an evenly spread rhythm
+                pat = euclid(int(mo.get("hits", 3)), max(1, int(mo.get("steps", 8))))
+                step_s = max(0.2, float(mo.get("step_s", 1.0)))
+                pos = t / step_s - i * (mo.get("spread", 90) / 360) * len(pat) / max(1, n)
+                st = int(math.floor(pos)) % len(pat)
+                since = (pos - math.floor(pos)) * step_s
+                env = math.exp(-since / (step_s * 0.6)) if pat[st] else 0
+                lvl *= (1 - depth * 0.6) + depth * 0.6 * env
+            out[f["id"]] = tuple(int(c * lvl) for c in rgb)
         return out
 
     def _mood(self, now_clock):

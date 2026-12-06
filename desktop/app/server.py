@@ -66,6 +66,8 @@ def load_state():
             base.setdefault("audio", {"device": None, "channel": None, "sensitivity": 50})
             if not rv.get("dark_checked"):          # film test: colour black is the darkest that works -> new default
                 rv["dark"], rv["dark_checked"] = "BLACK", True
+            if not rv.get("auto_tempo_checked"):    # 0.8.4: tempo and beat are found automatically -> back to AUTO
+                rv["bpm_lock"], rv["auto_tempo_checked"] = False, True
             for k, v in E.default_state()["sleep"].items():
                 base["sleep"].setdefault(k, v)
             if [[x["colour"], x["intensity"]] for x in base["sleep"]["stops"]] == E.OLD_STOPS:
@@ -104,6 +106,8 @@ ENGINE = E.Engine(CFG["fixtures"], CFG["groups"], load_state())
 DRIVER = make_driver(CFG)
 KICKS = collections.deque(maxlen=32)          # filled by the audio thread, applied in the show loop
 DET = BeatDetector(lambda bpm, t: KICKS.append((bpm, t)))
+PHASES = collections.deque(maxlen=4)
+DET.on_phase = PHASES.append
 AUDIO = AudioInput(DET)
 KEY = pairing_key()
 CLIENTS = set()
@@ -313,6 +317,8 @@ async def show_loop(app):
         while KICKS:
             bpm, t = KICKS.popleft()
             ENGINE.on_beat(bpm, when=t)
+        while PHASES:
+            ENGINE.on_phase(PHASES.popleft())
         frame = ENGINE.frame()
         st = ENGINE.state
         rave = st["mode"] == "rave"

@@ -32,6 +32,13 @@ class BeatDetector:
         self.bpm = None
         self.gain_db = 0.0                     # page GAIN slider: moves the signal up/down against the meter and gate
         self.ref = math.log10((BLOCK / 4) ** 2)   # a full-scale bass tone lands near 0 dB
+        # automatic tempo: how strongly the bass rises, block by block, over the last ~8 s.
+        # The repeat time that fits that pattern best is the tempo; missed or extra kicks barely matter.
+        self.onset = collections.deque(maxlen=int(8 * SR / BLOCK))
+        self.onset_t = 0.0
+        self.cand = None
+        self.hist = []
+        self.on_phase = None                   # called with the time of the latest beat (from the whole 8 s, not one kick)
 
     def feed_bass(self, energy, now=None):
         now = now or time.monotonic()
@@ -56,21 +63,71 @@ class BeatDetector:
                     if dt > 0.3:
                         self.intervals.append(dt)
                 self.last = now
-                if len(self.intervals) >= 6:
-                    med = float(np.median(self.intervals))
-                    close = [x for x in self.intervals if abs(x - med) < med * 0.04]
-                    if len(close) >= len(self.intervals) * 0.6:      # steady enough to trust
-                        b = 60 / (sum(close) / len(close))
-                        while b < 100:
-                            b *= 2
-                        self.bpm = round(b * 2) / 2
                 self.on_kick(self.bpm, now)
         f.append(rise)
+        self.onset.append(rise if gate else 0.0)
+        if now - self.onset_t > 0.5 and len(self.onset) >= self.onset.maxlen * 0.6:
+            self.onset_t = now
+            b = tempo_from_onsets(np.array(self.onset))
+            if b:
+                # take a new tempo once two estimates in a row agree (within 2%)
+                if self.cand and abs(b - self.cand) < self.cand * 0.02:
+                    nb = round(((b + self.cand) / 2) * 2) / 2
+                    if self.bpm is None or abs(nb - self.bpm) >= 0.5:
+                        self.bpm = nb
+                        self.hist.append((round(now, 1), nb))
+                self.cand = b
+            if self.bpm and self.on_phase:
+                self.on_phase(now - beat_offset(np.array(self.onset), self.bpm) * BLOCK / SR)
 
     def feed_samples(self, mono, now=None):
         spec = np.abs(np.fft.rfft(mono * np.hanning(len(mono))))
         freqs = np.fft.rfftfreq(len(mono), 1 / SR)
         self.feed_bass(float(np.sum(spec[(freqs > 40) & (freqs < 150)] ** 2)), now)
+
+
+def tempo_from_onsets(x, lo=100.0, hi=175.0):
+    """Tempo (BPM) that best explains a run of bass-rise values, or None if nothing repeats.
+    Autocorrelation, with each candidate also checked at 2x and 4x its beat length (bars repeat too),
+    so 140 isn't mistaken for 70 or 93."""
+    x = x - x.mean()
+    if not np.any(x):
+        return None
+    n = len(x)
+    spec = np.fft.rfft(x, 2 * n)
+    r = np.fft.irfft(spec * np.conj(spec))[:n]
+    if r[0] <= 0:
+        return None
+    r = r / r[0]
+    fps = SR / BLOCK
+    best, best_s = None, 0.0
+    for bpm in np.arange(lo, hi, 0.25):
+        L = 60 / bpm * fps
+        def at(lag):
+            i = int(lag)
+            if i + 1 >= n:
+                return 0.0
+            f = lag - i
+            return r[i] * (1 - f) + r[i + 1] * f
+        sc = at(L) + 0.5 * at(2 * L) + 0.25 * at(4 * L) - 0.3 * at(L / 2) - 0.3 * at(1.5 * L)
+        if sc > best_s:
+            best, best_s = bpm, sc
+    return float(best) if best and best_s > 0.15 else None
+
+
+def beat_offset(x, bpm):
+    """How many blocks ago the latest beat was: the offset where the bass rises line up best,
+    folded over every beat in the window (so a missed kick or a hi-hat doesn't move it)."""
+    p = 60 / bpm * SR / BLOCK
+    n = len(x)
+    best, best_s = 0, -1.0
+    for o in range(int(p) + 1):
+        idx = (n - 1 - o - np.arange(int((n - 1 - o) / p) + 1) * p).round().astype(int)
+        idx = idx[idx >= 0]
+        sc = float(x[idx].sum() + 0.5 * x[np.clip(idx - 1, 0, None)].sum() + 0.5 * x[np.clip(idx + 1, 0, n - 1)].sum())
+        if sc > best_s:
+            best, best_s = o, sc
+    return best
 
 
 def list_inputs():

@@ -64,7 +64,7 @@ There are ten test looks in LOOKS: KICK BUMP, PING PONG, ODD / EVEN, OFFBEAT, CL
 BREATHE, WASH + SPARKLE and WAVE + KICK.
 Buttons: STAB, STROBE, BUILD (an 8-bar riser that drops by itself), DROP, NEXT COLOUR, FREEZE, WHITE HIT, BLACKOUT.
 
-The beat clock runs at the BPM and leans gently towards detected kicks. TAP marks beat one; tapping 3 or more times also sets the tempo.
+Tempo and beat are found automatically (AUTO): StroboCop looks at the last 8 s of bass and finds the repeat that fits best, so a missed kick or a hi-hat doesn't throw it. It locks within about 5 s of a steady kick and follows tempo changes. TAP is optional: it marks beat one; tapping 3 or more times sets the tempo and switches to MANUAL.
 *Lamp delay compensation* runs the show slightly ahead, so hits land on the beat.
 
 Audio: PC SOUND (what the PC plays) or INPUT (any interface, e.g. a Scarlett: pick the device and the channel your mic is on).

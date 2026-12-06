@@ -346,6 +346,16 @@ class Engine:
                 self.beat -= err
                 self.misses = 0
 
+    def on_phase(self, when):
+        """Automatic beat phase from the tempo finder: where the beats sit over the last 8 s.
+        Pulls the clock onto the beat by itself, so nobody has to press TAP during a set."""
+        if self.state["rave"].get("bpm_lock"):
+            return
+        b = self.beat_now(when)
+        err = b - round(b)
+        if abs(err) < 0.45:
+            self.beat -= err * 0.5
+
     def tap(self):
         """TAP = 'this is beat one'. Tapping several times also sets the tempo (and switches to MANUAL)."""
         now = time.monotonic()

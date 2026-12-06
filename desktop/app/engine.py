@@ -31,6 +31,18 @@ def kelvin_rgb(k):
     return tuple(max(0, min(255, v)) for v in (r, g, b))
 
 
+# daylight-ish at sunset -> warm white -> incandescent -> candle -> dark red at bedtime
+SUNDOWN_STOPS = [
+    {"at": 0.0, "colour": "#FFE4CE", "intensity": 80},    # ~5000 K, close to the light outside
+    {"at": 0.12, "colour": "#FFD1A3", "intensity": 80},   # ~4000 K
+    {"at": 0.35, "colour": "#FFB46B", "intensity": 70},   # ~3000 K, incandescent
+    {"at": 0.55, "colour": "#FF9329", "intensity": 50},   # ~2000 K, candle
+    {"at": 0.8, "colour": "#FF5A10", "intensity": 28},
+    {"at": 1.0, "colour": "#C81000", "intensity": 5},     # dark red
+]
+OLD_STOPS = [["#FFE4C4", 85], ["#FFB060", 65], ["#FF6A1E", 35], ["#FF2200", 4]]
+
+
 def default_state():
     return {
         "mode": "direct",
@@ -44,15 +56,13 @@ def default_state():
         "snappy": False,          # True = one packet per change (faster, slightly less exact colours when dim)
         "blackout": False,
         "sleep": {
+            "auto": False,                          # SUNDOWN ACTIVE: takes over the lamps every evening
+            "lead_min": 30, "out_min": 20,          # out_min: after bedtime the last colour fades away over this long
+                                                    # lead_min: lamps start fading in this long before sunset; full by dark
             "bedtime": "00:00",                     # lights are off from here
             "lat": 52.52, "lon": 13.40,             # for the sunset time; change in the page
             "curve": "SMOOTH",                      # how stops blend: SMOOTH | LINEAR | EASE IN | EASE OUT
-            "stops": [                              # at: 0 = sunset, 1 = bedtime
-                {"at": 0.0, "colour": "#FFE4C4", "intensity": 85},
-                {"at": 0.35, "colour": "#FFB060", "intensity": 65},
-                {"at": 0.7, "colour": "#FF6A1E", "intensity": 35},
-                {"at": 1.0, "colour": "#FF2200", "intensity": 4},
-            ],
+            "stops": [dict(x) for x in SUNDOWN_STOPS],  # at: 0 = sunset, 1 = bedtime
             "fade_min": 25,
         },
         "mood": {
@@ -80,8 +90,9 @@ def default_state():
     }
 
 
-def sunset_hour(lat, lon, lt=None):
-    """Local sunset as decimal hours (sunrise equation, good to a few minutes). No internet needed."""
+def sunset_hour(lat, lon, lt=None, zenith=90.833):
+    """Local sunset as decimal hours (sunrise equation, good to a few minutes). No internet needed.
+    zenith 96 gives the end of civil dusk: properly dark outside."""
     lt = lt or time.localtime()
     n = lt.tm_yday
     lng_h = lon / 15
@@ -93,7 +104,7 @@ def sunset_hour(lat, lon, lt=None):
     ra = (ra + (math.floor(L / 90) * 90 - math.floor(ra / 90) * 90)) / 15
     sin_dec = 0.39782 * math.sin(rad(L))
     cos_dec = math.cos(math.asin(sin_dec))
-    cos_h = (math.cos(rad(90.833)) - sin_dec * math.sin(rad(lat))) / (cos_dec * math.cos(rad(lat)))
+    cos_h = (math.cos(rad(zenith)) - sin_dec * math.sin(rad(lat))) / (cos_dec * math.cos(rad(lat)))
     if cos_h < -1 or cos_h > 1:      # polar day/night
         return 18.0
     h = math.degrees(math.acos(cos_h)) / 15
@@ -116,22 +127,62 @@ def ease(u, curve):
     return u * u * (3 - 2 * u)
 
 
+GAMMA = 2.2      # eyes see brightness roughly as level^(1/2.2): fades are planned in "seen" brightness
+
+
+def _monotone(xs, ys):
+    """Slopes for a smooth curve through the points that never overshoots (Fritsch-Carlson)."""
+    n = len(xs)
+    d = [(ys[i + 1] - ys[i]) / max(1e-9, xs[i + 1] - xs[i]) for i in range(n - 1)]
+    m = [d[0]] + [0.0 if d[i - 1] * d[i] <= 0 else (d[i - 1] + d[i]) / 2 for i in range(1, n - 1)] + [d[-1]]
+    for i in range(n - 1):
+        if d[i] == 0:
+            m[i] = m[i + 1] = 0.0
+            continue
+        a, b = m[i] / d[i], m[i + 1] / d[i]
+        h = a * a + b * b
+        if h > 9:
+            t = 3 / math.sqrt(h)
+            m[i], m[i + 1] = t * a * d[i], t * b * d[i]
+    return m
+
+
+def _hermite(xs, ys, ms, x):
+    i = max(0, min(len(xs) - 2, next((j for j in range(len(xs) - 1) if x <= xs[j + 1]), len(xs) - 2)))
+    h = max(1e-9, xs[i + 1] - xs[i])
+    t = (x - xs[i]) / h
+    t2, t3 = t * t, t * t * t
+    return ((2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * ms[i]
+            + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * ms[i + 1])
+
+
 def sleep_colour(sl, u):
-    """Colour and intensity at position u (0 = sunset, 1 = bedtime) along the stops."""
+    """Colour and intensity at position u (0 = sunset, 1 = bedtime) along the stops.
+    SMOOTH = one continuous curve through all stops (no pause or bend at a stop);
+    brightness is blended as the eye sees it, so the dim end fades as evenly as the bright part."""
     st = sorted(sl["stops"], key=lambda x: x["at"])
-    if u <= st[0]["at"]:
-        a = b = st[0]; k = 0
-    elif u >= st[-1]["at"]:
-        a = b = st[-1]; k = 0
+    curve = sl.get("curve", "SMOOTH")
+    xs = [x["at"] for x in st]
+    chans = [[hex_rgb(x["colour"])[c] for x in st] for c in range(3)]
+    seen = [(max(0, x["intensity"]) / 100) ** (1 / GAMMA) for x in st]
+    if len(st) == 1 or u <= xs[0]:
+        rgb, p = tuple(ch[0] for ch in chans), seen[0]
+    elif u >= xs[-1]:
+        rgb, p = tuple(ch[-1] for ch in chans), seen[-1]
+    elif curve == "SMOOTH":
+        xs2 = list(xs)
+        for i in range(1, len(xs2)):           # stops on the same spot: nudge apart
+            xs2[i] = max(xs2[i], xs2[i - 1] + 1e-4)
+        rgb = tuple(max(0, min(255, _hermite(xs2, ch, _monotone(xs2, ch), u))) for ch in chans)
+        p = max(0.0, _hermite(xs2, seen, _monotone(xs2, seen), u))
     else:
-        for a, b in zip(st, st[1:]):
-            if u <= b["at"]:
+        for i in range(len(st) - 1):
+            if u <= xs[i + 1]:
                 break
-        k = ease((u - a["at"]) / max(1e-6, b["at"] - a["at"]), sl.get("curve", "SMOOTH"))
-    ca, cb = hex_rgb(a["colour"]), hex_rgb(b["colour"])
-    rgb = tuple(x + (y - x) * k for x, y in zip(ca, cb))
-    inten = a["intensity"] + (b["intensity"] - a["intensity"]) * k
-    return rgb, inten
+        k = ease((u - xs[i]) / max(1e-6, xs[i + 1] - xs[i]), curve)
+        rgb = tuple(ch[i] + (ch[i + 1] - ch[i]) * k for ch in chans)
+        p = seen[i] + (seen[i + 1] - seen[i]) * k
+    return rgb, 100 * p ** GAMMA
 
 
 def sleep_position(sl, lt=None):
@@ -145,6 +196,41 @@ def sleep_position(sl, lt=None):
     if h < ss - 6:              # early morning still belongs to last night
         h += 24
     return (h - ss) / (bt - ss), ss, bt % 24
+
+
+def sundown_times(sl, lt=None):
+    """Tonight's timeline in decimal hours: fade-in start, sunset, dark, bedtime, and now (all on one axis)."""
+    lt = lt or time.localtime()
+    h = lt.tm_hour + lt.tm_min / 60 + lt.tm_sec / 3600
+    ss = sunset_hour(sl["lat"], sl["lon"], lt)
+    dark = sunset_hour(sl["lat"], sl["lon"], lt, 96)
+    if dark < ss:
+        dark += 24
+    dark = min(dark, ss + 1.5)
+    start = ss - sl.get("lead_min", 30) / 60
+    bt = hhmm(sl["bedtime"])
+    if bt <= ss:
+        bt += 24
+    if h < ss - 6:              # early morning still belongs to last night
+        h += 24
+    return {"start": start, "sunset": ss, "dark": max(dark, ss + 0.1), "bed": bt, "now": h}
+
+
+def sundown_phase(sl, lt=None):
+    """(phase, weight, u): how much SUNDOWN owns the lamps right now (0..1) and where it is on the stops."""
+    t = sundown_times(sl, lt)
+    h = t["now"]
+    u = (h - t["sunset"]) / (t["bed"] - t["sunset"])
+    if h < t["start"]:
+        return "WAITING", 0.0, u
+    if h < t["dark"]:
+        return "FADING IN", ease((h - t["start"]) / (t["dark"] - t["start"]), "SMOOTH"), u
+    if h < t["bed"]:
+        return "RUNNING", 1.0, u
+    out_h = sl.get("out_min", 20) / 60
+    if h < t["bed"] + out_h:                   # after bedtime: dark red slides softly to nothing
+        return "LIGHTS OUT", 1.0 - (h - t["bed"]) / max(1e-6, out_h), u
+    return "BEDTIME", 1.0, u
 
 
 def rgb_hsv(rgb):
@@ -309,23 +395,50 @@ class Engine:
         if s["mode"] == "rave":
             out = self._rave()
         elif s["mode"] == "mood":
-            out = self._sleep(now_clock)
+            out = {f["id"]: (0, 0, 0) for f in self.fixtures}   # SUNDOWN tab: lamps only come on with the program
         else:
             out = self._direct()
+        if s["mode"] == "mood" or s["sleep"].get("auto"):
+            w, sd = self._sleep(now_clock)
+            if w > 0:
+                out = {k: tuple(a + (b - a) * w for a, b in zip(out.get(k, (0, 0, 0)), sd[k])) for k in sd}
         m = s["master"] / 100
-        out = {k: tuple(int(c * m) for c in v) for k, v in out.items()}
+        out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
         self.last = out
         return out
 
     def _sleep(self, now_clock):
+        """(weight, frame): the SUNDOWN program and how strongly it takes over the lamps."""
         sl = self.state["sleep"]
-        u, _, _ = sleep_position(sl, now_clock)
-        if sl.get("asleep") and u < 0:
-            sl["asleep"] = False                  # a new day: program runs again
-        if u > 1 or sl.get("asleep"):
-            return {f["id"]: (0, 0, 0) for f in self.fixtures}
-        rgb, inten = sleep_colour(sl, max(0.0, u))
-        return {f["id"]: tuple(int(c * inten / 100) for c in rgb) for f in self.fixtures}
+        phase, w, u = sundown_phase(sl, now_clock)
+        black = {f["id"]: (0, 0, 0) for f in self.fixtures}
+        if phase == "WAITING":
+            sl["asleep"] = False                  # a new day: tonight's program runs again
+            sl["done"] = False
+        elif phase == "BEDTIME" and not sl.get("done"):
+            sl["asleep"] = True                   # bedtime: lights off until touched or tomorrow
+            sl["done"] = True
+        if sl.get("asleep"):
+            return 1.0, black
+        if phase == "BEDTIME":
+            return 0.0, black                     # woken up after bedtime: your other modes are back
+        rgb, inten = sleep_colour(sl, min(1.0, max(0.0, u)))
+        if phase == "LIGHTS OUT":                 # fade the brightness out as the eye sees it,
+            # continuing at the speed the evening curve was dimming at, easing to zero: no bend at bedtime
+            _, i1 = sleep_colour(sl, 1.0)
+            _, i0 = sleep_colour(sl, 0.99)
+            s1, s0 = (i1 / 100) ** (1 / GAMMA), (i0 / 100) ** (1 / GAMMA)
+            t = sundown_times(sl, now_clock)
+            per_out = (s0 - s1) / 0.01 / (t["bed"] - t["sunset"]) * sl.get("out_min", 20) / 60
+            m0 = -min(3.0, per_out / max(1e-6, s1))        # starting speed, as a share of what is left
+            x = 1.0 - w
+            f = (2 * x ** 3 - 3 * x * x + 1) + (x ** 3 - 2 * x * x + x) * m0   # smooth start and smooth landing at 0
+            inten *= max(0.0, f) ** GAMMA
+            w = 1.0
+        elif phase == "FADING IN" and self.state["mode"] == "mood":
+            inten *= w ** GAMMA                   # from dark: even fade-in as the eye sees it
+            w = 1.0
+        return w, {f["id"]: tuple(c * inten / 100 for c in rgb) for f in self.fixtures}
 
     def _direct(self):
         dr = self.state.get("direct", {})

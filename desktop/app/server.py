@@ -51,6 +51,10 @@ def load_state():
             base.update(st)
             for k in ("direct", "sleep"):
                 base.setdefault(k, E.default_state()[k])
+            for k, v in E.default_state()["sleep"].items():
+                base["sleep"].setdefault(k, v)
+            if [[x["colour"], x["intensity"]] for x in base["sleep"]["stops"]] == E.OLD_STOPS:
+                base["sleep"]["stops"] = [dict(x) for x in E.SUNDOWN_STOPS]   # untouched old colours -> new ones
             base["direct"].setdefault("motion", E.default_state()["direct"]["motion"])
             for k, v in E.default_state()["direct"]["motion"].items():
                 base["direct"]["motion"].setdefault(k, v)
@@ -170,6 +174,8 @@ async def ws_handler(request):
             op = m.get("op")
             if op == "set":
                 set_path(ENGINE.state, m["path"], m["value"])
+                if m["path"][0] not in ("sleep",):
+                    ENGINE.state["sleep"]["asleep"] = False    # touching the lights after bedtime wakes them
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state}, skip=ws)
             elif op == "hit":
@@ -199,10 +205,18 @@ async def broadcast(obj, skip=None):
                 CLIENTS.discard(c)
 
 
+def _hm(h):
+    h %= 24
+    return "%02d:%02d" % (int(h), int(round(h % 1 * 60)) % 60)
+
+
 def sleep_info():
-    u, ss, bt = E.sleep_position(ENGINE.state["sleep"])
+    sl = ENGINE.state["sleep"]
+    t = E.sundown_times(sl)
+    phase, w, u = E.sundown_phase(sl)
     f = ENGINE.fade
-    return {"u": u, "sunset": "%02d:%02d" % (int(ss), int(ss % 1 * 60)), "bedtime": ENGINE.state["sleep"]["bedtime"],
+    return {"u": u, "phase": phase, "weight": round(w, 3), "auto": bool(sl.get("auto")),
+            "start": _hm(t["start"]), "sunset": _hm(t["sunset"]), "dark": _hm(t["dark"]), "bedtime": sl["bedtime"],
             "fade_left": max(0, int(f[1] - (time.monotonic() - f[0]))) if f else 0,
             "asleep": bool(ENGINE.state["sleep"].get("asleep"))}
 
@@ -216,7 +230,7 @@ async def show_loop(app):
         n += 1
         if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
             await broadcast({"type": "frame",
-                             "rgb": {k: "#%02x%02x%02x" % v for k, v in frame.items()},
+                             "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
                              "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                              "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
                              "blackout": ENGINE.state["blackout"], "sleep": sleep_info()})

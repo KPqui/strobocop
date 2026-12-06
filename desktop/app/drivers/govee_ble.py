@@ -13,7 +13,7 @@ import asyncio
 CHAR = "00010203-0405-0607-0809-0a0b0c0d2b11"
 KEEPALIVE = 2.0       # seconds; Govee drops idle connections
 GAP = 0.025           # at most 40 packets a second per bulb; only the newest value is ever sent
-OFF_BELOW = 0.02      # level under 2% = lamp off
+OFF_BELOW = 0.005     # under the bulb's dimmest step (~0.4%) = lamp off, so fades go all the way down first
 
 
 def packet(*data):
@@ -96,10 +96,11 @@ class _Bulb:
                                     pkts.append(colour(self.fx.get("color_cmd", "B"), *rgb))
                                     sent_fast, sent_col = rgb, None
                             elif on:
-                                if sent_col is None or sum(abs(a - b) for a, b in zip(col, sent_col)) > 3:
+                                if sent_col is None or sum(abs(a - b) for a, b in zip(col, sent_col)) >= 2:
                                     pkts.append(colour(self.fx.get("color_cmd", "B"), *col))
                                     sent_col, sent_fast = col, None
-                                if sent_bri is None or abs(bri - sent_bri) >= 1:
+                                lvl = max(1, min(255, round(bri * 2.55)))    # finest step the bulb takes
+                                if sent_bri is None or lvl != round(sent_bri * 2.55):
                                     pkts.append(brightness(bri))
                                     sent_bri = bri
                         if not pkts and loop.time() - last > KEEPALIVE:
@@ -133,7 +134,7 @@ class GoveeBleDriver:
             b = self.bulbs.get(fid)
             if b is None:
                 continue
-            rgb = tuple(int(v) for v in rgb)
+            rgb = tuple(round(v, 1) for v in rgb)     # keep fractions: slow dim fades step finer
             if rgb != b.want or fast != b.fast:
                 b.want, b.fast = rgb, fast
                 b.changed.set()

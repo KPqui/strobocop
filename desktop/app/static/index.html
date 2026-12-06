@@ -46,6 +46,8 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
   <h1>STROBOCOP</h1>
   <span class="mu" style="font:12px var(--mono)">v<span id="ver">-</span> · <span id="drv">-</span></span>
   <div class="tabs"><button class="direct" data-mode="direct">DIRECT</button><button class="mood" data-mode="mood">SUNDOWN</button><button class="rave" data-mode="rave">RAVE</button></div>
+  <button class="b" id="sdAuto" style="min-height:34px" title="SUNDOWN takes over the lamps every evening, whatever mode you are in">☾ SUNDOWN OFF</button>
+  <span class="mu" id="sdState" style="font:12px var(--mono)"></span>
   <span style="flex:1"></span>
   <span class="mu" style="display:flex;align-items:center;gap:6px">BPM
     <input id="bpm" type="number" step="0.5" min="40" max="220" aria-label="tempo in BPM" style="width:84px;font:20px var(--mono);color:var(--am);background:var(--lo);border:1px solid var(--hi);padding:2px 4px">
@@ -97,8 +99,11 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
 
     <div class="panel" id="moodPanel">
       <div class="row"><span class="lbl">SUNDOWN → SLEEP</span><span class="lbl" id="slNow"></span></div>
+      <div class="row" style="gap:8px"><button class="b" id="sdAuto2" style="flex:1;min-height:44px">SUNDOWN ACTIVE: OFF</button></div>
+      <div class="mu" style="font:12px var(--mono)" id="slPlan"></div>
       <div class="row" style="flex-wrap:wrap;gap:10px">
         <span>Sunset <b class="ro" id="slSunset">--</b></span>
+        <label>Fade in <input type="number" id="slLead" min="0" max="180" style="width:60px;font:18px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> min before</label>
         <label>Bedtime <input type="time" id="slBed" style="font:18px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi);padding:2px 6px"></label>
       </div>
       <div style="position:relative;height:46px;border:2px solid var(--lo)" id="slBar"><span id="slHead" style="position:absolute;top:-4px;bottom:-4px;width:3px;background:#F2F6FA"></span></div>
@@ -228,6 +233,10 @@ function renderSleep(){
   $('slI').value = cur.intensity; $('slIV').textContent = cur.intensity + '%';
   buttons($('slCurve'), ['SMOOTH','LINEAR','EASE IN','EASE OUT'], ['SMOOTH','LINEAR','EASE IN','EASE OUT'].indexOf(sl.curve), i => set(['sleep','curve'], ['SMOOTH','LINEAR','EASE IN','EASE OUT'][i]), '#FFB000');
   if (document.activeElement !== $('slBed')) $('slBed').value = sl.bedtime;
+  if (document.activeElement !== $('slLead')) $('slLead').value = sl.lead_min ?? 30;
+  for (const id of ['sdAuto','sdAuto2']) { const b = $(id); b.style.background = sl.auto ? '#FF6A1E' : ''; b.style.color = sl.auto ? '#050607' : ''; b.style.borderColor = sl.auto ? '#FF6A1E' : ''; }
+  $('sdAuto').textContent = sl.auto ? '☾ SUNDOWN ON' : '☾ SUNDOWN OFF';
+  $('sdAuto2').textContent = sl.auto ? 'SUNDOWN ACTIVE: ON · TAKES OVER EVERY EVENING' : 'SUNDOWN ACTIVE: OFF · TAP TO TURN ON';
   if (document.activeElement !== $('slMin')) $('slMin').value = sl.fade_min;
   $('slLat').value = sl.lat; $('slLon').value = sl.lon;
   wheelSync();
@@ -345,6 +354,8 @@ function buildStatic(){
   $('dI').oninput = e => dApply({intensity:+e.target.value});
   [['mPer','period'],['mDep','depth'],['mSpr','spread'],['mRat','ratio'],['mIdx','index'],['mSts','step_s'],['mHit','hits'],['mStp','steps']]
     .forEach(([id,k]) => $(id).oninput = e => set(['direct','motion',k], +e.target.value));
+  $('sdAuto').onclick = $('sdAuto2').onclick = () => set(['sleep','auto'], !S.sleep.auto);
+  $('slLead').onchange = e => set(['sleep','lead_min'], Math.max(0, Math.min(180, +e.target.value || 0)));
   $('slBed').onchange = e => { if (e.target.value) set(['sleep','bedtime'], e.target.value); };
   $('slAt').oninput = e => { const st = S.sleep.stops[slSel]; if (st) setStop(slSel, {at: +e.target.value / 100}); };
   $('slI').oninput = e => setStop(slSel, {intensity: +e.target.value});
@@ -372,7 +383,16 @@ function connect(){
       for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) el.textContent = s; }
       if (document.activeElement !== $('bpm')) $('bpm').value = (+m.bpm).toFixed(1);
       if (m.sleep) { $('slSunset').textContent = m.sleep.sunset; $('slHead').style.left = 'calc(' + Math.max(0, Math.min(1, m.sleep.u))*100 + '% - 1px)';
-        $('slNow').textContent = m.sleep.fade_left ? 'FADING · ' + Math.ceil(m.sleep.fade_left/60) + ' MIN LEFT' : (m.sleep.asleep ? 'ASLEEP · CANCEL = LIGHTS BACK' : m.sleep.u < 0 ? 'BEFORE SUNSET' : m.sleep.u > 1 ? 'AFTER BEDTIME · LIGHTS OFF' : 'NOW ' + Math.round(m.sleep.u*100) + '%'); }
+        const sp = m.sleep, live = sp.auto || (S && S.mode === 'mood');
+        const st = sp.fade_left ? 'FADING TO SLEEP · ' + Math.ceil(sp.fade_left/60) + ' MIN LEFT'
+          : sp.asleep ? 'ASLEEP · TOUCH ANY CONTROL = LIGHTS BACK'
+          : !live ? 'NOT ACTIVE'
+          : sp.phase === 'WAITING' ? 'WAITING · LAMPS FADE IN FROM ' + sp.start
+          : sp.phase === 'FADING IN' ? 'FADING IN · ' + Math.round(sp.weight*100) + '%'
+          : sp.phase === 'RUNNING' ? 'RUNNING · ' + Math.round(Math.max(0, sp.u)*100) + '% TO BEDTIME'
+          : 'AFTER BEDTIME';
+        $('slNow').textContent = st; $('sdState').textContent = live ? st : '';
+        $('slPlan').textContent = 'TONIGHT: fade in ' + sp.start + ' · sunset ' + sp.sunset + ' · fully on by dark ' + sp.dark + ' · warm → dark red · off at ' + sp.bedtime; }
       $('drv').textContent = m.blackout ? 'BLACKOUT · TAP BLACKOUT TO TURN ON' : (CFG.driver === 'sim' ? 'SIMULATOR' : 'LIVE LAMPS');
       $('stepLbl').textContent = S && S.mode === 'rave' ? 'STEP ' + String(m.step+1).padStart(2,'0') + '/16' : '';
       $('meter').style.width = Math.round((m.level||0)*100) + '%';

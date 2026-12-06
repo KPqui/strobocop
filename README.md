@@ -44,6 +44,13 @@ desktop/DATA/                your settings, pairing key, log (not in git)
 desktop/app/ble_probe.py     finds bulbs, tests them, writes DATA/fixtures.json
 ```
 
+## SUNDOWN
+
+Press **☾ SUNDOWN** in the header to turn it on. Every evening it then takes over the lamps by itself, whatever mode you are in:
+it starts fading in (default 30 min) before sunset, owns the lamps by the time it is dark, then goes from daylight white through
+incandescent and candle to dark red at bedtime, and fades out over 20 minutes after bedtime. It is one continuous curve, with no steps at the colour stops.
+Touching any control after bedtime brings your lights back. The lamps have a dimmest level, so the very last moment is a tiny step to off.
+
 ## Not done yet
 
 - The full mockup UI (curve editor, FX matrix, pixel fonts). The current page is a working control surface.

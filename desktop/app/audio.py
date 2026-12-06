@@ -38,7 +38,9 @@ class BeatDetector:
         self.onset_t = 0.0
         self.cand = None
         self.hist = []
-        self.on_phase = None                   # called with the time of the latest beat (from the whole 8 s, not one kick)
+        self.on_phase = None
+        self.sound_t = None
+        self.beat_t = None                   # called with the time of the latest beat (from the whole 8 s, not one kick)
 
     def feed_bass(self, energy, now=None):
         now = now or time.monotonic()
@@ -49,6 +51,8 @@ class BeatDetector:
         db = 10 * (le - self.ref) + self.gain_db              # bass level in dB below full scale, after GAIN
         self.level = float(max(0.0, min(1.0, (db + 60) / 60)))   # meter: -60 dB empty .. 0 dB full
         gate = db > -45                                        # too quiet = no kicks (noise, room hum)
+        if db > -55:
+            self.sound_t = now                                 # AUTO DJ: there is music (bass) right now
         f = self.flux
         if len(f) > 20:
             mean = sum(f) / len(f)
@@ -70,6 +74,7 @@ class BeatDetector:
             self.onset_t = now
             b = tempo_from_onsets(np.array(self.onset))
             if b:
+                self.beat_t = now                              # AUTO DJ: a steady beat is there
                 # take a new tempo once two estimates in a row agree (within 2%)
                 if self.cand and abs(b - self.cand) < self.cand * 0.02:
                     nb = round(((b + self.cand) / 2) * 2) / 2

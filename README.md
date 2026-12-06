@@ -86,3 +86,7 @@ follow at the current BPM, so looks, STROBE and BUILD all stay clean and the lam
 ## Rotation
 
 In RAVE, ROTATION plays a set of looks and colours in turn. Tick the looks and the colours you want, pick 4/8/16/32/64 bars and NEXT (in order) or RANDOM, and switch ROTATION ON. Changes land on the phrase line, counted from beat one, and the panel shows how many bars are left. Tapping a look by hand still works; the rotation carries on from it at the next phrase.
+
+## Auto DJ
+
+On by default in RAVE when a sound input is running. No steady beat for 2 bars (breakdown) → the ambient look (TIDE unless you pick another DEEP look). Kicks back (two in a row, the drop) → the look from before, at once, with an optional white flash. Silence → the lights fade to dark over 16 bars in one smooth curve, and fade back in over 4 bars when sound returns. The rotation waits while the ambient look holds.

@@ -332,6 +332,8 @@ async def show_loop(app):
             ENGINE.on_beat(bpm, when=t)
         while PHASES:
             ENGINE.on_phase(PHASES.popleft())
+        ENGINE.audio = {"active": AUDIO.source in ("PC SOUND", "INPUT") and not AUDIO.error,
+                        "sound_t": DET.sound_t, "beat_t": DET.beat_t}
         frame = ENGINE.frame()
         if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
             ENGINE.rot_changed = False
@@ -356,6 +358,8 @@ async def show_loop(app):
                              "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
                              "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks,
                              "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(), "test": ENGINE.test_info(),
+                             "auto": getattr(ENGINE, "auto_state", "") if ENGINE.state["mode"] == "rave" else "",
+                             "auto_g": round(getattr(ENGINE, "auto_g", 1.0), 3),
                              "rot_left": (ENGINE.rot_next - ENGINE.beat_now()) if getattr(ENGINE, "rot_next", None) is not None else None,
                              "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else [])})
         if _dirty["t"] and time.monotonic() - _dirty["t"] > 1:

@@ -90,6 +90,9 @@ def default_state():
             "layers": [dict(x) for x in FXE.PRESETS[11]["layers"]],
             # ROTATION: plays the chosen looks and colours in turn, switching every N bars (on the phrase)
             "rotate": {"on": False, "looks": [], "palettes": [], "bars": 16, "order": "NEXT"},
+            # AUTO DJ: follows the set by itself. No beat for N bars (breakdown) -> ambient look;
+            # kicks back (the drop) -> the look from before, at once; silence -> slow fade to dark
+            "auto": {"on": True, "ambient_bars": 2, "ambient_look": "TIDE", "fade_bars": 16, "drop_hit": True},
         },
     }
 
@@ -334,7 +337,10 @@ class Engine:
         """Audio analysis calls this on each detected kick. The clock is nudged towards it gently
         (like a DJ riding the pitch), so one late or false kick can't throw the show off."""
         self.kicks += 1
+        prev = getattr(self, "kick_t", None)
         self.kick_t = when or time.monotonic()
+        if prev and self.kick_t - prev < 2.2 * 60 / max(60.0, float(self.state["rave"]["bpm"])):
+            self.kick2_t = self.kick_t                # two kicks in a row = a real beat (not one stray bass hit)
         if bpm and not self.state["rave"].get("bpm_lock"):
             self.state["rave"]["bpm"] = float(bpm)
         b = self.beat_now(when)
@@ -731,11 +737,66 @@ class Engine:
         rv["rotate"] = ro
         self.rot_changed = True
 
+    def _auto(self, now):
+        """AUTO DJ. Returns the overall intensity (0..1) and swaps to the ambient look and back.
+        Fades are one smooth curve (no steps): out over fade_bars after the sound stops, in over 4 bars."""
+        rv = self.state["rave"]
+        au = rv.get("auto") or {}
+        A = getattr(self, "audio", None) or {}
+        g = getattr(self, "auto_g", 1.0)
+        if not au.get("on") or not A.get("active") or not A.get("sound_t"):
+            self.auto_g, self.auto_state = 1.0, ""
+            if getattr(self, "ambient_from", None):
+                self._ambient(False)
+            return 1.0
+        bar = 4 * 60 / max(60.0, float(rv["bpm"]))
+        dt = min(0.2, now - getattr(self, "auto_t", now))
+        self.auto_t = now
+        quiet = now - A["sound_t"]
+        beat_t = max(A.get("beat_t") or 0.0, getattr(self, "kick2_t", 0.0) or 0.0)
+        nobeat = now - beat_t if beat_t else 1e9
+        drop = now - (getattr(self, "kick2_t", 0.0) or 0.0) < 0.3
+        if quiet > bar:                                   # silence: the set is over (or a long pause)
+            g = max(0.0, g - dt / (max(1, au.get("fade_bars", 16)) * bar))
+            self.auto_state = "FADING OUT" if g > 0 else "ASLEEP · WAITING FOR SOUND"
+        else:
+            g = min(1.0, g + dt / (4 * bar))
+            self.auto_state = ""
+        ambient = getattr(self, "ambient_from", None) is not None
+        if not ambient and quiet < bar and nobeat > max(1, au.get("ambient_bars", 4)) * bar:
+            self._ambient(True)
+        elif ambient and drop:
+            self._ambient(False)
+            g = 1.0
+            if au.get("drop_hit", True):
+                self.hit("WHITE HIT")
+        if getattr(self, "ambient_from", None) is not None and not self.auto_state:
+            self.auto_state = "AMBIENT · NO BEAT"
+        self.auto_g = g
+        return g * g * (3 - 2 * g)                        # smoothstep: soft start and soft landing
+
+    def _ambient(self, on):
+        rv = self.state["rave"]
+        if on:
+            self.ambient_from = (rv.get("preset"), [dict(x) for x in rv["layers"]])
+            names = [p["name"] for p in FXE.PRESETS]
+            look = (rv.get("auto") or {}).get("ambient_look", "TIDE")
+            if look in names:
+                rv["preset"] = look
+                rv["layers"] = [dict(x) for x in FXE.PRESETS[names.index(look)]["layers"]]
+        else:
+            name, layers = self.ambient_from
+            rv["preset"], rv["layers"] = name, layers
+            self.ambient_from = None
+        self.rot_changed = True
+
     def _rave(self):
         rv = self.state["rave"]
         now = time.monotonic()
         b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60   # run ahead of the lamps' lag
-        self._rotate(b)
+        ag = self._auto(now)
+        if getattr(self, "ambient_from", None) is None:
+            self._rotate(b)                       # the rotation waits while AUTO DJ holds the ambient look
         self.step = int(math.floor(b * 4)) % 16
         # Each lamp gets changes only as often as it can really follow (its measured speed, see LAMPS):
         # the look is sampled on that lamp's note grid, so every change is complete and lamps stay together
@@ -812,7 +873,7 @@ class Engine:
         lo, hi = rv.get("floor", 0) / 100, rv.get("ceiling", 100) / 100
         out = {}
         for fid, (lvl, rgb) in best.items():
-            lvl = lo + (hi - lo) * lvl
+            lvl = (lo + (hi - lo) * lvl) * ag
             if lvl < 0.02 and lo == 0:
                 lvl = 0.0                            # dark: the driver holds the dimmest step (or switches off)
             out[fid] = tuple(c * lvl for c in rgb)

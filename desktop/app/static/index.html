@@ -99,6 +99,13 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
       <span class="lbl" style="color:#FF2E88">DRIVE · PERCUSSIVE, FOR DANCING</span>
       <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="presetsDrive"></div>
       <div class="mu" id="presetNote" style="font-size:13px;min-height:2.6em"></div>
+      <div class="row"><span class="lbl" style="color:#2EE06A">AUTO DJ · FOLLOWS THE SET: BREAKDOWN → AMBIENT, DROP → BACK, SILENCE → FADE OUT</span><b class="ro" id="autoState"></b></div>
+      <div class="row" style="flex-wrap:wrap;gap:6px"><button class="b" id="autoOn" style="min-width:110px">AUTO DJ</button>
+        <span class="mu" style="font-size:12px">ambient after no beat for</span><span class="grid" style="grid-template-columns:repeat(4,64px)" id="autoAmb"></span>
+        <span class="mu" style="font-size:12px">fade out over</span><span class="grid" style="grid-template-columns:repeat(3,64px)" id="autoFade"></span>
+        <button class="b" id="autoHit">FLASH ON DROP</button></div>
+      <span class="mu" style="font-size:12px">Ambient look:</span>
+      <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="autoLook"></div>
       <div class="row"><span class="lbl" style="color:#35E0FF">ROTATION · PICK LOOKS + COLOURS, THEY TAKE TURNS ON THE PHRASE</span><b class="ro" id="rotLeft"></b></div>
       <div class="row" style="flex-wrap:wrap;gap:6px"><button class="b" id="rotOn" style="min-width:110px">ROTATION OFF</button>
         <span class="grid" style="grid-template-columns:repeat(5,64px)" id="rotBars"></span>
@@ -273,7 +280,18 @@ function chip(label, inB, col, state, fn){ const b = document.createElement('but
 function pill(label, on, col, fn){ const b = document.createElement('button'); b.className = 'b'; b.textContent = label;
   if (on) { b.style.background = col; b.style.color = '#050607'; b.style.borderColor = col; } else b.style.borderColor = col + '44';
   b.onclick = fn; return b; }
+function autoSet(k, v){ const a = Object.assign({on:true, ambient_bars:2, ambient_look:'TIDE', fade_bars:16, drop_hit:true}, S.rave.auto||{}); a[k] = v; set(['rave','auto'], a); }
+function renderAuto(){
+  const a = Object.assign({on:true, ambient_bars:2, ambient_look:'TIDE', fade_bars:16, drop_hit:true}, S.rave.auto||{});
+  const on = $('autoOn'); on.textContent = a.on ? 'AUTO DJ ON' : 'AUTO DJ OFF';
+  on.style.background = a.on ? '#2EE06A' : ''; on.style.color = a.on ? '#050607' : ''; on.onclick = () => autoSet('on', !a.on);
+  $('autoAmb').innerHTML = ''; [1,2,4,8].forEach(n => $('autoAmb').appendChild(pill(n + ' BAR', a.ambient_bars === n, '#2EE06A', () => autoSet('ambient_bars', n))));
+  $('autoFade').innerHTML = ''; [8,16,32].forEach(n => $('autoFade').appendChild(pill(n + ' BAR', a.fade_bars === n, '#2EE06A', () => autoSet('fade_bars', n))));
+  const h = $('autoHit'); h.style.background = a.drop_hit ? '#2EE06A' : ''; h.style.color = a.drop_hit ? '#050607' : ''; h.onclick = () => autoSet('drop_hit', !a.drop_hit);
+  $('autoLook').innerHTML = ''; L.presets.filter(p => p.bank === 'DEEP').forEach(p => $('autoLook').appendChild(pill(p.name, a.ambient_look === p.name, KIND_C.DEEP, () => autoSet('ambient_look', p.name))));
+}
 function renderRotation(){
+  renderAuto();
   const ro = Object.assign({on:false, looks:[], palettes:[], bars:16, order:'NEXT'}, S.rave.rotate||{});
   const cue = (ro.on && ro.cue) || {};
   const on = $('rotOn'); on.textContent = ro.on ? 'ROTATION ON' : 'ROTATION OFF';
@@ -603,6 +621,7 @@ function connect(){
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = c; el.style.boxShadow = `0 0 40px 10px ${c}`; } }
       for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) el.textContent = s; }
       if (document.activeElement !== $('bpm')) $('bpm').value = (+m.bpm).toFixed(1);
+      $('autoState').textContent = m.auto ? m.auto + (m.auto_g < 0.999 ? ' · ' + Math.round(m.auto_g * 100) + '%' : '') : '';
       $('rotLeft').textContent = m.rot_left == null ? '' : 'NEXT IN ' + Math.max(1, Math.ceil(m.rot_left / 4)) + ' BAR' + (Math.ceil(m.rot_left / 4) > 1 ? 'S' : '');
       if (m.sleep) { $('slSunset').textContent = m.sleep.sunset; $('slHead').style.left = 'calc(' + Math.max(0, Math.min(1, m.sleep.u))*100 + '% - 1px)';
         const sp = m.sleep, live = (sp.auto && !(S && S.mode === 'rave')) || (S && S.mode === 'mood');

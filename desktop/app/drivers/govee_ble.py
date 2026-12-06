@@ -105,6 +105,7 @@ class _Bulb:
                     self.status = "online" + (" · fast link" if fast_link else "")
                     sent_col, sent_bri, sent_fast, is_on = None, None, None, None
                     last = 0.0
+                    batch_t = 0.0
                     loop = asyncio.get_running_loop()
                     while c.is_connected:
                         # wake as soon as a new value arrives (no fixed polling delay)
@@ -113,6 +114,11 @@ class _Bulb:
                         except asyncio.TimeoutError:
                             pass
                         self.changed.clear()
+                        # never more updates than this bulb can show (LAMP SPEED); whatever is newest after the wait is sent
+                        gap = 0.8 / max(0.5, float(self.fx.get("max_hz") or 4)) - (loop.time() - batch_t)
+                        if gap > 0 and batch_t:
+                            await asyncio.sleep(gap)
+                            self.changed.clear()
                         pkts = []
                         if self.want is not None:
                             col, bri = split(self.want)
@@ -149,6 +155,8 @@ class _Bulb:
                             lag = (max(RTT.values()) - mine) / 2
                             if 0.003 < lag < 0.2:
                                 await asyncio.sleep(lag)
+                        if pkts and pkts[-1][1] != 0x01 or (pkts and pkts[0][0] == 0x33):
+                            batch_t = loop.time()        # a real change went out (not just a keepalive)
                         for p in pkts:
                             t0 = time.perf_counter()
                             if self.resp:

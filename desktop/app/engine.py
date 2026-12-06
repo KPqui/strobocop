@@ -622,7 +622,10 @@ class Engine:
             tg = now - (b - bg) * spb
             kick = math.exp(-max(0.0, tg - kt) / max(0.12, spb * 0.5)) if kt and tg >= kt else 0.0
             for ly in rv["layers"]:
-                for fid, (lvl, rgb) in FXE.layer_values(ly, self.group_ids(ly.get("group")), bg, pal, kick).items():
+                # curves (sine, swing, faded hits) run continuously: the bulb's own crossfade then smooths
+                # between updates instead of showing steps. Hits stay on the lamp's grid so they land together.
+                smooth = ly.get("form") in ("SINE", "SWING") or ly.get("soft", 0) >= 40
+                for fid, (lvl, rgb) in FXE.layer_values(ly, self.group_ids(ly.get("group")), b if smooth else bg, pal, kick).items():
                     if fid in best and grid[fid] == g and lvl >= best[fid][0]:   # HTP: highest level wins
                         best[fid] = (lvl, rgb)
         all_ids = [f["id"] for f in self.fixtures]

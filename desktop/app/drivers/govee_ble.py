@@ -107,6 +107,7 @@ class _Bulb:
                     sent_col, sent_bri, sent_fast, is_on = None, None, None, None
                     last = 0.0
                     batch_t = 0.0
+                    sent_last = None
                     loop = asyncio.get_running_loop()
                     while c.is_connected:
                         # wake as soon as a new value arrives (no fixed polling delay)
@@ -117,7 +118,13 @@ class _Bulb:
                         self.changed.clear()
                         # never more updates than this bulb can show (LAMP SPEED); whatever is newest after the wait is sent
                         hz = float(self.fx.get("max_hz") or {"H600C": 8, "H6008": 0.5}.get(self.fx.get("model"), 4))
-                        gap = 0.8 / max(0.5, hz) - (loop.time() - batch_t)
+                        step = 0.8 / max(0.5, hz)
+                        # small steps of a slow curve may go out more often: the bulb's own ~1 s crossfade
+                        # glides between them, so slow looks move smoothly even on lamps that can't do hits
+                        w = self.want
+                        if w is not None and sent_last is not None and max(abs(a - b) for a, b in zip(w, sent_last)) <= 40:
+                            step = min(step, 0.25)
+                        gap = step - (loop.time() - batch_t)
                         if gap > 0 and batch_t and not self.unlimited:
                             await asyncio.sleep(gap)
                             self.changed.clear()
@@ -162,6 +169,7 @@ class _Bulb:
                                 await asyncio.sleep(lag)
                         if pkts and pkts[-1][1] != 0x01 or (pkts and pkts[0][0] == 0x33):
                             batch_t = loop.time()        # a real change went out (not just a keepalive)
+                            sent_last = tuple(self.want) if self.want is not None else None
                         for p in pkts:
                             t0 = time.perf_counter()
                             if self.resp:

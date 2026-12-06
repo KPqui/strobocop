@@ -226,16 +226,18 @@ async def ws_handler(request):
                 save_groups(m["groups"])
                 await broadcast({"type": "config", "config": CFG})
             elif op == "fixture":
-                for f in CFG["fixtures"]:
-                    if f["id"] == m["id"]:
-                        f["delay_ms"] = max(0, min(400, int(m.get("delay_ms", 0))))
+                patch = {}
+                if "delay_ms" in m:
+                    patch["delay_ms"] = max(0, min(400, int(m["delay_ms"])))
+                if "max_hz" in m:
+                    patch["max_hz"] = max(0.5, min(12.0, float(m["max_hz"])))
                 fpath = DATA / "fixtures.json"
                 disk = json.loads(fpath.read_text(encoding="utf-8"))
-                for f in disk["fixtures"]:
+                for f in CFG["fixtures"] + disk["fixtures"]:
                     if f["id"] == m["id"]:
-                        f["delay_ms"] = max(0, min(400, int(m.get("delay_ms", 0))))
+                        f.update(patch)
                 fpath.write_text(json.dumps(disk, indent=2), encoding="utf-8")
-                await broadcast({"type": "config", "config": CFG}, skip=ws)
+                await broadcast({"type": "config", "config": CFG})
             elif op == "inputs":
                 await ws.send_json({"type": "inputs", "inputs": list_inputs()})
             elif op == "sensitivity":
@@ -309,8 +311,9 @@ async def show_loop(app):
         rave = st["mode"] == "rave"
         dark = st["rave"].get("dark", "BLACK")
         # RAVE + BLACK: brightness stays put and hits are sent as colour (one packet, true black between hits)
-        await DRIVER.send(frame, fast=bool(st.get("snappy")) or ENGINE.testing() or (rave and dark == "BLACK"),
-                          keep_on=rave and dark != "OFF")
+        test = ENGINE.testing()
+        await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
+                          keep_on=test or (rave and dark != "OFF"))
         n += 1
         if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
             await broadcast({"type": "frame",
@@ -318,7 +321,7 @@ async def show_loop(app):
                              "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                              "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
                              "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks,
-                             "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(),
+                             "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(), "test": ENGINE.test_info(),
                              "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else [])})
         if _dirty["t"] and time.monotonic() - _dirty["t"] > 1:
             (DATA / "state.json").write_text(json.dumps(ENGINE.state, indent=1), encoding="utf-8")

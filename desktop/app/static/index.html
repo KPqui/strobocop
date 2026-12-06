@@ -143,14 +143,16 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
       <input type="range" id="master" min="0" max="100">
       <div class="ex" id="execs"></div>
       <div class="row"><span>Snappy (faster, less exact when dim)</span><button class="b" id="snappy" style="min-height:34px;width:90px">OFF</button></div>
-      <button class="b" id="speedTest" style="min-height:40px">SPEED TEST · RED/BLUE 4× A SECOND FOR 4 S</button>
+      <span class="lbl">LAMP TEST · STEPS 1 → 8 CHANGES A SECOND, 4 S EACH (TAP AGAIN TO STOP)</span>
+      <div class="grid" style="grid-template-columns:1fr 1fr"><button class="b" id="testCol">RED / BLUE</button><button class="b" id="testHit">WHITE / BLACK</button></div>
+      <div class="ro" id="testNow" style="text-align:center;min-height:22px"></div>
     </div>
 
     <div class="panel" id="editor">
       <div class="row"><span class="lbl" id="edTitle">LAYER</span></div>
       <span class="lbl">GROUP</span><div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edGroup"></div>
       <span class="lbl">FORM</span><div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edForm"></div>
-      <span class="lbl">RATE · ONE CYCLE</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edRate"></div>
+      <div class="row"><span class="lbl">RATE · ONE CYCLE</span><span class="lbl" id="edGridNote" style="color:var(--am)"></span></div><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edRate"></div>
       <div class="grid" style="grid-template-columns:repeat(3,1fr)"><button class="b" id="edChase">CHASE STEP: OFF</button><button class="b" id="edWings">WINGS: OFF</button><button class="b" id="edOdd">ODD/EVEN: OFF</button></div>
       <span class="lbl">DIRECTION · BLOCKS (LAMPS MOVING TOGETHER)</span>
       <div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edDir"></div>
@@ -179,7 +181,7 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
 
     <div class="panel">
       <details id="grpBox"><summary class="lbl" style="cursor:pointer">LAMPS &amp; GROUPS · ORDER = CHASE ORDER</summary>
-        <span class="lbl" style="display:block;margin-top:8px">LAMP DELAY · HOLD BACK A QUICKER LAMP SO ALL HIT TOGETHER</span>
+        <span class="lbl" style="display:block;margin-top:8px">LAMP SPEED · FASTEST RATE EACH LAMP STILL SHOWS CLEAN (USE LAMP TEST) · DELAY HOLDS A QUICKER LAMP BACK</span>
         <div id="lampDelays" style="display:flex;flex-direction:column;gap:4px;margin-top:4px"></div>
         <div id="groups" style="display:flex;flex-direction:column;gap:10px;margin-top:8px"></div>
         <button class="b" id="grpAdd" style="margin-top:8px">+ NEW GROUP</button>
@@ -280,6 +282,9 @@ function renderRave(){
   buttons($('edGroup'), gk.map(gName), gk.indexOf(ly.group), i => Q('group', gk[i]), ac);
   buttons($('edForm'), L.forms, L.forms.indexOf(ly.form), i => Q('form', L.forms[i]), ac);
   buttons($('edRate'), L.rate_labels, L.rates.indexOf(+ly.rate), i => Q('rate', L.rates[i]), ac);
+  const slow = Math.max(...CFG.fixtures.map(lampGrid)), gl = {0.25:'1/16',0.5:'1/8',1:'1/4',2:'1/2',4:'1 BAR'}[slow];
+  $('edGridNote').textContent = 'SLOWEST LAMP: ' + gl + ' STEPS';
+  [...$('edRate').children].forEach((b,i) => { const step = ly.per_lamp ? L.rates[i] : L.rates[i] / 2; if (step < slow) { b.style.opacity = .4; b.title = 'faster than your lamps can follow: they will skip steps'; } });
   buttons($('edDir'), L.dirs, L.dirs.indexOf(ly.dir), i => Q('dir', L.dirs[i]), ac);
   buttons($('edBlocks'), ['1','2','3','4'], (ly.blocks||1)-1, i => Q('blocks', i+1), ac);
   const tg = (id, on, txt) => { const b = $(id); b.textContent = txt + (on ? 'ON' : 'OFF'); b.style.background = on ? ac : ''; b.style.color = on ? '#050607' : ''; };
@@ -296,12 +301,17 @@ function setLy(i, k, v){ set(['rave','layers',i,k], v); if (S.rave.preset) { S.r
 
 /* ---------- groups ---------- */
 function sendGroups(){ send({op:'groups', groups: CFG.groups}); render(); }
+function lampGrid(f){ const hz = +(f.max_hz || 4), bpm = S.rave.bpm; for (const g of [0.25,0.5,1,2,4]) if (g*60/bpm >= 0.85/hz) return g; return 4; }
 function renderDelays(){
-  const box = $('lampDelays'); if (!box || box.contains(document.activeElement)) return;
+  const box = $('lampDelays'); if (!box || (document.activeElement && document.activeElement.tagName === 'INPUT' && box.contains(document.activeElement))) return;
   box.innerHTML = '';
-  CFG.fixtures.forEach(f => { const r = document.createElement('label'); r.className = 'row';
-    r.innerHTML = `<span>${f.name} <span class="mu">${f.model || ''}</span></span><span><input type="number" min="0" max="400" step="10" value="${f.delay_ms || 0}" style="width:70px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> ms</span>`;
+  const HZ = [1,2,3,4,6,8];
+  CFG.fixtures.forEach(f => { const r = document.createElement('div'); r.style.cssText = 'border:2px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:4px';
+    const g = lampGrid(f), gl = {0.25:'1/16',0.5:'1/8',1:'1/4',2:'1/2',4:'1 BAR'}[g];
+    r.innerHTML = `<div class="row"><span>${f.name} <span class="mu">${f.model || ''}</span></span><span>delay <input type="number" min="0" max="400" step="10" value="${f.delay_ms || 0}" style="width:64px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> ms</span></div>
+      <div class="grid" style="grid-template-columns:repeat(6,1fr)" data-hz></div><span class="mu" style="font:11px var(--mono)">clean up to ${f.max_hz || 4}/s → at ${S.rave.bpm} BPM changes every ${gl} note</span>`;
     r.querySelector('input').onchange = e => { f.delay_ms = Math.max(0, Math.min(400, +e.target.value || 0)); send({op:'fixture', id:f.id, delay_ms:f.delay_ms}); };
+    buttons(r.querySelector('[data-hz]'), HZ.map(h => h + '/S'), HZ.indexOf(+(f.max_hz || 4)), i => { f.max_hz = HZ[i]; send({op:'fixture', id:f.id, max_hz:HZ[i]}); render(); }, '#35E0FF');
     box.appendChild(r); });
 }
 function renderGroups(){
@@ -475,7 +485,8 @@ function buildStatic(){
   $('tap').title = 'tap on beat one; tap 3+ times in time to set the tempo';
   $('tap').onclick = () => send({op:'tap'});
   $('snappy').onclick = () => set(['snappy'], !S.snappy);
-  $('speedTest').onclick = () => send({op:'hit', name:'SPEED TEST'});
+  $('testCol').onclick = () => send({op:'hit', name:'TEST COLOUR'});
+  $('testHit').onclick = () => send({op:'hit', name:'TEST HIT'});
   $('bpmMode').onclick = () => set(['rave','bpm_lock'], !S.rave.bpm_lock);
   $('dI').oninput = e => dApply({intensity:+e.target.value});
   [['mPer','period'],['mDep','depth'],['mSpr','spread'],['mRat','ratio'],['mIdx','index'],['mSts','step_s'],['mHit','hits'],['mStp','steps']]
@@ -543,6 +554,7 @@ function connect(){
       const own = !!m.sundown_owns; $('master').disabled = own; $('master').style.opacity = own ? .35 : 1;
       $('masterLbl').textContent = own ? 'MASTER · OFF WHILE SUNDOWN SETS THE BRIGHTNESS' : 'MASTER';
       document.querySelectorAll('[data-ex]').forEach(b => { const a = (m.execs||[]).includes(b.dataset.ex) || (b.dataset.ex === 'BLACKOUT' && m.blackout); b.style.background = a ? b.style.color : ''; b.style.outline = a ? '3px solid #F2F6FA' : ''; });
+      $('testNow').textContent = m.test ? `NOW ${m.test.rate} CHANGES/S · ${m.test.left} S LEFT · ${m.test.kind === 'HIT' ? 'clean = full white and real black' : 'clean = pure red and pure blue, no purple'}` : '';
       for (const [id,ms] of Object.entries(m.lag || {})) { const el = $('st_'+id); if (el) el.textContent += ' · ' + ms + ' ms'; }
       $('link').textContent = on + '/' + Object.keys(m.status||{}).length;
     }

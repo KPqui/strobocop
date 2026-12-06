@@ -70,6 +70,13 @@ The beat clock runs at the BPM and leans gently towards detected kicks. TAP mark
 Audio: PC SOUND (what the PC plays) or INPUT (any interface, e.g. a Scarlett: pick the device and the channel your mic is on).
 The square next to AUDIO INPUT flashes on every detected kick.
 
+## Lamp speed (Bluetooth bulbs are slow)
+
+Govee Bluetooth bulbs crossfade into every change by themselves and follow only a few changes a second.
+LAMP TEST steps from 1 to 8 changes a second. Note the fastest rate where each lamp still shows clean colours,
+then set it under LAMPS & GROUPS → LAMP SPEED. RAVE then gives each lamp changes only on a note grid it can
+follow at the current BPM, so looks, STROBE and BUILD all stay clean and the lamps stay together.
+
 ## Not done yet
 
 - The full mockup UI (curve editor, FX matrix, pixel fonts). The current page is a working control surface.

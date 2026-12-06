@@ -348,13 +348,35 @@ class Engine:
         self.fade = None
         self.state["sleep"]["asleep"] = False
 
+    TEST_RATES = [1, 2, 3, 4, 6, 8]          # changes per second, 4 s each
+
     def testing(self):
         return time.monotonic() < getattr(self, "test_until", 0)
 
+    def test_info(self):
+        if not self.testing():
+            return None
+        el = time.monotonic() - self.test_t0
+        return {"rate": self.TEST_RATES[min(len(self.TEST_RATES) - 1, int(el // 4))], "kind": self.test_kind,
+                "left": int(self.test_until - time.monotonic()) + 1}
+
+    def lamp_grid(self, fx, bpm):
+        """Shortest note (in beats) this lamp can follow cleanly at this tempo, from its measured speed."""
+        hz = float(fx.get("max_hz") or 4)
+        for g in (0.25, 0.5, 1, 2, 4):
+            if g * 60 / bpm >= 0.85 / hz:
+                return g
+        return 4
+
     def hit(self, name):
         b = self.beat_now()
-        if name == "SPEED TEST":
-            self.test_until = time.monotonic() + 4
+        if name in ("SPEED TEST", "TEST COLOUR", "TEST HIT"):
+            if self.testing():
+                self.test_until = 0                 # pressing again stops it
+            else:
+                self.test_t0 = time.monotonic()
+                self.test_kind = "HIT" if name == "TEST HIT" else "COLOUR"
+                self.test_until = self.test_t0 + 4 * len(self.TEST_RATES)
         elif name in ("STAB", "DROP"):
             self.exec[name] = b
             if name == "DROP":
@@ -401,8 +423,13 @@ class Engine:
             return {f["id"]: (0, 0, 0) for f in self.fixtures}
         if time.monotonic() < self.flash_until:
             return {f["id"]: (255, 255, 255) for f in self.fixtures}
-        if self.testing():                     # red/blue at 4 flips a second: shows how fast the lamps follow
-            c = (255, 0, 0) if int(time.monotonic() * 4) % 2 else (0, 0, 255)
+        if self.testing():                     # steps 1..8 changes a second: shows where each lamp stops keeping up
+            ti = self.test_info()
+            flip = int((time.monotonic() - self.test_t0) * ti["rate"]) % 2
+            if self.test_kind == "HIT":
+                c = (255, 255, 255) if flip else (0, 0, 0)
+            else:
+                c = (255, 0, 0) if flip else (0, 0, 255)
             return {f["id"]: c for f in self.fixtures}
         if self.fade:
             t0, dur, start = self.fade
@@ -563,15 +590,18 @@ class Engine:
         now = time.monotonic()
         b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60   # run ahead of the lamps' lag
         self.step = int(math.floor(b * 4)) % 16
-        # Bluetooth bulbs take ~10 changes a second: render on the 1/16 grid so every lamp gets
-        # the same change at the same moment, instead of a stream they each fall behind on
-        b = math.floor(b * 4 + 1e-6) / 4
+        # Each lamp gets changes only as often as it can really follow (its measured speed, see LAMPS):
+        # the look is sampled on that lamp's note grid, so every change is complete and lamps stay together
         pal = self.palette()
+        grid = {f["id"]: self.lamp_grid(f, rv["bpm"]) for f in self.fixtures}
+        bq = {fid: math.floor(b / g + 1e-6) * g for fid, g in grid.items()}
         best = {f["id"]: (0.0, (0, 0, 0)) for f in self.fixtures}
-        for ly in rv["layers"]:
-            for fid, (lvl, rgb) in FXE.layer_values(ly, self.group_ids(ly.get("group")), b, pal).items():
-                if fid in best and lvl >= best[fid][0]:          # HTP: highest level wins, with its colour
-                    best[fid] = (lvl, rgb)
+        for g in set(grid.values()):
+            bg = math.floor(b / g + 1e-6) * g
+            for ly in rv["layers"]:
+                for fid, (lvl, rgb) in FXE.layer_values(ly, self.group_ids(ly.get("group")), bg, pal).items():
+                    if fid in best and grid[fid] == g and lvl >= best[fid][0]:   # HTP: highest level wins
+                        best[fid] = (lvl, rgb)
         all_ids = [f["id"] for f in self.fixtures]
         # executors on top
         if "BUILD" in self.exec:                     # riser: strobe doubles in speed every 2 bars, 8 bars
@@ -581,23 +611,21 @@ class Engine:
                 self.exec["DROP"] = b
                 self.next_colour()
             else:
-                rate = [2, 1, 0.5, 0.5][min(3, int(u // 8))]        # on/off every half bar ... every 1/16
+                rate = [2, 1, 0.5, 0.25][min(3, int(u // 8))]       # one on/off cycle: half bar ... 1/16
                 lvl = 0.35 + 0.65 * u / 32
-                n = int(rate * 4)
-                on = int(round(b * 4)) % n < n // 2
-                if u > 31:                           # last beat before the drop: blackout
-                    on, lvl = False, 0
                 c = FXE.hex_rgb(pal[0])
                 for fid in all_ids:
+                    half = max(grid[fid], rate / 2)             # never faster than the lamp can follow
+                    on = int(math.floor(bq[fid] / half + 1e-6)) % 2 == 0 and u <= 31   # last beat: blackout
                     best[fid] = (lvl if on else 0.0, c)
-        if "STROBE" in self.exec:
-            on = int(round(b * 4)) % 2 == 0
+        if "STROBE" in self.exec:                    # as fast as each lamp can really flash
             c = FXE.hex_rgb(pal[-1])
             for fid in all_ids:
+                on = int(math.floor(bq[fid] / grid[fid] + 1e-6)) % 2 == 0
                 best[fid] = (1.0 if on else 0.0, c)
         for name, length in (("STAB", 1.0), ("DROP", 4.0)):
             if name in self.exec:
-                u = (b - self.exec[name]) / length
+                u = (max(bq.values()) - self.exec[name]) / length
                 if u >= 1:
                     self.exec.pop(name)
                     continue

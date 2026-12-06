@@ -28,6 +28,19 @@ PALETTES = [                       # dark club: few colours, deep and cold, lots
     {"name": "STROBE WHITE", "colours": ["#FFFFFF"]},
     {"name": "ICE", "colours": ["#00E5FF", "#FFFFFF"]},
     {"name": "MAGENTA", "colours": ["#FF0060", "#7A00FF"]},
+    # second set (0.11.2)
+    {"name": "TUNGSTEN", "colours": ["#FF8A2A", "#FF3B00"]},
+    {"name": "BLOOD MOON", "colours": ["#B00000", "#FF2A00", "#3A0000"]},
+    {"name": "DEEP SEA", "colours": ["#0018FF", "#00A0FF"]},
+    {"name": "VIOLET HOUR", "colours": ["#7A00FF", "#FF2A6B"]},
+    {"name": "TEAL / AMBER", "colours": ["#00C8B4", "#FF8A00"]},
+    {"name": "LASER", "colours": ["#FF0040", "#00E5FF"]},
+    {"name": "FIRE ESCAPE", "colours": ["#FF2A00", "#FFB000"]},
+    {"name": "TOXIC", "colours": ["#9DFF00", "#FF00A0"]},
+    {"name": "NIGHT SHIFT", "colours": ["#002BFF", "#BFDFFF", "#FF0000"]},
+    {"name": "ROSE", "colours": ["#FF2E88", "#FF9AB8"]},
+    {"name": "EMERALD", "colours": ["#00FF6A", "#00704A"]},
+    {"name": "MONO RED", "colours": ["#FF0000"]},
 ]
 
 

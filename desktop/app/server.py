@@ -66,6 +66,10 @@ def load_state():
             base.setdefault("audio", {"device": None, "channel": None, "sensitivity": 50})
             if not rv.get("dark_checked"):          # film test: colour black is the darkest that works -> new default
                 rv["dark"], rv["dark_checked"] = "BLACK", True
+            have = {pp.get("name") for pp in rv.get("palettes", [])}
+            for pp in drv["palettes"]:                # new palettes in an update are added at the end (indices stay)
+                if pp["name"] not in have:
+                    rv["palettes"].append(copy.deepcopy(pp))
             if not rv.get("auto_tempo_checked"):    # 0.8.4: tempo and beat are found automatically -> back to AUTO
                 rv["bpm_lock"], rv["auto_tempo_checked"] = False, True
             for k, v in E.default_state()["sleep"].items():

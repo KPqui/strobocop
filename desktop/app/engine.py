@@ -89,7 +89,7 @@ def default_state():
             "preset": "PRESSURE",
             "layers": [dict(x) for x in FXE.PRESETS[11]["layers"]],
             # ROTATION: plays the chosen looks and colours in turn, switching every N bars (on the phrase)
-            "rotate": {"on": False, "looks": [], "palettes": [], "bars": 16, "order": "NEXT"},
+            "rotate": {"on": False, "looks": [], "palettes": [], "bars": 16, "order": "NEXT", "deep": 50},
             # AUTO DJ: follows the set by itself. No beat for N bars (breakdown) -> ambient look;
             # kicks back (the drop) -> the look from before, at once; silence -> slow fade to dark
             "arrange": {"on": False, "loop": True, "steps": []},
@@ -720,6 +720,26 @@ class Engine:
             return random.choice([x for x in items if x != cur] or items)
         return items[(items.index(cur) + 1) % len(items)] if cur in items else items[0]
 
+    def _pick_look(self, looks, cur, order, deep):
+        """Next look: first DEEP or DRIVE by chance (deep % : 100 - deep %), then the next / a random one of that bank."""
+        bank = {p["name"]: p.get("bank") for p in FXE.PRESETS}
+        d = [x for x in looks if bank.get(x) == "DEEP"]
+        r = [x for x in looks if bank.get(x) != "DEEP"]
+        if d and r:
+            pool = d if random.random() * 100 < deep else r
+        else:
+            pool = d or r
+        if not pool:
+            return None
+        if order == "RANDOM" or cur not in pool:
+            if order != "RANDOM" and cur in looks:      # NEXT: first look of that bank after the current one
+                i = looks.index(cur)
+                for k in range(1, len(looks) + 1):
+                    if looks[(i + k) % len(looks)] in pool:
+                        return looks[(i + k) % len(looks)]
+            return random.choice([x for x in pool if x != cur] or pool) if order == "RANDOM" else pool[0]
+        return pool[(pool.index(cur) + 1) % len(pool)]
+
     def _rotate(self, b):
         """ROTATION: on each phrase line (every N bars, counted from beat one) move on to the cued look and
         colours (green in the page), then cue the following ones. A cue set by hand wins until it has played."""
@@ -765,7 +785,7 @@ class Engine:
             first = nxt is None
             cue = ro.get("cue") or {}
             if not (first and not go and rv.get("preset") in looks and rv.get("palette") in pals):
-                look = cue.get("look") if cue.get("look") in names else self._pick(looks, rv.get("preset"), order)
+                look = cue.get("look") if cue.get("look") in names else self._pick_look(looks, rv.get("preset"), order, float(ro.get("deep", 50)))
                 if look:
                     rv["preset"] = look
                     rv["layers"] = [dict(x) for x in FXE.PRESETS[names.index(look)]["layers"]]
@@ -774,7 +794,7 @@ class Engine:
                     pi = self._pick(pals, rv.get("palette"), order)
                 if pi is not None:
                     rv["palette"] = pi
-        ro["cue"] = {"look": self._pick(looks, rv.get("preset"), order) if looks else None,
+        ro["cue"] = {"look": self._pick_look(looks, rv.get("preset"), order, float(ro.get("deep", 50))) if looks else None,
                      "palette": self._pick(pals, rv.get("palette"), order) if pals else None, "manual": False}
         rv["rotate"] = ro
         self.rot_changed = True

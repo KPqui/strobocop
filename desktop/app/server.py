@@ -264,6 +264,9 @@ async def ws_handler(request):
                 rv["latency"] = max(0, min(300, int(rv.get("latency", 60)) + int(m.get("ms", 0))))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "rec_save":                    # SOUND: save the last 30 s heard, for checking the tempo finder
+                sec = AUDIO.save_recent(DATA / "last30s.wav")
+                await ws.send_json({"type": "rec_saved", "seconds": round(sec, 1), "path": str(DATA / "last30s.wav")})
             elif op == "sync":                        # SYNC TOOL on / off
                 ENGINE.sync_on = bool(m.get("on"))
                 ENGINE.sync_step, ENGINE.sync_dir = 40, 0
@@ -413,7 +416,7 @@ async def show_loop(app):
                              "rot_left": (ENGINE.rot_next - ENGINE.beat_now()) if getattr(ENGINE, "rot_next", None) is not None
                                          else (ENGINE.cue_at - ENGINE.beat_now()) if getattr(ENGINE, "cue_at", None) is not None else None,
                              "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else []) + (["DROP"] if getattr(ENGINE, "drop_at", None) is not None else []),
-                             "beat": round(ENGINE.beat_now(), 3),
+                             "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None,
                              "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40)} if getattr(ENGINE, "sync_on", False) else None,
                              "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}
                                      if getattr(ENGINE, "arr_pos", None) is not None and ENGINE.arr_pos < len(ENGINE.state["rave"].get("arrange", {}).get("steps", [])) else None)})

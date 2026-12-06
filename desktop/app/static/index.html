@@ -85,7 +85,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
   <span style="flex:1"></span>
   <span style="display:flex;align-items:center;gap:6px">
     <input id="bpm" type="number" step="0.5" min="40" max="220" aria-label="tempo in BPM" style="width:118px;font:26px var(--mono);font-weight:700;color:var(--am);background:transparent;border:0;text-align:right">
-    <span class="lbl">BPM</span>
+    <span style="display:flex;flex-direction:column;gap:2px"><span class="lbl">BPM</span><span class="lbl" id="hearing" title="what the tempo finder hears right now; the BPM follows once it is sure" style="font-size:9px"></span></span>
     <button class="b" id="bpmMode" title="AUTO follows the music, MANUAL keeps your tempo">AUTO</button>
     <button class="b" id="tap" title="optional: tap on beat one; 3+ taps set the tempo">TAP</button></span>
   <span title="sound input: level, the amber line is the threshold, the dot flashes on every kick" style="display:flex;align-items:center;gap:8px;background:#11161B;border-radius:8px;padding:6px 10px">
@@ -298,6 +298,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     </div>
     <div class="meter" style="height:22px;position:relative"><i id="meter2"></i><span style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></div>
     <span class="help">Kicks should reach well past the amber line.</span>
+    <div class="row"><button class="b" id="recSave">SAVE LAST 30 S FOR CLAUDE</button><span class="help" id="recInfo">If the tempo is wrong, press this right away: it saves what the input just heard.</span></div>
     <div class="row"><span>Gain</span><b class="ro" id="gainV"></b></div><input type="range" id="gain" min="-20" max="40" step="1">
     <div class="row"><span>Kick sensitivity</span><b class="ro" id="sensV"></b></div><input type="range" id="sens" min="0" max="100">
    </div>
@@ -702,6 +703,7 @@ function buildStatic(){
   document.querySelectorAll('#views button').forEach(b => b.onclick = () => { VIEW = b.dataset.view; localStorage.setItem('sc_view', VIEW); PVkey = ''; render(); });
   document.querySelectorAll('#tapModes button').forEach(b => b.onclick = () => { tapCue = b.dataset.tap === '1'; render(); });
   $('oneBtn').onclick = () => send({op:'one'});
+  $('recSave').onclick = () => { send({op:'rec_save'}); $('recInfo').textContent = 'saving...'; };
   $('syncBtn').onclick = () => send({op:'sync', on: $('syncBox').classList.contains('hide')});
   document.querySelectorAll('[data-sync]').forEach(b => b.onclick = () => send({op:'sync_answer', ans: b.dataset.sync}));
   $('nudgeM').onclick = () => send({op:'nudge', ms:-10});
@@ -854,6 +856,7 @@ function renderPlay(){
   const a = r.auto || {}; $('autoBadge').classList.toggle('hide', !a.on);
 }
 function onFrame(m){
+  $('hearing').textContent = m.hearing ? 'HEARS ' + m.hearing : '';
   $('syncBox').classList.toggle('hide', !m.sync);
   $('syncBtn').textContent = m.sync ? 'CLOSE SYNC TOOL' : 'SYNC TOOL · GET THE HITS ON THE KICK';
   if (m.sync && S) $('syncInfo').textContent = 'LAMP DELAY ' + (S.rave.latency ?? 60) + ' MS · NEXT STEP ' + m.sync.step + ' MS';
@@ -959,6 +962,7 @@ function connect(){
     else if (m.type === 'source') { AUDIO.source = m.source; S.audio = m.audio; render(); }
     else if (m.type === 'state') { S = m.state; render(); }
     else if (m.type === 'preview') drawPreview(m);
+    else if (m.type === 'rec_saved') $('recInfo').textContent = m.seconds ? 'Saved ' + m.seconds + ' s to DATA\\last30s.wav. Tell Claude.' : 'Nothing heard yet: is an input on?';
     else if (m.type === 'frame') {
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = `radial-gradient(circle, ${c} 0%, ${c}99 30%, ${c}00 70%)`; } }
       for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) el.textContent = s; }

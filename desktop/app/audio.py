@@ -69,7 +69,7 @@ class BeatDetector:
                 self.last = now
                 self.on_kick(self.bpm, now)
         f.append(rise)
-        self.onset.append(rise if gate else 0.0)
+        self.onset.append(rise if db > -70 else 0.0)        # tempo: any audible bass counts, not only kicks above the gate
         if now - self.onset_t > 0.5 and len(self.onset) >= self.onset.maxlen * 0.6:
             self.onset_t = now
             b = tempo_from_onsets(np.array(self.onset))
@@ -173,6 +173,19 @@ class AudioInput:
         self.error = ""
         self._stop = threading.Event()
         self._thread = None
+        self.ring = collections.deque(maxlen=int(30 * SR / BLOCK))
+
+    def save_recent(self, path):
+        """Write the last 30 s of what the input heard to a WAV file (to check tempo detection on real sound)."""
+        import wave
+        if not self.ring:
+            return 0.0
+        x = np.concatenate(list(self.ring))
+        pk = float(np.max(np.abs(x))) or 1.0
+        pcm = (x / pk * 0.9 * 32767).astype(np.int16)
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm.tobytes())
+        return len(x) / SR
 
     def set_source(self, source, device=None, channel=None):
         self.stop()
@@ -209,5 +222,6 @@ class AudioInput:
                         ch = self.channel
                         data = data[:, ch] if ch is not None and ch < data.shape[1] else data.mean(axis=1)
                     self.det.feed_samples(data, t)
+                    self.ring.append(np.asarray(data, dtype=np.float32).copy())   # last 30 s, for SAVE RECORDING
         except Exception as ex:
             self.error = f"{type(ex).__name__}: {ex}"

@@ -184,6 +184,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     </div>
     <div class="row"><span class="lbl">LAMP DELAY</span><span style="display:flex;gap:6px;align-items:center"><button class="b" id="nudgeM" title="hits come too early: press −">−10 MS</button><b class="ro" id="latTop" style="font-size:16px;width:70px;text-align:center"></b><button class="b" id="nudgeP" title="hits come too late: press +">+10 MS</button></span></div>
     <div class="badge" id="autoBadge">AUTO DJ</div>
+    <div class="row"><span class="lbl" title="every look plays slower or faster than the music; bars, phrases and drops stay on the music">SPEED</span><span id="speedBtns" style="display:flex;gap:6px"></span></div>
     <div class="row"><span class="lbl">KICK</span><div class="meter" style="flex:1;position:relative"><i id="meter"></i><span title="kicks only count right of this line" style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></div><span id="kickLed" title="lights up on every kick" style="width:16px;height:16px;border-radius:50%;background:#1C242C"></span></div>
    </div>
 
@@ -792,7 +793,7 @@ function tileDots(p){
   const polys = {'2:3':[2,3],'3:4':[3,4],'3:4:5':[3,4,5],'4:5:7':[4,5,7],'3:5:8':[3,5,8]}[ly.poly];
   let html = '';
   for (let i = 0; i < n; i++) {
-    let dur = (+ly.rate || 1) * spb * (polys ? polys[i % polys.length] : 1);
+    let dur = (+ly.rate || 1) / (+S.rave.speed || 1) * spb * (polys ? polys[i % polys.length] : 1);
     let delay = (+ly.offset || 0) * spb;
     if (ly.per_lamp) { dur *= n; delay += i * dur / n; }
     else if (ly.wings) delay += Math.abs(i - (n - 1) / 2) / Math.max(1, (n - 1) / 2) * (ly.phase || 0) / 360 * dur;
@@ -853,6 +854,9 @@ function renderPlay(){
   $('nextName').textContent = nx.look || nx.palette != null ? (nx.look || r.preset) + ' · ' + (r.palettes[nx.palette ?? pi] || {}).name : 'nothing cued · tap CUE NEXT';
   nx.palette != null ? swatch($('nextSw'), nx.palette) : ($('nextSw').innerHTML = '');
   $('latTop').textContent = (r.latency ?? 60) + ' MS';
+  $('speedBtns').innerHTML = [[0.25,'¼'],[0.5,'½'],[1,'1×'],[2,'2×']].map(([v,t]) =>
+    `<button class="b" data-sp="${v}" style="min-width:52px;font:900 18px var(--mono);${(+(r.speed||1)) === v ? 'background:#FFB000;color:#050607' : ''}">${t}</button>`).join('');
+  $('speedBtns').querySelectorAll('button').forEach(b => b.onclick = () => set(['rave','speed'], +b.dataset.sp));
   $('phraseLbl').textContent = nx.src ? 'PHRASE · ' + nx.src : 'PHRASE · 16 BARS';
   const a = r.auto || {}; $('autoBadge').classList.toggle('hide', !a.on);
 }

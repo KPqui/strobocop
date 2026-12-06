@@ -81,6 +81,7 @@ def default_state():
         "rave": {
             "bpm": 128.0,
             "bpm_lock": False,        # True = typed/tapped tempo wins over the detected one
+            "speed": 1,               # SPEED on PLAY: looks play at 1/4, 1/2, 1x or 2x the tempo
             "latency": 60,            # ms the lamps lag behind; the show runs this far ahead to land on the beat
             "floor": 0, "ceiling": 100,   # RANGE: every look is squeezed between these levels
             "dark": "BLACK",          # between hits: BLACK = colour 0,0,0 (fast, dark), DIM = dimmest step, OFF = switched off (slow)
@@ -951,7 +952,10 @@ class Engine:
             # live kick envelope, sampled at this grid point (so REACT changes land on the lamp's grid too)
             tg = now - (b - bg) * spb
             kick = math.exp(-max(0.0, tg - kt) / max(0.12, spb * 0.5)) if kt and tg >= kt else 0.0
+            spd = float(rv.get("speed", 1) or 1)
             for ly in rv["layers"]:
+                if spd != 1:                                  # SPEED on PLAY: half time / double time of every look
+                    ly = dict(ly, rate=float(ly.get("rate", 1)) / spd)
                 # curves (sine, swing, faded hits) run continuously: the bulb's own crossfade then smooths
                 # between updates instead of showing steps. Hits stay on the lamp's grid so they land together.
                 smooth = ly.get("form") in ("SINE", "SWING") or ly.get("soft", 0) >= 40

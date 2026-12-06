@@ -15,7 +15,7 @@ import time
 
 import numpy as np
 
-QWIN = 2.5                                 # seconds the quick tempo-change check listens to
+QWIN = 2.0                                 # seconds the quick tempo-change check listens to
 SR = 48000
 BLOCK = 512           # ~11 ms per block: kicks are timed to about 10 ms
 
@@ -70,41 +70,43 @@ class BeatDetector:
                 self.last = now
                 self.on_kick(self.bpm, now)
         f.append(rise)
-        self.onset.append(rise if db > -70 else 0.0)        # tempo: any audible bass counts, not only kicks above the gate
+        # tempo: bass rises plus hats/percussion rises (when the bass is EQ'd out in a mix, the hats still keep time)
+        self.ema_b = 0.995 * getattr(self, "ema_b", rise) + 0.005 * rise
+        ex = getattr(self, "extra", 0.0)
+        self.extra = 0.0
+        self.onset.append((rise / (self.ema_b + 1e-6) if db > -70 else 0.0) + ex)
         if now - self.onset_t > 0.25 and len(self.onset) >= self.onset.maxlen * 0.5:
             self.onset_t = now
             x = np.array(self.onset)
-            half = len(x) // 2
             # quick check on the last 4 s only: catches a tempo change in ~3 s instead of ~8 s
             q = tempo_from_onsets(x[-int(QWIN * SR / BLOCK):]) if self.bpm else None
-            qe = self.qest = getattr(self, "qest", collections.deque(maxlen=4))
+            qe = self.qest = getattr(self, "qest", collections.deque(maxlen=6))
             if q:
                 qe.append(q)
             hold = now < getattr(self, "hold_t", 0.0)
             nb = None
-            if self.bpm and len(qe) >= 4 and abs(qe[-1] - self.bpm) > self.bpm * 0.025 \
-                    and max(qe) - min(qe) < qe[-1] * 0.012:
-                nb = sum(qe) / len(qe)                               # the music clearly changed tempo
+            n, m = agree(qe, 0.012)
+            if self.bpm and n >= 5 and abs(m - self.bpm) > self.bpm * 0.025:
+                nb = m                                               # the music clearly changed tempo
                 self.hold_t = now + 6.0                              # let the long window fill with the new tempo
                 self.est = collections.deque(maxlen=8)
-                qe.clear()
             b = None if (hold or nb) else tempo_from_onsets(x)
             if b:
                 self.beat_t = now                              # AUTO DJ: a steady beat is there
-                # steady tempo: the shown tempo only moves when estimates agree,
-                # so it doesn't wobble between 129.5 and 130.5 (and the show with it)
+                # the shown tempo only moves when most recent estimates agree: a stray reading
+                # (a fill, a hi-hat pattern) is outvoted instead of blocking the change
                 est = self.est = getattr(self, "est", collections.deque(maxlen=8))
                 est.append(b)
-                med = float(np.median(est))
-                last3 = list(est)[-3:]
                 if self.bpm is None:
-                    if self.cand and abs(b - self.cand) < self.cand * 0.02:
-                        nb = (b + self.cand) / 2
-                elif abs(med - self.bpm) > self.bpm * 0.02:          # the music changed tempo
-                    if len(last3) == 3 and max(last3) - min(last3) < med * 0.01:
-                        nb = sum(last3) / 3
-                elif abs(med - self.bpm) >= 0.5 and len(est) >= 6 and max(est) - min(est) < 1.25:
-                    nb = sum(est) / len(est)                         # fine correction once it's sure
+                    n, m = agree(list(est)[-4:], 0.015)
+                    if n >= 3:
+                        nb = m
+                else:
+                    n, m = agree(est, 0.012)
+                    if n >= 5 and abs(m - self.bpm) > self.bpm * 0.02:     # the music changed tempo
+                        nb = m
+                    elif n >= 6 and abs(m - self.bpm) >= 0.5:              # fine correction once it's sure
+                        nb = m
                 self.cand = b
             elif q and (hold or nb):
                 self.beat_t = now
@@ -121,7 +123,30 @@ class BeatDetector:
     def feed_samples(self, mono, now=None):
         spec = np.abs(np.fft.rfft(mono * np.hanning(len(mono))))
         freqs = np.fft.rfftfreq(len(mono), 1 / SR)
-        self.feed_bass(float(np.sum(spec[(freqs > 40) & (freqs < 150)] ** 2)), now)
+        e = spec ** 2
+        ex = 0.0
+        for k, (lo, hi) in enumerate(((400, 2000), (2000, 8000))):
+            le = math.log10(float(np.sum(e[(freqs >= lo) & (freqs < hi)])) + 1e-12)
+            pv = getattr(self, "bprev", {}).get(k)
+            r = 0.0 if pv is None else max(0.0, le - pv)
+            self.bprev = {**getattr(self, "bprev", {}), k: le}
+            em = self.bema = getattr(self, "bema", {})
+            em[k] = 0.995 * em.get(k, r) + 0.005 * r
+            if le > -6:                                   # audible at all
+                ex += 0.5 * r / (em[k] + 1e-6)
+        self.extra = ex
+        self.feed_bass(float(np.sum(e[(freqs > 40) & (freqs < 150)])), now)
+
+
+def agree(vals, tol):
+    """Largest group of tempo readings within tol (fraction) of each other: (how many, their mean)."""
+    vals = sorted(vals)
+    best = (0, None)
+    for i, v in enumerate(vals):
+        grp = [w for w in vals[i:] if w - v <= v * tol]
+        if len(grp) > best[0]:
+            best = (len(grp), sum(grp) / len(grp))
+    return best
 
 
 def tempo_from_onsets(x, lo=100.0, hi=175.0):

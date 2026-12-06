@@ -21,6 +21,7 @@ CHAR = "00010203-0405-0607-0809-0a0b0c0d2b11"
 KEEPALIVE = 2.0       # seconds; Govee drops idle connections
 GAP = 0.025           # at most 40 packets a second per bulb; only the newest value is ever sent
 OFF_BELOW = 0.005     # under the bulb's dimmest step = lamp off, so fades go all the way down first
+LOW_BRI = 20          # brightness setting used for dim light in FAST mode (finer steps near black)
 PACE = 0.045          # seconds between packets to one bulb: about what a Govee bulb keeps up with
 
 
@@ -157,13 +158,26 @@ class _Bulb:
                                 is_on = on
                                 sent_col = sent_bri = sent_fast = None
                             if on and self.fast:
-                                # FAST: one packet per change, brightness baked into the colour
-                                rgb = tuple(int(v) for v in self.want)
-                                if sent_fast != rgb:
-                                    if sent_bri != 100:
-                                        pkts.append(brightness(100, self.scale))
-                                        sent_bri = 100
-                                    pkts.append(colour(self.fx.get("color_cmd", "B"), *rgb))
+                                # FAST: one packet per change, brightness baked into the colour.
+                                # Dim light (under ~15 %) runs on a low brightness setting with the colour
+                                # scaled up, so a fade into the dark moves in steps 5x finer instead of
+                                # visible jumps of 1/255 of full light.
+                                m = max(self.want)
+                                low = m < (0.18 if sent_bri == LOW_BRI else 0.15) * 255
+                                bt = LOW_BRI if low else 100
+                                k = 100 / bt
+                                rgb = tuple(min(255, int(round(v * k))) for v in self.want)
+                                if sent_fast != rgb or sent_bri != bt:
+                                    cp = colour(self.fx.get("color_cmd", "B"), *rgb)
+                                    if sent_bri != bt:
+                                        bp = brightness(bt, self.scale)
+                                        # order so the switch can only dip for a moment, never flash
+                                        # (a hit from the dark goes brightness-first: it lands at once)
+                                        jump = sent_last is None or m - max(sent_last) > 40
+                                        pkts += [bp, cp] if sent_bri is None or bt < sent_bri or jump else [cp, bp]
+                                        sent_bri = bt
+                                    else:
+                                        pkts.append(cp)
                                     sent_fast, sent_col = rgb, None
                             elif on:
                                 if bri > 0 and (sent_col is None or sum(abs(a - b) for a, b in zip(col, sent_col)) >= 2):

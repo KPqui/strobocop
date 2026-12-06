@@ -202,6 +202,9 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
    <div class="card">
     <div class="row"><span class="lbl" id="masterLbl">MASTER</span><b class="ro" id="masterV"></b></div>
     <input type="range" id="master" min="0" max="100">
+    <div class="row" style="margin-top:6px"><span class="lbl" id="lrLbl" title="how dark and how bright this look goes: set per look">RANGE</span><b class="ro" id="lrV"></b></div>
+    <div class="row" style="gap:8px"><span class="lbl" style="width:38px">FROM</span><input type="range" id="lrLo" min="0" max="90" style="flex:1"></div>
+    <div class="row" style="gap:8px"><span class="lbl" style="width:38px">TO</span><input type="range" id="lrHi" min="10" max="100" style="flex:1"><button class="b" id="lrReset" title="back to the general range (SETUP)">RESET</button></div>
     <div class="pads" id="execs"></div>
     <span class="help">BUILD starts on the next 1 and runs 8 bars into the drop. DROP lands on the next 1.</span>
    </div>
@@ -508,6 +511,11 @@ function renderRave(){
     d.onclick = () => { sel = i; render(); };
     $('layers').appendChild(d);
   });
+  { const rg = (r.ranges || {})[r.preset], lo = rg ? rg[0] : (r.floor ?? 0), hi = rg ? rg[1] : (r.ceiling ?? 100);
+    if (document.activeElement !== $('lrLo')) $('lrLo').value = lo;
+    if (document.activeElement !== $('lrHi')) $('lrHi').value = hi;
+    $('lrLbl').textContent = 'RANGE · ' + (r.preset || '');
+    $('lrV').textContent = lo + '–' + hi + '%' + (rg ? '' : ' (GENERAL)'); }
   for (const [id,k] of [['rFloor','floor'],['rCeil','ceiling']]) { if (document.activeElement !== $(id)) $(id).value = r[k] ?? (k === 'floor' ? 0 : 100); $(id+'V').textContent = (r[k] ?? (k === 'floor' ? 0 : 100)) + '%'; }
   const DK = ['BLACK','DIM','OFF'];
   buttons($('rDark'), ['BLACK (FAST)','DIMMEST STEP','OFF (SLOW)'], Math.max(0, DK.indexOf(r.dark || 'BLACK')), i => set(['rave','dark'], DK[i]), '#FF2E88');
@@ -745,6 +753,10 @@ function buildStatic(){
     arrSel = 0; arrSet('steps', looks.map((lk,i) => ({look: lk, palette: pals[i % pals.length], bars: ro.bars || 16}))); };
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => set(['mode'], b.dataset.mode));
   $('master').oninput = e => set(['master'], +e.target.value);
+  const lrSet = (lo, hi) => { const rg = Object.assign({}, S.rave.ranges || {}); rg[S.rave.preset] = [lo, hi]; set(['rave','ranges'], rg); };
+  $('lrLo').oninput = e => { const hi = +$('lrHi').value; lrSet(Math.min(+e.target.value, hi - 5), hi); };
+  $('lrHi').oninput = e => { const lo = +$('lrLo').value; lrSet(lo, Math.max(+e.target.value, lo + 5)); };
+  $('lrReset').onclick = () => { const rg = Object.assign({}, S.rave.ranges || {}); delete rg[S.rave.preset]; set(['rave','ranges'], rg); };
   $('dK').oninput = e => dApply({type:'white', kelvin:+e.target.value});
   $('bpm').onchange = e => { const v = Math.max(40, Math.min(220, +e.target.value || 120)); set(['rave','bpm_lock'], true); set(['rave','bpm'], v); e.target.blur(); };
   $('bpm').onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); };

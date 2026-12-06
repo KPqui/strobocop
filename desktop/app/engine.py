@@ -1123,7 +1123,8 @@ class Engine:
                 # a hard on/off flash (not a short fade): a lamp that only takes ~8 changes a second
                 # would otherwise catch the fade at random points and look uneven
                 best[fid] = (1.0 if quick and fr < on_len else 0.0, (255, 255, 255))
-        lo, hi = rv.get("floor", 0) / 100, rv.get("ceiling", 100) / 100
+        rg = (rv.get("ranges") or {}).get(rv.get("preset"))    # this look's own RANGE (PLAY), else the general one
+        lo, hi = (rg[0] / 100, rg[1] / 100) if rg else (rv.get("floor", 0) / 100, rv.get("ceiling", 100) / 100)
         out = {}
         for fid, (lvl, rgb) in best.items():
             lvl = (lo + (hi - lo) * lvl) * ag

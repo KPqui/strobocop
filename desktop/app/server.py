@@ -339,9 +339,13 @@ async def ws_handler(request):
                 await ws.send_json({"type": "inputs", "inputs": list_inputs()})
             elif op == "gain":
                 DET.gain_db = ENGINE.state["audio"]["gain"] = float(m["value"])
+                if AUDIO.source:
+                    ENGINE.state["audio"].setdefault("by_source", {}).setdefault(AUDIO.source, {})["gain"] = DET.gain_db
                 _dirty["t"] = time.monotonic()
             elif op == "sensitivity":
                 DET.sensitivity = ENGINE.state["audio"]["sensitivity"] = int(m["value"])
+                if AUDIO.source:
+                    ENGINE.state["audio"].setdefault("by_source", {}).setdefault(AUDIO.source, {})["sensitivity"] = DET.sensitivity
                 _dirty["t"] = time.monotonic()
             elif op == "cancel_fade":
                 ENGINE.cancel_fade()
@@ -359,6 +363,13 @@ async def ws_handler(request):
                     lat[AUDIO.source] = rv.get("latency", 60)
                 if src in lat:
                     rv["latency"] = lat[src]
+                # GAIN and kick sensitivity are kept per source too (PC sound is much louder than a mic)
+                bys = au.setdefault("by_source", {})
+                if AUDIO.source:
+                    bys[AUDIO.source] = {"gain": au.get("gain", 0.0), "sensitivity": au.get("sensitivity", 50)}
+                if src in bys:
+                    au["gain"], au["sensitivity"] = bys[src].get("gain", 0.0), bys[src].get("sensitivity", 50)
+                    DET.gain_db, DET.sensitivity = float(au["gain"]), int(au["sensitivity"])
                 _dirty["t"] = time.monotonic()
                 AUDIO.set_source(src, au.get("device"), au.get("channel"))
                 await broadcast({"type": "state", "state": ENGINE.state})

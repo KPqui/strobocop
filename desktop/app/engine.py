@@ -81,7 +81,7 @@ def default_state():
             "bpm_lock": False,        # True = typed/tapped tempo wins over the detected one
             "latency": 60,            # ms the lamps lag behind; the show runs this far ahead to land on the beat
             "floor": 0, "ceiling": 100,   # RANGE: every look is squeezed between these levels
-            "dark": "DIM",            # between hits: DIM = bulb's dimmest step (fast), OFF = switched off (bulbs are slow to come back)
+            "dark": "BLACK",          # between hits: BLACK = colour 0,0,0 (fast, dark), DIM = dimmest step, OFF = switched off (slow)
             "palette": 1,
             "palettes": [dict(p, colours=list(p["colours"])) for p in FXE.PALETTES],
             "preset": "WAVE + KICK",

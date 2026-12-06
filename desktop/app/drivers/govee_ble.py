@@ -140,6 +140,9 @@ class _Bulb:
                                     sent_bri = bri
                         if not pkts and loop.time() - last > KEEPALIVE:
                             pkts.append(packet(0xAA, 0x01))
+                        if pkts and self.fx.get("delay_ms"):
+                            # per-lamp delay (LAMPS panel): holds a quicker bulb back so all lamps land together
+                            await asyncio.sleep(min(0.4, float(self.fx["delay_ms"]) / 1000))
                         if pkts and self.align and RTT:
                             # faster bulbs wait for the slowest so every lamp changes at the same moment
                             mine = RTT.get(self.fx["id"], 0)

@@ -104,7 +104,7 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
       <div id="layers" class="grid"></div>
       <div class="row"><span>Range · lowest level</span><b class="ro" id="rFloorV"></b></div><input type="range" id="rFloor" min="0" max="80">
       <div class="row"><span>Range · highest level</span><b class="ro" id="rCeilV"></b></div><input type="range" id="rCeil" min="5" max="100">
-      <div class="row"><span>Between hits</span><span class="grid" style="grid-template-columns:repeat(2,150px)" id="rDark"></span></div>
+      <div class="row"><span>Between hits</span><span class="grid" style="grid-template-columns:repeat(3,120px)" id="rDark"></span></div>
       <div class="row"><span>Lamp delay compensation <span class="mu">(show runs ahead so hits land on the beat)</span></span><b class="ro" id="latV"></b></div>
       <input type="range" id="lat" min="0" max="300" step="5">
     </div>
@@ -179,6 +179,8 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
 
     <div class="panel">
       <details id="grpBox"><summary class="lbl" style="cursor:pointer">LAMPS &amp; GROUPS · ORDER = CHASE ORDER</summary>
+        <span class="lbl" style="display:block;margin-top:8px">LAMP DELAY · HOLD BACK A QUICKER LAMP SO ALL HIT TOGETHER</span>
+        <div id="lampDelays" style="display:flex;flex-direction:column;gap:4px;margin-top:4px"></div>
         <div id="groups" style="display:flex;flex-direction:column;gap:10px;margin-top:8px"></div>
         <button class="b" id="grpAdd" style="margin-top:8px">+ NEW GROUP</button>
       </details>
@@ -268,7 +270,8 @@ function renderRave(){
     $('layers').appendChild(d);
   });
   for (const [id,k] of [['rFloor','floor'],['rCeil','ceiling']]) { if (document.activeElement !== $(id)) $(id).value = r[k] ?? (k === 'floor' ? 0 : 100); $(id+'V').textContent = (r[k] ?? (k === 'floor' ? 0 : 100)) + '%'; }
-  buttons($('rDark'), ['DIMMEST STEP','SWITCH OFF (SLOW)'], r.dark === 'OFF' ? 1 : 0, i => set(['rave','dark'], i ? 'OFF' : 'DIM'), '#FF2E88');
+  const DK = ['BLACK','DIM','OFF'];
+  buttons($('rDark'), ['BLACK (FAST)','DIMMEST STEP','OFF (SLOW)'], Math.max(0, DK.indexOf(r.dark || 'BLACK')), i => set(['rave','dark'], DK[i]), '#FF2E88');
   if (document.activeElement !== $('lat')) $('lat').value = r.latency; $('latV').textContent = r.latency + ' MS';
   const ly = r.layers[sel]; if (!ly) return;
   const ac = lyColour(ly), Q = (k, v) => setLy(sel, k, v);
@@ -293,7 +296,16 @@ function setLy(i, k, v){ set(['rave','layers',i,k], v); if (S.rave.preset) { S.r
 
 /* ---------- groups ---------- */
 function sendGroups(){ send({op:'groups', groups: CFG.groups}); render(); }
+function renderDelays(){
+  const box = $('lampDelays'); if (!box || box.contains(document.activeElement)) return;
+  box.innerHTML = '';
+  CFG.fixtures.forEach(f => { const r = document.createElement('label'); r.className = 'row';
+    r.innerHTML = `<span>${f.name} <span class="mu">${f.model || ''}</span></span><span><input type="number" min="0" max="400" step="10" value="${f.delay_ms || 0}" style="width:70px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> ms</span>`;
+    r.querySelector('input').onchange = e => { f.delay_ms = Math.max(0, Math.min(400, +e.target.value || 0)); send({op:'fixture', id:f.id, delay_ms:f.delay_ms}); };
+    box.appendChild(r); });
+}
 function renderGroups(){
+  renderDelays();
   const box = $('groups'); if (!box || document.activeElement && document.activeElement.dataset && document.activeElement.dataset.gname) return;
   box.innerHTML = '';
   const nm = id => (CFG.fixtures.find(f => f.id === id) || {name:id}).name;

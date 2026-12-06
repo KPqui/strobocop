@@ -225,6 +225,17 @@ async def ws_handler(request):
             elif op == "groups":
                 save_groups(m["groups"])
                 await broadcast({"type": "config", "config": CFG})
+            elif op == "fixture":
+                for f in CFG["fixtures"]:
+                    if f["id"] == m["id"]:
+                        f["delay_ms"] = max(0, min(400, int(m.get("delay_ms", 0))))
+                fpath = DATA / "fixtures.json"
+                disk = json.loads(fpath.read_text(encoding="utf-8"))
+                for f in disk["fixtures"]:
+                    if f["id"] == m["id"]:
+                        f["delay_ms"] = max(0, min(400, int(m.get("delay_ms", 0))))
+                fpath.write_text(json.dumps(disk, indent=2), encoding="utf-8")
+                await broadcast({"type": "config", "config": CFG}, skip=ws)
             elif op == "inputs":
                 await ws.send_json({"type": "inputs", "inputs": list_inputs()})
             elif op == "sensitivity":
@@ -295,7 +306,11 @@ async def show_loop(app):
             ENGINE.on_beat(bpm, when=t)
         frame = ENGINE.frame()
         st = ENGINE.state
-        await DRIVER.send(frame, fast=bool(st.get("snappy")) or ENGINE.testing(), keep_on=st["mode"] == "rave" and st["rave"].get("dark", "DIM") != "OFF")
+        rave = st["mode"] == "rave"
+        dark = st["rave"].get("dark", "BLACK")
+        # RAVE + BLACK: brightness stays put and hits are sent as colour (one packet, true black between hits)
+        await DRIVER.send(frame, fast=bool(st.get("snappy")) or ENGINE.testing() or (rave and dark == "BLACK"),
+                          keep_on=rave and dark != "OFF")
         n += 1
         if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
             await broadcast({"type": "frame",

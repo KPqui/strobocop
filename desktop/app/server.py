@@ -44,7 +44,26 @@ def load_config():
     f = DATA / "fixtures.json"
     if not f.exists():
         shutil.copy(APP / "fixtures.example.json", f)
-    return json.loads(f.read_text(encoding="utf-8"))
+    cfg = json.loads(f.read_text(encoding="utf-8"))
+    return order_by_place(cfg)
+
+
+def order_by_place(cfg):
+    """Lamps named left / middle / right are shown and chased in that order, whatever order they were added in.
+    A group that still lists the lamps in the order they were added gets the same order."""
+    def place(f):
+        n = (f.get("name", "") + " " + f.get("id", "")).lower()
+        return 0 if "left" in n else 2 if "right" in n else 1 if any(w in n for w in ("middle", "centre", "center", "mid")) else None
+    fx = cfg.get("fixtures", [])
+    if all(place(f) is not None for f in fx):
+        added = [f["id"] for f in fx]
+        fx.sort(key=place)
+        new = [f["id"] for f in fx]
+        for g in cfg.get("groups", {}).values():
+            ids = g.get("fixtures", [])
+            if ids == [i for i in added if i in ids]:
+                g["fixtures"] = [i for i in new if i in ids]
+    return cfg
 
 
 def load_state():

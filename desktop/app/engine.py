@@ -341,6 +341,7 @@ class Engine:
         self.kick_t = when or time.monotonic()
         if prev and self.kick_t - prev < 2.2 * 60 / max(60.0, float(self.state["rave"]["bpm"])):
             self.kick2_t = self.kick_t                # two kicks in a row = a real beat (not one stray bass hit)
+            self.kick2_first = prev                   # ...and the first of them is where it started
         if bpm and not self.state["rave"].get("bpm_lock"):
             self.state["rave"]["bpm"] = float(bpm)
         b = self.beat_now(when)
@@ -769,7 +770,7 @@ class Engine:
             self._ambient(False)
             g = 1.0
             # the drop is the one: make this kick beat one of a new phrase, so bars and rotation line up
-            kt = self.kick2_t
+            kt = getattr(self, "kick2_first", None) or self.kick2_t   # the FIRST kick back, not the one that confirmed it
             bk = self.beat_now(kt)
             target = math.ceil(bk / 64 - 1e-6) * 64
             self.beat += target - bk

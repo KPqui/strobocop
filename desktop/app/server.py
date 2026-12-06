@@ -64,6 +64,8 @@ def load_state():
             for k, v in drv.items():
                 rv.setdefault(k, v)
             base.setdefault("audio", {"device": None, "channel": None, "sensitivity": 50})
+            if not rv.get("dark_checked"):          # film test: colour black is the darkest that works -> new default
+                rv["dark"], rv["dark_checked"] = "BLACK", True
             for k, v in E.default_state()["sleep"].items():
                 base["sleep"].setdefault(k, v)
             if [[x["colour"], x["intensity"]] for x in base["sleep"]["stops"]] == E.OLD_STOPS:

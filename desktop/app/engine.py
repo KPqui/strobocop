@@ -425,7 +425,9 @@ class Engine:
 
     # measured 2026-12-06 with LAMP TEST: every Govee bulb crossfades colour changes over ~1 s;
     # on/off hits: the E14 (H600C) stays clean up to 8 a second, the E27 (H6008) only 1 a second
-    SPEED_DEFAULTS = {"H600C": (8, 1), "H6008": (1, 1)}
+    # FILM TEST video 2026-12-06: H6008 starts ~150 ms after the H600C and needs 0.5-0.8 s to go dark again,
+    # so it can't show hits even at 1 a second -> pattern at quarter time; colour black is darker than the 1% step
+    SPEED_DEFAULTS = {"H600C": (8, 1), "H6008": (0.5, 0.5)}
 
     @classmethod
     def lamp_hz(cls, fx):

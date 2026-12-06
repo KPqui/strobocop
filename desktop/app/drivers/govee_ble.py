@@ -116,7 +116,7 @@ class _Bulb:
                             pass
                         self.changed.clear()
                         # never more updates than this bulb can show (LAMP SPEED); whatever is newest after the wait is sent
-                        hz = float(self.fx.get("max_hz") or {"H600C": 8, "H6008": 1}.get(self.fx.get("model"), 4))
+                        hz = float(self.fx.get("max_hz") or {"H600C": 8, "H6008": 0.5}.get(self.fx.get("model"), 4))
                         gap = 0.8 / max(0.5, hz) - (loop.time() - batch_t)
                         if gap > 0 and batch_t and not self.unlimited:
                             await asyncio.sleep(gap)
@@ -148,9 +148,12 @@ class _Bulb:
                                     sent_bri = bri
                         if not pkts and loop.time() - last > KEEPALIVE:
                             pkts.append(packet(0xAA, 0x01))
-                        if pkts and self.fx.get("delay_ms"):
+                        dms = self.fx.get("delay_ms")
+                        if dms is None:
+                            dms = {"H600C": 150}.get(self.fx.get("model"), 0)   # measured: E14 reacts ~150 ms before E27
+                        if pkts and dms and not self.unlimited:
                             # per-lamp delay (LAMPS panel): holds a quicker bulb back so all lamps land together
-                            await asyncio.sleep(min(0.4, float(self.fx["delay_ms"]) / 1000))
+                            await asyncio.sleep(min(0.4, float(dms) / 1000))
                         if pkts and self.align and RTT:
                             # faster bulbs wait for the slowest so every lamp changes at the same moment
                             mine = RTT.get(self.fx["id"], 0)

@@ -320,16 +320,16 @@ function setLy(i, k, v){ set(['rave','layers',i,k], v); if (S.rave.preset) { S.r
 
 /* ---------- groups ---------- */
 function sendGroups(){ send({op:'groups', groups: CFG.groups}); render(); }
-const SPEED_DEF = {H600C:8, H6008:1};
+const SPEED_DEF = {H600C:8, H6008:0.5};
 function lampHz(f){ return +(f.max_hz || SPEED_DEF[f.model] || 4); }
 function lampGrid(f){ const hz = lampHz(f), bpm = S.rave.bpm; for (const g of [0.25,0.5,1,2,4]) if (g*60/bpm >= 0.85/hz) return g; return 4; }
 function renderDelays(){
   const box = $('lampDelays'); if (!box || (document.activeElement && document.activeElement.tagName === 'INPUT' && box.contains(document.activeElement))) return;
   box.innerHTML = '';
-  const HZ = [1,2,3,4,6,8];
+  const HZ = [0.5,1,2,4,6,8];
   CFG.fixtures.forEach(f => { const r = document.createElement('div'); r.style.cssText = 'border:2px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:4px';
     const g = lampGrid(f), gl = {0.25:'1/16',0.5:'1/8',1:'1/4',2:'1/2',4:'1 BAR'}[g];
-    r.innerHTML = `<div class="row"><span>${f.name} <span class="mu">${f.model || ''}</span></span><span>delay <input type="number" min="0" max="400" step="10" value="${f.delay_ms || 0}" style="width:64px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> ms</span></div>
+    r.innerHTML = `<div class="row"><span>${f.name} <span class="mu">${f.model || ''}</span></span><span>delay <input type="number" min="0" max="400" step="10" value="${f.delay_ms ?? (f.model === 'H600C' ? 150 : 0)}" style="width:64px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> ms</span></div>
       <div class="grid" style="grid-template-columns:repeat(6,1fr)" data-hz></div><span class="mu" style="font:11px var(--mono)">hits clean up to ${lampHz(f)}/s · colour changes ~1/s → at ${S.rave.bpm} BPM hits every ${gl} note</span>`;
     r.querySelector('input').onchange = e => { f.delay_ms = Math.max(0, Math.min(400, +e.target.value || 0)); send({op:'fixture', id:f.id, delay_ms:f.delay_ms}); };
     buttons(r.querySelector('[data-hz]'), HZ.map(h => h + '/S'), HZ.indexOf(lampHz(f)), i => { f.max_hz = HZ[i]; send({op:'fixture', id:f.id, max_hz:HZ[i]}); render(); }, '#35E0FF');

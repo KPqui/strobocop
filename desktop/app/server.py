@@ -9,8 +9,12 @@ import json
 import os
 import secrets
 import shutil
+import collections
+import copy
 import socket
+import subprocess
 import sys
+import threading
 import time
 import webbrowser
 from pathlib import Path
@@ -30,8 +34,9 @@ if sys.stdout is None or not sys.stdout.isatty():
     sys.stdout = sys.stderr = _log
 
 sys.path.insert(0, str(APP))
+import effects as FXE  # noqa: E402
 import engine as E  # noqa: E402
-from audio import AudioInput, BeatDetector  # noqa: E402
+from audio import AudioInput, BeatDetector, list_inputs  # noqa: E402
 from drivers import make_driver  # noqa: E402
 
 
@@ -51,6 +56,12 @@ def load_state():
             base.update(st)
             for k in ("direct", "sleep"):
                 base.setdefault(k, E.default_state()[k])
+            rv, drv = base.setdefault("rave", {}), E.default_state()["rave"]
+            if any("fx" in ly for ly in rv.get("layers", [])) or not rv.get("layers"):
+                rv["layers"] = drv["layers"]        # old layer format: start from the new default look
+            for k, v in drv.items():
+                rv.setdefault(k, v)
+            base.setdefault("audio", {"device": None, "channel": None, "sensitivity": 50})
             for k, v in E.default_state()["sleep"].items():
                 base["sleep"].setdefault(k, v)
             if [[x["colour"], x["intensity"]] for x in base["sleep"]["stops"]] == E.OLD_STOPS:
@@ -61,7 +72,9 @@ def load_state():
             return base
         except Exception:
             pass
-    return E.default_state()
+    st = E.default_state()
+    st["audio"] = {"device": None, "channel": None, "sensitivity": 50}
+    return st
 
 
 def pairing_key():
@@ -85,7 +98,8 @@ def lan_ip():
 CFG = load_config()
 ENGINE = E.Engine(CFG["fixtures"], CFG["groups"], load_state())
 DRIVER = make_driver(CFG)
-DET = BeatDetector(lambda bpm: ENGINE.on_beat(bpm))
+KICKS = collections.deque(maxlen=32)          # filled by the audio thread, applied in the show loop
+DET = BeatDetector(lambda bpm, t: KICKS.append((bpm, t)))
 AUDIO = AudioInput(DET)
 KEY = pairing_key()
 CLIENTS = set()
@@ -112,6 +126,16 @@ async def index(request):
     if request.query.get("k") == KEY:
         resp.set_cookie("sc_key", KEY, max_age=3600 * 24 * 365, samesite="Strict")
     return resp
+
+
+ICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#0A0C0F"/>
+<rect x="8" y="14" width="48" height="38" fill="#3A4552"/><rect x="12" y="18" width="40" height="30" fill="#11151A"/>
+<rect x="14" y="27" width="36" height="8" fill="#FF2E88"/><rect x="18" y="29" width="10" height="4" fill="#35E0FF"/>
+<rect x="26" y="4" width="12" height="10" fill="#3A4552"/><rect x="30" y="0" width="4" height="6" fill="#FFB000"/></svg>"""
+
+
+async def icon(request):
+    return web.Response(text=ICON, content_type="image/svg+xml")
 
 
 async def quit_handler(request):
@@ -165,7 +189,12 @@ async def ws_handler(request):
     CLIENTS.add(ws)
     await ws.send_json({"type": "hello", "version": VERSION, "state": ENGINE.state, "config": CFG,
                         "phone_url": f"http://{lan_ip()}:{PORT}/?k={KEY}", "lists": {
-                            "fx": E.FX, "motions": E.MOTIONS, "beat_divs": E.BEAT_DIVS, "beat_labels": E.BEAT_LABELS, "triggers": E.TRIGGERS, "sync": E.SYNC, "ease": E.EASE, "colours": E.COLOURS}})
+                            "motions": E.MOTIONS, "beat_divs": E.BEAT_DIVS, "beat_labels": E.BEAT_LABELS, "ease": E.EASE,
+                            "forms": FXE.FORMS, "colour_modes": FXE.COLOUR_MODES, "dirs": FXE.DIRS,
+                            "rates": FXE.RATES, "rate_labels": FXE.RATE_LABELS,
+                            "colour_rates": FXE.COLOUR_RATES, "colour_rate_labels": FXE.COLOUR_RATE_LABELS,
+                            "presets": FXE.PRESETS, "palettes": FXE.PALETTES, "new_layer": FXE.layer()},
+                        "source": AUDIO.source, "inputs": list_inputs()})
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -184,16 +213,53 @@ async def ws_handler(request):
                 ENGINE.state["blackout"] = False
                 ENGINE.bed_now(m.get("minutes"))
             elif op == "tap":
-                ENGINE.on_beat(downbeat=True)
+                ENGINE.tap()
+                await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "preset":
+                pr = FXE.PRESETS[int(m["index"]) % len(FXE.PRESETS)]
+                ENGINE.state["rave"]["layers"] = copy.deepcopy(pr["layers"])
+                ENGINE.state["rave"]["preset"] = pr["name"]
+                ENGINE.state["mode"] = "rave"
+                _dirty["t"] = time.monotonic()
+                await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "groups":
+                save_groups(m["groups"])
+                await broadcast({"type": "config", "config": CFG})
+            elif op == "inputs":
+                await ws.send_json({"type": "inputs", "inputs": list_inputs()})
+            elif op == "sensitivity":
+                DET.sensitivity = ENGINE.state["audio"]["sensitivity"] = int(m["value"])
+                _dirty["t"] = time.monotonic()
             elif op == "cancel_fade":
                 ENGINE.cancel_fade()
             elif op == "source":
-                AUDIO.set_source(m["value"])
+                au = ENGINE.state["audio"]
+                if "device" in m:
+                    au["device"], au["channel"] = m.get("device"), m.get("channel")
+                    _dirty["t"] = time.monotonic()
+                src = m["value"]
+                AUDIO.set_source(src, au.get("device"), au.get("channel"))
+                await broadcast({"type": "source", "source": src, "audio": au})
             elif op == "phone_bass":
                 DET.feed_bass(float(m["value"]))
     finally:
         CLIENTS.discard(ws)
     return ws
+
+
+def save_groups(groups):
+    """Groups from the page: {key: {"name", "fixtures": [ids in chase order]}}. Saved in DATA/fixtures.json."""
+    ids = {f["id"] for f in CFG["fixtures"]}
+    clean = {}
+    for k, g in groups.items():
+        clean[str(k)[:12]] = {"name": str(g.get("name", k))[:24] or str(k),
+                              "fixtures": [f for f in g.get("fixtures", []) if f in ids]}
+    CFG["groups"].clear()
+    CFG["groups"].update(clean)            # the engine holds this same dict
+    f = DATA / "fixtures.json"
+    disk = json.loads(f.read_text(encoding="utf-8"))
+    disk["groups"] = clean
+    f.write_text(json.dumps(disk, indent=2), encoding="utf-8")
 
 
 async def broadcast(obj, skip=None):
@@ -224,24 +290,64 @@ def sleep_info():
 async def show_loop(app):
     n = 0
     while True:
+        while KICKS:
+            bpm, t = KICKS.popleft()
+            ENGINE.on_beat(bpm, when=t)
         frame = ENGINE.frame()
         st = ENGINE.state
-        await DRIVER.send(frame, fast=bool(st.get("snappy")) or st["mode"] == "rave" or ENGINE.testing())
+        await DRIVER.send(frame, fast=bool(st.get("snappy")) or ENGINE.testing(), keep_on=st["mode"] == "rave")
         n += 1
         if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
             await broadcast({"type": "frame",
                              "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
                              "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                              "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
-                             "blackout": ENGINE.state["blackout"], "sleep": sleep_info()})
+                             "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks,
+                             "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(),
+                             "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else [])})
         if _dirty["t"] and time.monotonic() - _dirty["t"] > 1:
             (DATA / "state.json").write_text(json.dumps(ENGINE.state, indent=1), encoding="utf-8")
             _dirty["t"] = 0
         await asyncio.sleep(1 / FPS)
 
 
+def find_window_browser():
+    """Edge (on every Windows PC) or Chrome, to show STROBOCOP as its own app window."""
+    cands = []
+    for env in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        root = os.environ.get(env)
+        if root:
+            cands += [Path(root) / "Microsoft/Edge/Application/msedge.exe",
+                      Path(root) / "Google/Chrome/Application/chrome.exe"]
+    return next((str(p) for p in cands if p.exists()), None)
+
+
+def open_window():
+    """Own window, like an installed program: no tabs, no address bar. Closing it quits STROBOCOP."""
+    url = f"http://127.0.0.1:{PORT}/"
+    exe = find_window_browser()
+    if not exe:
+        webbrowser.open(url)
+        return
+    prof = DATA / "window"
+    proc = subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={prof}", "--window-size=1440,960",
+                             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
+                             "--autoplay-policy=no-user-gesture-required"])
+    t0 = time.monotonic()
+
+    def watch():
+        proc.wait()
+        if time.monotonic() - t0 > 8:          # the window was really open and got closed
+            print("window closed, quitting")
+            os._exit(0)
+    threading.Thread(target=watch, daemon=True).start()
+
+
 async def on_start(app):
     await DRIVER.start()
+    DET.sensitivity = ENGINE.state.get("audio", {}).get("sensitivity", 50)
+    if "--no-browser" not in sys.argv:
+        asyncio.get_running_loop().call_later(0.5, open_window)
     app["loop"] = asyncio.create_task(show_loop(app))
 
 
@@ -259,8 +365,7 @@ def main():
     app.router.add_get("/api/quit", quit_handler)
     app.on_startup.append(on_start)
     app.on_cleanup.append(on_stop)
-    if "--no-browser" not in sys.argv:
-        webbrowser.open(f"http://127.0.0.1:{PORT}/")
+    app.router.add_get("/icon.svg", icon)
     print(f"STROBOCOP {VERSION} on port {PORT}, driver={DRIVER.name}")
     web.run_app(app, host="0.0.0.0", port=PORT, print=None)
 

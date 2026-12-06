@@ -6,11 +6,9 @@ import math
 import random
 import time
 
+import effects as FXE
+
 COLOURS = ["#35E0FF", "#FF2E88", "#FFB000", "#9DFF3A", "#7A5CFF", "#F2F6FA"]
-FX = ["STAB", "FLAG RUN", "CHASE", "PULSE", "STROBE", "DRIFT"]
-TRIGGERS = ["KICK", "SNARE", "HAT", "BAR"]
-RATES = [16, 8, 4, 2, 1]            # 1/1, 1/2, 1/4, 1/8, 1/16 of a bar, in 16th steps
-SYNC = ["SERIAL", "PARALLEL", "BOUNCE", "RANDOM"]
 EASE = ["SMOOTH", "LINEAR", "STEP", "EASE IN"]
 
 
@@ -81,11 +79,11 @@ def default_state():
         "rave": {
             "bpm": 128.0,
             "bpm_lock": False,        # True = typed/tapped tempo wins over the detected one
-            "layers": [
-                {"on": True, "group": "A", "fx": 1, "trig": 0, "rate": 2, "sync": 0, "spread": 90, "decay": 180, "col": 0},
-                {"on": True, "group": "B", "fx": 0, "trig": 1, "rate": 1, "sync": 1, "spread": 0, "decay": 60, "col": 1},
-                {"on": False, "group": "C", "fx": 4, "trig": 2, "rate": 4, "sync": 3, "spread": 0, "decay": 30, "col": 5},
-            ],
+            "latency": 60,            # ms the lamps lag behind; the show runs this far ahead to land on the beat
+            "palette": 1,
+            "palettes": [dict(p, colours=list(p["colours"])) for p in FXE.PALETTES],
+            "preset": "WAVE + KICK",
+            "layers": [dict(x) for x in FXE.PRESETS[9]["layers"]],
         },
     }
 
@@ -285,39 +283,6 @@ def lane_value(lane, h):
     return keys[-1][1]
 
 
-def layer_pattern(layer, group_ids):
-    """Which fixture fires on which 16th step for one layer. Returns {step: [(fixture_id, level)]}."""
-    n = len(group_ids)
-    if n == 0:
-        return {}
-    every = RATES[layer["rate"]]
-    off = every // 2 if layer["trig"] == 1 and every > 1 else 0
-    out = {s: [] for s in range(16)}
-    k = 0
-    rnd = random.Random(7)
-    for st in range(16):
-        if (st - off) % every:
-            continue
-        if layer["sync"] == 1:  # PARALLEL, optionally fanned out by phase spread
-            for j, f in enumerate(group_ids):
-                d = round(layer["spread"] / 360 * every * j / n)
-                out[(st + d) % 16].append((f, 1.0))
-        else:
-            if layer["sync"] == 0:
-                idx = k % n
-            elif layer["sync"] == 2:
-                p = max(1, 2 * (n - 1))
-                m = k % p
-                idx = m if m < n else p - m
-            else:
-                idx = rnd.randrange(n)
-            out[st].append((group_ids[idx], 1.0))
-            if layer["fx"] == 1 and n > 1:  # FLAG RUN keeps a tail on the previous fixture
-                out[st].append((group_ids[(idx - 1) % n], 0.45))
-        k += 1
-    return out
-
-
 class Engine:
     def __init__(self, fixtures, groups, state=None):
         self.fixtures = fixtures                       # list of dicts with "id"
@@ -326,25 +291,52 @@ class Engine:
         self.t0 = time.monotonic()
         self.step = -1
         self.flash_until = 0.0
-        self.env = {f["id"]: [0.0, (0, 0, 0)] for f in fixtures}   # level, colour per fixture (rave)
-        self.decay = {f["id"]: 0.18 for f in fixtures}
-        self.beat_phase_t = self.t0                    # time of the last bar start (audio can re-sync)
+        self.beat = 0.0                                # beat clock: beats since start, runs smoothly at the BPM
+        self.beat_t = self.t0
+        self.misses = 0
+        self.taps = []
+        self.kicks = 0
+        self.exec = {}                                 # running executors: name -> start beat
+        self.frozen = None
         self.fade = None                               # (start, seconds, from_frame) for "going to bed now"
         self.last = {f["id"]: (0, 0, 0) for f in fixtures}
 
     # ---- inputs -------------------------------------------------------------
-    def on_beat(self, bpm=None, downbeat=False):
-        """Audio analysis calls this on each detected kick, to lock the step clock to the music."""
-        now = time.monotonic()
+    def beat_now(self, now=None):
+        """Advance the beat clock to now. Tempo changes never make it jump."""
+        now = now or time.monotonic()
+        bpm = max(30.0, float(self.state["rave"]["bpm"]))
+        self.beat += (now - self.beat_t) * bpm / 60
+        self.beat_t = now
+        return self.beat
+
+    def on_beat(self, bpm=None, downbeat=False, when=None):
+        """Audio analysis calls this on each detected kick. The clock is nudged towards it gently
+        (like a DJ riding the pitch), so one late or false kick can't throw the show off."""
+        self.kicks += 1
         if bpm and not self.state["rave"].get("bpm_lock"):
             self.state["rave"]["bpm"] = float(bpm)
-        if downbeat:
-            self.beat_phase_t = now
-            return
-        # snap the clock so this kick lands exactly on a quarter note, keeping the bar position
-        q = 60 / self.state["rave"]["bpm"]
-        n = round((now - self.beat_phase_t) / q)
-        self.beat_phase_t = now - n * q
+        b = self.beat_now(when)
+        err = b - round(b)                        # how far the kick is from a quarter note, in beats
+        if abs(err) < 0.2:
+            self.beat -= err * 0.3
+            self.misses = 0
+        else:
+            self.misses += 1
+            if self.misses >= 4:                  # steadily off: the music moved, jump onto it
+                self.beat -= err
+                self.misses = 0
+
+    def tap(self):
+        """TAP = 'this is beat one'. Tapping several times also sets the tempo (and switches to MANUAL)."""
+        now = time.monotonic()
+        self.taps = [t for t in self.taps if now - t < 2.5] + [now]
+        if len(self.taps) >= 3:
+            iv = [b - a for a, b in zip(self.taps, self.taps[1:])]
+            self.state["rave"]["bpm"] = round(60 / (sum(iv) / len(iv)) * 2) / 2
+            self.state["rave"]["bpm_lock"] = True
+        b = self.beat_now(now)
+        self.beat = round(b / 4) * 4               # nearest bar line = now
 
     def bed_now(self, minutes=None):
         mins = minutes or self.state["sleep"].get("fade_min", 25)
@@ -358,12 +350,46 @@ class Engine:
         return time.monotonic() < getattr(self, "test_until", 0)
 
     def hit(self, name):
+        b = self.beat_now()
         if name == "SPEED TEST":
             self.test_until = time.monotonic() + 4
+        elif name in ("STAB", "DROP"):
+            self.exec[name] = b
+            if name == "DROP":
+                self.exec.pop("BUILD", None)
+                self.exec.pop("STROBE", None)
+                self.next_colour()
+        elif name in ("BUILD", "STROBE"):
+            if name in self.exec:
+                self.exec.pop(name)
+            else:
+                self.exec[name] = b
+        elif name == "NEXT COLOUR":
+            self.next_colour()
+        elif name == "FREEZE":
+            self.frozen = None if self.frozen else dict(self.last)
         if name == "WHITE HIT":
             self.flash_until = time.monotonic() + 0.12
         elif name == "BLACKOUT":
             self.state["blackout"] = not self.state["blackout"]
+
+    def next_colour(self):
+        rv = self.state["rave"]
+        for ly in rv["layers"]:
+            ly["colour_slot"] = int(ly.get("colour_slot", 0)) + 1
+
+    def group_ids(self, key):
+        if key in self.groups:
+            return list(self.groups[key].get("fixtures", []))
+        for g in self.groups.values():
+            if g.get("name", "").upper() == "ALL":
+                return list(g["fixtures"])
+        return [f["id"] for f in self.fixtures]
+
+    def palette(self):
+        rv = self.state["rave"]
+        pals = rv.get("palettes") or FXE.PALETTES
+        return pals[int(rv.get("palette", 0)) % len(pals)]["colours"]
 
     # ---- output -------------------------------------------------------------
     def frame(self, now_clock=None):
@@ -392,18 +418,22 @@ class Engine:
                 mix = tuple(a + (b - a) * min(1, k * 1.6) for a, b in zip(c, tgt))
                 out[fid] = tuple(int(x * (1 - k)) for x in mix)
             return out
+        if self.frozen and s["mode"] == "rave":
+            return dict(self.frozen)
         if s["mode"] == "rave":
             out = self._rave()
         elif s["mode"] == "mood":
             out = {f["id"]: (0, 0, 0) for f in self.fixtures}   # SUNDOWN tab: lamps only come on with the program
         else:
             out = self._direct()
-        if s["mode"] == "mood" or s["sleep"].get("auto"):
-            w, sd = self._sleep(now_clock)
-            if w > 0:
-                out = {k: tuple(a + (b - a) * w for a, b in zip(out.get(k, (0, 0, 0)), sd[k])) for k in sd}
         m = s["master"] / 100
         out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
+        self.sundown_w = 0.0
+        if s["mode"] == "mood" or s["sleep"].get("auto"):
+            w, sd = self._sleep(now_clock)
+            self.sundown_w = w if s["mode"] != "mood" else 1.0
+            if w > 0:   # SUNDOWN sets its own brightness: MASTER only dims the mode it is taking over from
+                out = {k: tuple(a + (b - a) * w for a, b in zip(out.get(k, (0, 0, 0)), sd[k])) for k in sd}
         self.last = out
         return out
 
@@ -454,7 +484,7 @@ class Engine:
         typ = mo.get("type", "STILL")
         if mo.get("sync"):
             beat = 60 / max(30.0, float(self.state["rave"]["bpm"]))
-            t = time.monotonic() - self.beat_phase_t          # locked to the beat clock
+            t = self.beat_now() * beat                         # locked to the beat clock
             per = max(0.1, beat * float(mo.get("period_beats", 16)))
             step_len = max(0.05, beat * float(mo.get("step_beats", 1)))
         else:
@@ -529,22 +559,45 @@ class Engine:
     def _rave(self):
         rv = self.state["rave"]
         now = time.monotonic()
-        step_len = 60 / rv["bpm"] / 4
-        step = int((now - self.beat_phase_t) / step_len) % 16
-        if step != self.step:
-            self.step = step
-            for layer in rv["layers"]:
-                if not layer["on"]:
+        b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60   # run ahead of the lamps' lag
+        self.step = int(math.floor(b * 4)) % 16
+        pal = self.palette()
+        best = {f["id"]: (0.0, (0, 0, 0)) for f in self.fixtures}
+        for ly in rv["layers"]:
+            for fid, (lvl, rgb) in FXE.layer_values(ly, self.group_ids(ly.get("group")), b, pal).items():
+                if fid in best and lvl >= best[fid][0]:          # HTP: highest level wins, with its colour
+                    best[fid] = (lvl, rgb)
+        all_ids = [f["id"] for f in self.fixtures]
+        # executors on top
+        if "BUILD" in self.exec:                     # riser: strobe doubles in speed every 2 bars, 8 bars
+            u = b - self.exec["BUILD"]
+            if u >= 32:
+                self.exec.pop("BUILD")
+                self.exec["DROP"] = b
+                self.next_colour()
+            else:
+                rate = [1, 0.5, 0.25, 0.125][min(3, int(u // 8))]
+                lvl = 0.35 + 0.65 * u / 32
+                on = (b / rate) % 1 < 0.5
+                if u > 31:                           # last beat before the drop: blackout
+                    on, lvl = False, 0
+                c = FXE.hex_rgb(pal[0])
+                for fid in all_ids:
+                    best[fid] = (lvl if on else 0.0, c)
+        if "STROBE" in self.exec:
+            on = (b / 0.25) % 1 < 0.4
+            c = FXE.hex_rgb(pal[-1])
+            for fid in all_ids:
+                best[fid] = (1.0 if on else 0.0, c)
+        for name, length in (("STAB", 1.0), ("DROP", 4.0)):
+            if name in self.exec:
+                u = (b - self.exec[name]) / length
+                if u >= 1:
+                    self.exec.pop(name)
                     continue
-                ids = self.groups.get(layer["group"], {}).get("fixtures", [])
-                for fid, lvl in layer_pattern(layer, ids).get(step, []):
-                    if fid in self.env and lvl >= self.env[fid][0]:
-                        self.env[fid] = [lvl, hex_rgb(layer.get("hex") or COLOURS[layer["col"]])]
-                        self.decay[fid] = layer["decay"] / 1000
-        out = {}
-        dt = 1 / 40
-        for fid, (lvl, rgb) in self.env.items():
-            out[fid] = tuple(int(c * lvl) for c in rgb)
-            # exponential fall-off: short decay = stab, long decay = smooth
-            self.env[fid][0] = lvl * math.exp(-dt / max(0.02, self.decay[fid]) * 2.3)
-        return out
+                lvl = (1 - u) ** 2
+                c = FXE.hex_rgb(pal[(1 if name == "STAB" else 0) % len(pal)])
+                for fid in all_ids:
+                    if lvl >= best[fid][0]:
+                        best[fid] = (lvl, c)
+        return {fid: tuple(c * lvl for c in rgb) for fid, (lvl, rgb) in best.items()}

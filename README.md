@@ -51,6 +51,25 @@ it starts fading in (default 30 min) before sunset, owns the lamps by the time i
 incandescent and candle to dark red at bedtime, and fades out over 20 minutes after bedtime. It is one continuous curve, with no steps at the colour stops.
 Touching any control after bedtime brings your lights back. The lamps have a dimmest level, so the very last moment is a tiny step to off.
 
+## App window
+
+STROBOCOP opens in its own window (Edge or Chrome in app mode, no tabs or address bar). Closing the window quits STROBOCOP.
+
+## RAVE
+
+Effects work like a lighting desk: a FORM (bump, pulse, sine, ramp, random, hold) runs on the beat clock and is spread
+over a group's lamps by PHASE, with WIDTH, WINGS, BLOCKS, ODD/EVEN and CHASE STEP. Colours come from a PALETTE, kept
+separate from the look, so any look works with any colours. Layers stack HTP (highest level wins).
+There are ten test looks in LOOKS: KICK BUMP, PING PONG, ODD / EVEN, OFFBEAT, CLAP 2 & 4, CENTRE OUT, COLOUR WAVE,
+BREATHE, WASH + SPARKLE and WAVE + KICK.
+Buttons: STAB, STROBE, BUILD (an 8-bar riser that drops by itself), DROP, NEXT COLOUR, FREEZE, WHITE HIT, BLACKOUT.
+
+The beat clock runs at the BPM and leans gently towards detected kicks. TAP marks beat one; tapping 3 or more times also sets the tempo.
+*Lamp delay compensation* runs the show slightly ahead, so hits land on the beat.
+
+Audio: PC SOUND (what the PC plays) or INPUT (any interface, e.g. a Scarlett: pick the device and the channel your mic is on).
+The square next to AUDIO INPUT flashes on every detected kick.
+
 ## Not done yet
 
 - The full mockup UI (curve editor, FX matrix, pixel fonts). The current page is a working control surface.

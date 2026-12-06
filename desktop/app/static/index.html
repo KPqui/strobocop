@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0A0C0F">
 <title>STROBOCOP</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
 /* Fonts are local system fallbacks on purpose: the page works with no internet. Pixel fonts come in the UI pass. */
 :root{--bg:#0A0C0F;--p1:#11151A;--p2:#151A20;--p3:#1C232B;--hi:#3A4552;--lo:#050607;--line:#2A333D;--tx:#D8E2EA;--mu:#8796A5;
@@ -93,8 +94,16 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
     </div>
 
     <div class="panel" id="ravePanel">
-      <div class="row"><span class="lbl">FX LAYERS</span><span class="lbl">TAP TO EDIT · ◉ = ON/OFF</span></div>
+      <div class="row"><span class="lbl">LOOKS · TEST CATALOGUE</span><span class="lbl" id="presetKind"></span></div>
+      <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr))" id="presets"></div>
+      <div class="mu" id="presetNote" style="font-size:13px;min-height:2.6em"></div>
+      <div class="row"><span class="lbl">PALETTE · COLOURS ARE SEPARATE FROM THE LOOK</span><span class="lbl">TAP A COLOUR, THEN USE THE WHEEL</span></div>
+      <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr))" id="palettes"></div>
+      <div style="display:flex;gap:6px;align-items:stretch" id="palSlots"></div>
+      <div class="row"><span class="lbl">LAYERS · HIGHEST LEVEL WINS (HTP)</span><span style="display:flex;gap:6px"><button class="b" id="lyAdd">+ LAYER</button><button class="b" id="lyDel">DELETE</button></span></div>
       <div id="layers" class="grid"></div>
+      <div class="row"><span>Lamp delay compensation <span class="mu">(show runs ahead so hits land on the beat)</span></span><b class="ro" id="latV"></b></div>
+      <input type="range" id="lat" min="0" max="300" step="5">
     </div>
 
     <div class="panel" id="moodPanel">
@@ -126,31 +135,50 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
       <canvas id="wheel" width="240" height="240" style="width:240px;height:240px;align-self:center;touch-action:none;cursor:crosshair" aria-label="colour wheel"></canvas>
       <div class="row"><span class="ro" id="wHex">#------</span><span id="wSw" style="width:60px;height:24px;border:2px solid var(--lo)"></span></div>
     </div>
-    <div class="panel" id="editor">
-      <div class="row"><span class="lbl" id="edTitle">LAYER</span></div>
-      <span class="lbl">GROUP</span><div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edGroup"></div>
-      <span class="lbl">EFFECT</span><div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edFx"></div>
-      <span class="lbl">SYNC ACROSS FIXTURES</span><div class="grid" style="grid-template-columns:repeat(2,1fr)" id="edSync"></div>
-      <span class="lbl">TRIGGER · RATE</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edTrig"></div>
-      <div class="grid" style="grid-template-columns:repeat(5,1fr)" id="edRate"></div>
-      <div class="row"><span>Phase spread</span><b class="ro" id="spreadV"></b></div><input type="range" id="spread" min="0" max="360" step="15">
-      <div class="row"><span>Decay · stab → smooth</span><b class="ro" id="decayV"></b></div><input type="range" id="decay" min="20" max="800" step="10">
-      <span class="lbl">COLOUR</span><div class="grid" style="grid-template-columns:repeat(6,1fr)" id="edCol"></div>
-    </div>
-
     <div class="panel">
-      <span class="lbl">AUDIO INPUT</span>
-      <div class="grid" style="grid-template-columns:repeat(3,1fr)" id="src"></div>
-      <div class="meter"><i id="meter"></i></div>
-      <span class="lbl" id="audioErr" style="color:var(--red)"></span>
-    </div>
-
-    <div class="panel">
-      <div class="row"><span class="lbl">MASTER</span><b class="ro" id="masterV"></b></div>
+      <div class="row"><span class="lbl" id="masterLbl">MASTER</span><b class="ro" id="masterV"></b></div>
       <input type="range" id="master" min="0" max="100">
       <div class="ex" id="execs"></div>
       <div class="row"><span>Snappy (faster, less exact when dim)</span><button class="b" id="snappy" style="min-height:34px;width:90px">OFF</button></div>
       <button class="b" id="speedTest" style="min-height:40px">SPEED TEST · RED/BLUE 4× A SECOND FOR 4 S</button>
+    </div>
+
+    <div class="panel" id="editor">
+      <div class="row"><span class="lbl" id="edTitle">LAYER</span></div>
+      <span class="lbl">GROUP</span><div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edGroup"></div>
+      <span class="lbl">FORM</span><div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edForm"></div>
+      <span class="lbl">RATE · ONE CYCLE</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edRate"></div>
+      <div class="grid" style="grid-template-columns:repeat(3,1fr)"><button class="b" id="edChase">CHASE STEP: OFF</button><button class="b" id="edWings">WINGS: OFF</button><button class="b" id="edOdd">ODD/EVEN: OFF</button></div>
+      <span class="lbl">DIRECTION · BLOCKS (LAMPS MOVING TOGETHER)</span>
+      <div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edDir"></div>
+      <div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edBlocks"></div>
+      <div class="row"><span>Phase spread across lamps</span><b class="ro" id="edPhaseV"></b></div><input type="range" id="edPhase" min="0" max="360" step="15">
+      <div class="row"><span>Width · hit length</span><b class="ro" id="edWidthV"></b></div><input type="range" id="edWidth" min="2" max="100">
+      <div class="row"><span>Offset · 0.5 = offbeat</span><b class="ro" id="edOffV"></b></div><input type="range" id="edOff" min="0" max="3.75" step="0.25">
+      <div class="row"><span>Level</span><b class="ro" id="edLevelV"></b></div><input type="range" id="edLevel" min="0" max="100">
+      <div class="row"><span>Base (never darker than)</span><b class="ro" id="edBaseV"></b></div><input type="range" id="edBase" min="0" max="100">
+      <span class="lbl">COLOUR · HOW THE PALETTE IS USED</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edCMode"></div>
+      <span class="lbl">COLOUR CHANGES EVERY</span><div class="grid" style="grid-template-columns:repeat(6,1fr)" id="edCRate"></div>
+      <span class="lbl">STARTS ON PALETTE COLOUR</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edSlot"></div>
+    </div>
+
+    <div class="panel">
+      <div class="row"><span class="lbl">AUDIO INPUT</span><span id="kickLed" title="lights up on every detected kick" style="width:18px;height:18px;background:#1C232B;border:2px solid var(--lo)"></span></div>
+      <div class="grid" style="grid-template-columns:repeat(3,1fr)" id="src"></div>
+      <div id="inBox" style="display:flex;flex-direction:column;gap:6px">
+        <div style="display:flex;gap:6px"><select id="inDev" style="flex:1;min-width:0;font:13px var(--mono);background:var(--lo);color:var(--tx);border:1px solid var(--hi);padding:6px"></select><button class="b" id="inRefresh" title="look for devices again">↻</button></div>
+        <span class="lbl">CHANNEL · A MIC ON INPUT 1 = CH 1</span><div class="grid" style="grid-template-columns:repeat(5,1fr)" id="inCh"></div>
+      </div>
+      <div class="meter"><i id="meter"></i></div>
+      <div class="row"><span>Kick sensitivity</span><b class="ro" id="sensV"></b></div><input type="range" id="sens" min="0" max="100">
+      <span class="lbl" id="audioErr" style="color:var(--red)"></span>
+    </div>
+
+    <div class="panel">
+      <details id="grpBox"><summary class="lbl" style="cursor:pointer">LAMPS &amp; GROUPS · ORDER = CHASE ORDER</summary>
+        <div id="groups" style="display:flex;flex-direction:column;gap:10px;margin-top:8px"></div>
+        <button class="b" id="grpAdd" style="margin-top:8px">+ NEW GROUP</button>
+      </details>
     </div>
 
     <div class="panel"><span class="lbl">PHONE REMOTE · OPEN ON YOUR PHONE (SAME WI-FI)</span><span id="phone"></span></div>
@@ -159,7 +187,7 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
 
 <script>
 const $ = id => document.getElementById(id);
-let S = null, CFG = null, L = null, sel = 0, ws;
+let S = null, CFG = null, L = null, sel = 0, ws, lastKicks = null, kickT = null;
 const COLV = {cy:'#35E0FF'};
 
 function send(o){ if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
@@ -188,30 +216,113 @@ function render(){
   $('snappy').textContent = S.snappy ? 'ON' : 'OFF'; $('snappy').style.background = S.snappy ? '#35E0FF' : ''; $('snappy').style.color = S.snappy ? '#050607' : '';
   $('bpmMode').textContent = S.rave.bpm_lock ? 'MANUAL' : 'AUTO';
   $('bpmMode').style.background = S.rave.bpm_lock ? '#FFB000' : ''; $('bpmMode').style.color = S.rave.bpm_lock ? '#050607' : '';
-  // layers
-  const gk = Object.keys(CFG.groups);
+  renderRave();
+  renderGroups();
+  renderAudio();
+  wheelSync();
+}
+
+/* ---------- RAVE: looks, palette, layers ---------- */
+let palSel = 0, AUDIO = {source:null, inputs:[]};
+const KIND_C = {HIT:'#FF2E88', SMOOTH:'#35E0FF', COMBO:'#FFB000'};
+function pal(){ const r = S.rave; return r.palettes[r.palette % r.palettes.length]; }
+function gName(k){ return k === 'ALL' ? 'ALL' : (CFG.groups[k] ? CFG.groups[k].name : k + '?'); }
+function lyColour(ly){ const c = pal().colours; return c[(ly.colour_slot||0) % c.length]; }
+function renderRave(){
+  const r = S.rave;
+  sel = Math.min(sel, Math.max(0, r.layers.length-1));
+  $('presets').innerHTML = '';
+  L.presets.forEach((p,i) => { const b = document.createElement('button'); b.className = 'b'; const on = p.name === r.preset;
+    b.innerHTML = `<span style="font:10px var(--mono);color:${on ? '#050607' : KIND_C[p.kind]}">${String(i+1).padStart(2,'0')} · ${p.kind}</span><br>${p.name}`;
+    b.style.minHeight = '54px'; if (on) { b.style.background = KIND_C[p.kind]; b.style.color = '#050607'; b.style.borderColor = KIND_C[p.kind]; }
+    b.onclick = () => send({op:'preset', index:i}); $('presets').appendChild(b); });
+  const cur = L.presets.find(p => p.name === r.preset);
+  $('presetNote').textContent = cur ? cur.note : 'Your own look (edited).';
+  $('presetKind').textContent = cur ? cur.kind : 'CUSTOM';
+  $('palettes').innerHTML = '';
+  r.palettes.forEach((p,i) => { const b = document.createElement('button'); b.className = 'b';
+    b.innerHTML = `<span style="display:flex;height:12px;margin-bottom:3px">${p.colours.map(c => `<i style="flex:1;background:${c}"></i>`).join('')}</span>${p.name}`;
+    if (i === r.palette % r.palettes.length) b.style.borderColor = '#F2F6FA';
+    b.onclick = () => { palSel = 0; set(['rave','palette'], i); }; $('palettes').appendChild(b); });
+  const P = pal(); palSel = Math.min(palSel, P.colours.length-1);
+  $('palSlots').innerHTML = '';
+  P.colours.forEach((c,i) => { const b = document.createElement('button'); b.className = 'b'; b.style.cssText += `flex:1;min-height:44px;background:${c};border-color:${i===palSel?'#F2F6FA':'#050607'};color:#050607`; b.textContent = i+1;
+    b.onclick = () => { palSel = i; render(); }; $('palSlots').appendChild(b); });
+  const pi = r.palette % r.palettes.length;
+  const addB = document.createElement('button'); addB.className = 'b'; addB.textContent = '+'; addB.title = 'add a colour';
+  addB.onclick = () => { if (P.colours.length < 4) { set(['rave','palettes',pi,'colours'], [...P.colours, P.colours[P.colours.length-1]]); palSel = P.colours.length; } };
+  const delB = document.createElement('button'); delB.className = 'b'; delB.textContent = '−'; delB.title = 'remove this colour';
+  delB.onclick = () => { if (P.colours.length > 1) { const c = P.colours.slice(); c.splice(palSel, 1); palSel = 0; set(['rave','palettes',pi,'colours'], c); } };
+  $('palSlots').append(addB, delB);
   $('layers').innerHTML = '';
-  S.rave.layers.forEach((ly,i) => {
-    const c = ly.hex || L.colours[ly.col];
+  r.layers.forEach((ly,i) => {
+    const c = lyColour(ly);
     const d = document.createElement('div'); d.className = 'layer' + (i===sel ? ' sel' : ''); d.style.setProperty('--c', c);
     d.innerHTML = `<button class="b" style="width:44px;background:${ly.on?c:'#2A333D'};color:#050607">◉</button><span class="n">L${i+1}</span>
-      <span style="flex:1">${CFG.groups[ly.group].name} · <span style="color:${c}">${L.fx[ly.fx]}</span> · ${L.triggers[ly.trig]} · ${['1/1','1/2','1/4','1/8','1/16'][ly.rate]} · ${L.sync[ly.sync]}</span>`;
-    d.querySelector('button').onclick = e => { e.stopPropagation(); set(['rave','layers',i,'on'], !ly.on); };
+      <span style="flex:1">${gName(ly.group)} · <span style="color:${c}">${ly.form}</span> · ${L.rate_labels[L.rates.indexOf(+ly.rate)] || ly.rate}${ly.per_lamp?' STEP':''} · ${ly.phase}°${ly.wings?' · WINGS':''} · ${ly.colour_mode}</span>`;
+    d.querySelector('button').onclick = e => { e.stopPropagation(); setLy(i, 'on', !ly.on); };
     d.onclick = () => { sel = i; render(); };
     $('layers').appendChild(d);
   });
-  const ly = S.rave.layers[sel], ac = ly.hex || L.colours[ly.col], P = k => ['rave','layers',sel,k];
+  if (document.activeElement !== $('lat')) $('lat').value = r.latency; $('latV').textContent = r.latency + ' MS';
+  const ly = r.layers[sel]; if (!ly) return;
+  const ac = lyColour(ly), Q = (k, v) => setLy(sel, k, v);
   $('edTitle').textContent = 'LAYER ' + (sel+1) + ' EDIT'; $('edTitle').style.color = ac;
-  buttons($('edGroup'), gk.map(k => k + ' ' + CFG.groups[k].name), gk.indexOf(ly.group), i => set(P('group'), gk[i]), ac);
-  buttons($('edFx'), L.fx, ly.fx, i => set(P('fx'), i), ac);
-  buttons($('edSync'), L.sync, ly.sync, i => set(P('sync'), i), ac);
-  buttons($('edTrig'), L.triggers, ly.trig, i => set(P('trig'), i), ac);
-  buttons($('edRate'), ['1/1','1/2','1/4','1/8','1/16'], ly.rate, i => set(P('rate'), i), ac);
-  $('spread').value = ly.spread; $('spreadV').textContent = ly.spread + '°';
-  $('decay').value = ly.decay; $('decayV').textContent = ly.decay + 'MS';
-  $('edCol').innerHTML = '';
-  L.colours.forEach((c,i) => { const b = document.createElement('button'); b.className = 'b'; b.style.background = c; b.style.borderColor = i===ly.col ? '#F2F6FA' : '#050607'; b.setAttribute('aria-label','colour ' + c); b.onclick = () => { S.rave.layers[sel].hex = null; send({op:'set', path:P('hex'), value:null}); set(P('col'), i); }; $('edCol').appendChild(b); });
-  wheelSync();
+  const gk = ['ALL', ...Object.keys(CFG.groups).filter(k => CFG.groups[k].name.toUpperCase() !== 'ALL')];
+  buttons($('edGroup'), gk.map(gName), gk.indexOf(ly.group), i => Q('group', gk[i]), ac);
+  buttons($('edForm'), L.forms, L.forms.indexOf(ly.form), i => Q('form', L.forms[i]), ac);
+  buttons($('edRate'), L.rate_labels, L.rates.indexOf(+ly.rate), i => Q('rate', L.rates[i]), ac);
+  buttons($('edDir'), L.dirs, L.dirs.indexOf(ly.dir), i => Q('dir', L.dirs[i]), ac);
+  buttons($('edBlocks'), ['1','2','3','4'], (ly.blocks||1)-1, i => Q('blocks', i+1), ac);
+  const tg = (id, on, txt) => { const b = $(id); b.textContent = txt + (on ? 'ON' : 'OFF'); b.style.background = on ? ac : ''; b.style.color = on ? '#050607' : ''; };
+  tg('edChase', ly.per_lamp, 'CHASE STEP: '); tg('edWings', ly.wings, 'WINGS: '); tg('edOdd', ly.odd_even, 'ODD/EVEN: ');
+  const v = (id, val, txt) => { if (document.activeElement !== $(id)) $(id).value = val; $(id + 'V').textContent = txt; };
+  v('edPhase', ly.phase, ly.phase + '°'); v('edWidth', ly.width, ly.width + '%'); v('edOff', ly.offset, (+ly.offset).toFixed(2) + ' BEAT');
+  v('edLevel', ly.level, ly.level + '%'); v('edBase', ly.base, ly.base + '%');
+  buttons($('edCMode'), L.colour_modes, L.colour_modes.indexOf(ly.colour_mode), i => Q('colour_mode', L.colour_modes[i]), ac);
+  buttons($('edCRate'), L.colour_rate_labels, L.colour_rates.indexOf(+ly.colour_rate), i => Q('colour_rate', L.colour_rates[i]), ac);
+  $('edSlot').innerHTML = '';
+  P.colours.forEach((c,i) => { const b = document.createElement('button'); b.className = 'b'; b.style.background = c; b.style.borderColor = i === (ly.colour_slot||0) % P.colours.length ? '#F2F6FA' : '#050607'; b.onclick = () => Q('colour_slot', i); $('edSlot').appendChild(b); });
+}
+function setLy(i, k, v){ set(['rave','layers',i,k], v); if (S.rave.preset) { S.rave.preset = ''; send({op:'set', path:['rave','preset'], value:''}); render(); } }
+
+/* ---------- groups ---------- */
+function sendGroups(){ send({op:'groups', groups: CFG.groups}); render(); }
+function renderGroups(){
+  const box = $('groups'); if (!box || document.activeElement && document.activeElement.dataset && document.activeElement.dataset.gname) return;
+  box.innerHTML = '';
+  const nm = id => (CFG.fixtures.find(f => f.id === id) || {name:id}).name;
+  Object.entries(CFG.groups).forEach(([k,g]) => {
+    const d = document.createElement('div'); d.style.cssText = 'border:2px solid var(--line);padding:8px;display:flex;flex-direction:column;gap:6px';
+    d.innerHTML = `<div style="display:flex;gap:6px"><input data-gname="${k}" value="${g.name}" style="flex:1;min-width:0;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi);padding:4px"><button class="b" data-gdel>DELETE</button></div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px" data-in></div><div style="display:flex;flex-wrap:wrap;gap:4px" data-out></div>`;
+    d.querySelector('input').onchange = e => { g.name = e.target.value.trim() || k; sendGroups(); };
+    d.querySelector('[data-gdel]').onclick = () => { delete CFG.groups[k]; sendGroups(); };
+    g.fixtures.forEach((id,j) => { const b = document.createElement('button'); b.className = 'b'; b.style.cssText += 'background:#35E0FF;color:#050607;border-color:#35E0FF';
+      b.innerHTML = `${j+1}. ${nm(id)} <span title="move earlier">${j ? '◀' : ''}</span> ✕`;
+      b.onclick = e => { if (e.target.tagName === 'SPAN' && j) { g.fixtures.splice(j-1, 0, g.fixtures.splice(j, 1)[0]); } else g.fixtures.splice(j, 1); sendGroups(); };
+      d.querySelector('[data-in]').appendChild(b); });
+    CFG.fixtures.filter(f => !g.fixtures.includes(f.id)).forEach(f => { const b = document.createElement('button'); b.className = 'b'; b.textContent = '+ ' + f.name;
+      b.onclick = () => { g.fixtures.push(f.id); sendGroups(); }; d.querySelector('[data-out]').appendChild(b); });
+    box.appendChild(d);
+  });
+}
+
+/* ---------- audio ---------- */
+function renderAudio(){
+  const au = S.audio || {}, src = AUDIO.source;
+  buttons($('src'), ['OFF','PC SOUND','INPUT'], ['OFF','PC SOUND','INPUT'].indexOf(src === 'PC MIC' ? 'INPUT' : (src || 'OFF')),
+    i => send({op:'source', value:[null,'PC SOUND','INPUT'][i]}), '#FFB000');
+  $('inBox').classList.toggle('hide', src !== 'INPUT');
+  const dev = $('inDev');
+  if (document.activeElement !== dev) {
+    dev.innerHTML = '<option value="">Windows default input</option>' + AUDIO.inputs.map(d => `<option value="${d.id.replace(/"/g,'&quot;')}">${d.name} (${d.channels} ch)</option>`).join('');
+    dev.value = au.device || '';
+  }
+  const d = AUDIO.inputs.find(x => x.id === au.device), n = Math.min(4, d ? d.channels : 2);
+  buttons($('inCh'), ['MIX', ...Array.from({length:n}, (_,i) => 'CH ' + (i+1))], au.channel == null ? 0 : au.channel + 1,
+    i => send({op:'source', value:'INPUT', device: au.device || null, channel: i ? i-1 : null}), '#FFB000');
+  if (document.activeElement !== $('sens')) $('sens').value = au.sensitivity ?? 50; $('sensV').textContent = (au.sensitivity ?? 50) + '%';
 }
 
 let slSel = 0;
@@ -279,12 +390,12 @@ function drawMarker(hex){
 function wheelInfo(){
   if (S.mode === 'direct') { const t = dCur(), d = dGet(); return {label: '→ ' + t.name, hex: d.type === 'colour' ? d.colour : null}; }
   if (S.mode === 'mood') { const st = S.sleep.stops[slSel]; return {label: '→ STOP ' + (slSel+1), hex: st.colour}; }
-  const ly = S.rave.layers[sel]; return {label: '→ LAYER ' + (sel+1), hex: ly.hex || L.colours[ly.col]};
+  return {label: '→ ' + pal().name + ' COLOUR ' + (palSel+1), hex: pal().colours[palSel]};
 }
 function wheelApply(hex){
   if (S.mode === 'direct') dApply({type:'colour', colour:hex});
   else if (S.mode === 'mood') setStop(slSel, {colour:hex});
-  else set(['rave','layers',sel,'hex'], hex);
+  else { const pi = S.rave.palette % S.rave.palettes.length, c = pal().colours.slice(); c[palSel] = hex; set(['rave','palettes',pi,'colours'], c); }
 }
 function wheelSync(){ if (!S || !L) return; const w = wheelInfo(); $('wTarget').textContent = w.label; drawMarker(w.hex || '#------'); }
 
@@ -336,18 +447,16 @@ function renderDirect(){
 
 function buildStatic(){
   $('stage').innerHTML = CFG.fixtures.map(f => `<div class="fx"><i id="fx_${f.id}" style="background:#1C232B"></i><span>${f.name}</span><span id="st_${f.id}" style="font-size:11px"></span></div>`).join('');
-  buttons($('src'), ['OFF','PC SOUND','PC MIC'], -1, i => { send({op:'source', value:[null,'PC SOUND','PC MIC'][i]}); }, '#FFB000');
-  const ex = [['STAB ALL','#FF2E88'],['FLAG RUN','#35E0FF'],['STROBE','#F2F6FA'],['WHITE HIT','#F2F6FA'],['BUILD','#FFB000'],['DROP','#FF2E88'],['FREEZE','#7A5CFF'],['BLACKOUT','#FF4A3D']];
+  const ex = [['STAB','#FF2E88','1-beat hit'],['STROBE','#F2F6FA','on/off: 1/16 strobe'],['BUILD','#FFB000','on/off: 8-bar riser, then DROP'],['DROP','#FF2E88','big hit + next colour'],
+    ['NEXT COLOUR','#35E0FF','move every layer one palette colour on'],['FREEZE','#7A5CFF','on/off: hold the picture'],['WHITE HIT','#F2F6FA','short white flash'],['BLACKOUT','#FF4A3D','on/off: all dark']];
   $('execs').innerHTML = '';
-  ex.forEach(([n,c]) => { const b = document.createElement('button'); b.textContent = n; b.style.color = c; b.onclick = () => send({op:'hit', name:n}); $('execs').appendChild(b); });
+  ex.forEach(([n,c,t]) => { const b = document.createElement('button'); b.textContent = n; b.title = t; b.dataset.ex = n; b.style.color = c; b.onclick = () => send({op:'hit', name:n}); $('execs').appendChild(b); });
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => set(['mode'], b.dataset.mode));
   $('master').oninput = e => set(['master'], +e.target.value);
   $('dK').oninput = e => dApply({type:'white', kelvin:+e.target.value});
   $('bpm').onchange = e => { const v = Math.max(40, Math.min(220, +e.target.value || 120)); set(['rave','bpm_lock'], true); set(['rave','bpm'], v); };
-  let taps = [];
-  $('tap').onclick = () => { const t = performance.now(); taps = taps.filter(x => t - x < 3000); taps.push(t);
-    send({op:'tap'});
-    if (taps.length >= 2) { const iv = (taps[taps.length-1] - taps[0]) / (taps.length - 1); set(['rave','bpm_lock'], true); set(['rave','bpm'], Math.round(600000 / iv) / 10); } };
+  $('tap').title = 'tap on beat one; tap 3+ times in time to set the tempo';
+  $('tap').onclick = () => send({op:'tap'});
   $('snappy').onclick = () => set(['snappy'], !S.snappy);
   $('speedTest').onclick = () => send({op:'hit', name:'SPEED TEST'});
   $('bpmMode').onclick = () => set(['rave','bpm_lock'], !S.rave.bpm_lock);
@@ -368,15 +477,27 @@ function buildStatic(){
   $('slLat').onchange = e => set(['sleep','lat'], +e.target.value);
   $('slLon').onchange = e => set(['sleep','lon'], +e.target.value);
   initWheel();
-  $('spread').oninput = e => set(['rave','layers',sel,'spread'], +e.target.value);
-  $('decay').oninput = e => set(['rave','layers',sel,'decay'], +e.target.value);
+  [['edPhase','phase'],['edWidth','width'],['edOff','offset'],['edLevel','level'],['edBase','base']].forEach(([id,k]) => $(id).oninput = e => setLy(sel, k, +e.target.value));
+  $('edChase').onclick = () => setLy(sel, 'per_lamp', !S.rave.layers[sel].per_lamp);
+  $('edWings').onclick = () => setLy(sel, 'wings', !S.rave.layers[sel].wings);
+  $('edOdd').onclick = () => setLy(sel, 'odd_even', !S.rave.layers[sel].odd_even);
+  $('lyAdd').onclick = () => { const ls = S.rave.layers.slice(); if (ls.length >= 4) return; ls.push(Object.assign({}, L.new_layer, {colour_slot: ls.length})); sel = ls.length-1; set(['rave','layers'], ls); set(['rave','preset'], ''); };
+  $('lyDel').onclick = () => { const ls = S.rave.layers.slice(); if (ls.length <= 1) return; ls.splice(sel, 1); sel = 0; set(['rave','layers'], ls); set(['rave','preset'], ''); };
+  $('lat').oninput = e => set(['rave','latency'], +e.target.value);
+  $('grpAdd').onclick = () => { let k = 'G1', n = 1; while (CFG.groups[k]) k = 'G' + (++n); CFG.groups[k] = {name:'GROUP ' + n, fixtures:[]}; $('grpBox').open = true; sendGroups(); };
+  $('inDev').onchange = e => send({op:'source', value:'INPUT', device: e.target.value || null, channel: null});
+  $('inRefresh').onclick = () => send({op:'inputs'});
+  $('sens').oninput = e => { S.audio.sensitivity = +e.target.value; $('sensV').textContent = e.target.value + '%'; send({op:'sensitivity', value:+e.target.value}); };
 }
 
 function connect(){
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + location.search);
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
-    if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; $('phone').textContent = m.phone_url; buildStatic(); render(); }
+    if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; buildStatic(); render(); }
+    else if (m.type === 'config') { CFG = m.config; render(); }
+    else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }
+    else if (m.type === 'source') { AUDIO.source = m.source; S.audio = m.audio; render(); }
     else if (m.type === 'state') { S = m.state; render(); }
     else if (m.type === 'frame') {
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = c; el.style.boxShadow = `0 0 40px 10px ${c}`; } }
@@ -397,9 +518,14 @@ function connect(){
       $('stepLbl').textContent = S && S.mode === 'rave' ? 'STEP ' + String(m.step+1).padStart(2,'0') + '/16' : '';
       $('meter').style.width = Math.round((m.level||0)*100) + '%';
       $('audioErr').textContent = m.audio_error || '';
-      const on = Object.values(m.status||{}).filter(s => s==='online' || s==='sim').length;
+      if ((m.source || null) !== (AUDIO.source || null)) { AUDIO.source = m.source; renderAudio(); }
+      const on = Object.values(m.status||{}).filter(s => s.startsWith('online') || s==='sim').length;
+      if (m.kicks !== lastKicks) { lastKicks = m.kicks; $('kickLed').style.background = '#FF2E88'; clearTimeout(kickT); kickT = setTimeout(() => $('kickLed').style.background = '#1C232B', 90); }
+      const own = !!m.sundown_owns; $('master').disabled = own; $('master').style.opacity = own ? .35 : 1;
+      $('masterLbl').textContent = own ? 'MASTER · OFF WHILE SUNDOWN SETS THE BRIGHTNESS' : 'MASTER';
+      document.querySelectorAll('[data-ex]').forEach(b => { const a = (m.execs||[]).includes(b.dataset.ex) || (b.dataset.ex === 'BLACKOUT' && m.blackout); b.style.background = a ? b.style.color : ''; b.style.outline = a ? '3px solid #F2F6FA' : ''; });
+      for (const [id,ms] of Object.entries(m.lag || {})) { const el = $('st_'+id); if (el) el.textContent += ' · ' + ms + ' ms'; }
       $('link').textContent = on + '/' + Object.keys(m.status||{}).length;
-      document.querySelectorAll('#src button').forEach(b => { const a = b.textContent === (m.source || 'OFF'); b.classList.toggle('on', a); b.style.background = a ? '#FFB000' : ''; });
     }
   };
   ws.onopen = () => { $('drv').style.color = ''; };

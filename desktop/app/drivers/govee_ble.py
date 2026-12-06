@@ -7,8 +7,14 @@ variant ("A", "B" or "C") each bulb accepts and stores it in DATA/fixtures.json 
 
 Brightness is sent with the bulb's own brightness command, and the colour at full strength.
 Dimming by sending darker RGB values makes Govee bulbs shift hue and flicker.
+
+Timing: each write waits for the bulb's acknowledgement, so commands never pile up in the
+Bluetooth queue (a pile-up is what made lamps lag by different, changing amounts). Only the
+newest value is sent. The PC also asks Windows for its fastest Bluetooth timing, and faster
+bulbs wait for the slowest one, so all lamps change together.
 """
 import asyncio
+import time
 
 CHAR = "00010203-0405-0607-0809-0a0b0c0d2b11"
 KEEPALIVE = 2.0       # seconds; Govee drops idle connections
@@ -48,11 +54,27 @@ def split(rgb):
     return tuple(round(c * 255 / m) for c in rgb), m / 255 * 100
 
 
+RTT = {}              # bulb id -> average acknowledgement time in seconds (shared, for alignment)
+
+
+def _speed_up(client):
+    """Ask Windows 11 for short Bluetooth connection intervals (default is slower). Silently skipped elsewhere."""
+    try:
+        from winrt.windows.devices.bluetooth import BluetoothLEPreferredConnectionParameters as P
+        client._backend._requester.request_preferred_connection_parameters(P.throughput_optimized)
+        return True
+    except Exception:
+        return False
+
+
 class _Bulb:
     def __init__(self, fx):
         self.fx = fx
         self.want = None
         self.fast = False
+        self.keep_on = False      # RAVE: never switch off between hits (power-on is slow), go to the dimmest step instead
+        self.align = True
+        self.resp = True          # write with acknowledgement; falls back if a bulb refuses
         self.changed = asyncio.Event()
         self.sent_count = 0
         self.status = "offline"
@@ -67,7 +89,8 @@ class _Bulb:
             try:
                 self.status = "connecting"
                 async with BleakClient(addr, timeout=15) as c:
-                    self.status = "online"
+                    fast_link = _speed_up(c)
+                    self.status = "online" + (" · fast link" if fast_link else "")
                     sent_col, sent_bri, sent_fast, is_on = None, None, None, None
                     last = 0.0
                     loop = asyncio.get_running_loop()
@@ -81,7 +104,7 @@ class _Bulb:
                         pkts = []
                         if self.want is not None:
                             col, bri = split(self.want)
-                            on = bri / 100 >= OFF_BELOW
+                            on = bri / 100 >= OFF_BELOW or (self.keep_on and is_on is True)
                             if on != is_on:
                                 pkts.append(power(on))
                                 is_on = on
@@ -99,19 +122,41 @@ class _Bulb:
                                 if sent_col is None or sum(abs(a - b) for a, b in zip(col, sent_col)) >= 2:
                                     pkts.append(colour(self.fx.get("color_cmd", "B"), *col))
                                     sent_col, sent_fast = col, None
+                                bri = max(bri, 0.4)
                                 lvl = max(1, min(255, round(bri * 2.55)))    # finest step the bulb takes
                                 if sent_bri is None or lvl != round(sent_bri * 2.55):
                                     pkts.append(brightness(bri))
                                     sent_bri = bri
                         if not pkts and loop.time() - last > KEEPALIVE:
                             pkts.append(packet(0xAA, 0x01))
+                        if pkts and self.align and RTT:
+                            # faster bulbs wait for the slowest so every lamp changes at the same moment
+                            mine = RTT.get(self.fx["id"], 0)
+                            lag = (max(RTT.values()) - mine) / 2
+                            if 0.003 < lag < 0.2:
+                                await asyncio.sleep(lag)
                         for p in pkts:
-                            await c.write_gatt_char(CHAR, p, response=False)
+                            t0 = time.perf_counter()
+                            if self.resp:
+                                try:
+                                    await c.write_gatt_char(CHAR, p, response=True)
+                                except Exception as ex:
+                                    if not c.is_connected:
+                                        raise
+                                    self.resp = False        # this bulb only takes unacknowledged writes
+                                    print(self.fx["id"], "no acknowledged writes:", ex)
+                                    await c.write_gatt_char(CHAR, p, response=False)
+                                else:
+                                    dt = time.perf_counter() - t0
+                                    RTT[self.fx["id"]] = 0.8 * RTT.get(self.fx["id"], dt) + 0.2 * dt
+                            else:
+                                await c.write_gatt_char(CHAR, p, response=False)
+                                await asyncio.sleep(GAP * 2)  # no acknowledgement: pace by hand
                             last = loop.time()
                             self.sent_count += 1
-                            await asyncio.sleep(GAP)
             except Exception as ex:  # out of range, bulb off, phone app holding it...
                 self.status = "retrying: " + type(ex).__name__
+                RTT.pop(self.fx["id"], None)
             await asyncio.sleep(3)
 
 
@@ -129,12 +174,16 @@ class GoveeBleDriver:
     async def start(self):
         self.tasks = [asyncio.create_task(b.run()) for b in self.bulbs.values()]
 
-    async def send(self, frame, fast=False):
+    def latency(self):
+        return {k: round(v * 1000) for k, v in RTT.items()}
+
+    async def send(self, frame, fast=False, keep_on=False):
         for fid, rgb in frame.items():
             b = self.bulbs.get(fid)
             if b is None:
                 continue
             rgb = tuple(round(v, 1) for v in rgb)     # keep fractions: slow dim fades step finer
+            b.keep_on = keep_on
             if rgb != b.want or fast != b.fast:
                 b.want, b.fast = rgb, fast
                 b.changed.set()

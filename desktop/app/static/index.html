@@ -173,6 +173,15 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
         <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
      <button class="b" id="oneBtn" title="press on the 1 of a bar: that beat becomes bar 1 of a new phrase" style="min-height:52px;border:2px solid var(--red);color:var(--red);background:transparent;font:900 22px var(--mono)">1</button>
      <button class="b" id="goNow" style="min-height:52px;border:2px solid var(--grn);color:var(--grn);background:transparent;font-size:15px">GO NOW</button></div>
+    <button class="b" id="syncBtn" style="min-height:44px;border:1px dashed #FFB000;color:#FFB000;background:transparent">SYNC TOOL · GET THE HITS ON THE KICK</button>
+    <div id="syncBox" class="hide" style="border:2px solid #FFB000;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px">
+     <span class="help" style="color:#E8EEF2">Play a track with a clear kick. The quick lamp now flashes white on every beat. Watch it with the kick: does the flash come <b>before</b> or <b>after</b> the kick? Answer a few times, the steps get finer each time you change direction.</span>
+     <div class="grid" style="grid-template-columns:1fr 1fr 1fr;gap:6px">
+      <button class="b" data-sync="early" style="min-height:56px">FLASH TOO EARLY</button>
+      <button class="b" data-sync="ok" style="min-height:56px;background:#2EE06A;color:#050607;border-color:#2EE06A">SPOT ON · DONE</button>
+      <button class="b" data-sync="late" style="min-height:56px">FLASH TOO LATE</button></div>
+     <span class="lbl" id="syncInfo" style="text-align:center"></span>
+    </div>
     <div class="row"><span class="lbl">LAMP DELAY</span><span style="display:flex;gap:6px;align-items:center"><button class="b" id="nudgeM" title="hits come too early: press −">−10 MS</button><b class="ro" id="latTop" style="font-size:16px;width:70px;text-align:center"></b><button class="b" id="nudgeP" title="hits come too late: press +">+10 MS</button></span></div>
     <div class="badge" id="autoBadge">AUTO DJ</div>
     <div class="row"><span class="lbl">KICK</span><div class="meter" style="flex:1;position:relative"><i id="meter"></i><span title="kicks only count right of this line" style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></div><span id="kickLed" title="lights up on every kick" style="width:16px;height:16px;border-radius:50%;background:#1C242C"></span></div>
@@ -267,7 +276,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
       <span class="grid" style="grid-template-columns:repeat(5,64px)" id="rotBars"></span>
       <span class="grid" style="grid-template-columns:repeat(2,90px)" id="rotOrder"></span><span id="rotMode" style="display:none"></span></div>
 <div class="row"><span class="lbl" style="color:#9C86FF">DEEP <b id="rotDeepD">50</b></span><input type="range" id="rotDeep" min="0" max="100" step="5" aria-label="chance of DEEP vs DRIVE looks in the rotation" style="flex:1;accent-color:#FF5FA4"><span class="lbl" style="color:#FF5FA4"><b id="rotDeepR">50</b> DRIVE</span></div>
-    <span class="help">The slider sets the chance that the next look comes from DEEP or from DRIVE, e.g. 75 : 25.</span>
+    <span class="help">Each time the rotation moves on, it first rolls DEEP or DRIVE with these odds, then takes the next (or a random) look of that kind from your picks. 75 : 25 = about 3 of 4 changes go to DEEP. It only uses the looks you ticked.</span>
     <span class="help">Tap looks and colours to put them in or take them out (<b style="color:#FFB000">✓ amber</b> = in the rotation, faded = out). <b style="color:#FF3B30">Red</b> = playing now, <b style="color:#2EE06A">green</b> = next. Each tile shows its movement.</span>
     <div style="display:flex;flex-direction:column;gap:8px" id="rotLooks"></div><span class="lbl">COLOURS</span>
     <div id="rotPals"></div>
@@ -428,9 +437,10 @@ function renderRotation(){
   $('rotMode').appendChild(pill('TAP = IN / OUT', !rotCue, '#35E0FF', () => { rotCue = false; render(); }));
   $('rotMode').appendChild(pill('TAP = CUE NEXT', rotCue, NEXT, () => { rotCue = true; render(); }));
   $('rotMode').appendChild(pill('GO NOW', false, NEXT, () => send({op:'rot_go'})));
-  for (const id of ['rotDeep','rotDeep2']) { const d = ro.deep ?? 50; if (document.activeElement !== $(id)) $(id).value = d; $(id + 'D').textContent = d; $(id + 'R').textContent = 100 - d;
-    $(id).oninput = e => { const v = +e.target.value; for (const j of ['rotDeep','rotDeep2']) { $(j + 'D').textContent = v; $(j + 'R').textContent = 100 - v; } };
-    $(id).onchange = e => rotSet('deep', +e.target.value); }
+  // slider position = share of DRIVE, so pulling it left (towards the DEEP label) means more DEEP
+  for (const id of ['rotDeep','rotDeep2']) { const d = ro.deep ?? 50; if (document.activeElement !== $(id)) $(id).value = 100 - d; $(id + 'D').textContent = d; $(id + 'R').textContent = 100 - d;
+    $(id).oninput = e => { const d2 = 100 - +e.target.value; for (const j of ['rotDeep','rotDeep2']) { $(j + 'D').textContent = d2; $(j + 'R').textContent = 100 - d2; if (j !== id) $(j).value = 100 - d2; } };
+    $(id).onchange = e => rotSet('deep', 100 - +e.target.value); }
   lookGrid($('rotLooks'), {cls: n => n === S.rave.preset ? 'now' : n === cue.look ? 'next' : ro.looks.includes(n) ? 'in' : 'out',
     tick: n => ro.looks.includes(n), click: n => rotToggle('looks', n)});
   palGrid($('rotPals'), {cls: i => i === S.rave.palette % S.rave.palettes.length ? 'now' : i === cue.palette ? 'next' : ro.palettes.includes(i) ? 'in' : 'out',
@@ -692,6 +702,8 @@ function buildStatic(){
   document.querySelectorAll('#views button').forEach(b => b.onclick = () => { VIEW = b.dataset.view; localStorage.setItem('sc_view', VIEW); PVkey = ''; render(); });
   document.querySelectorAll('#tapModes button').forEach(b => b.onclick = () => { tapCue = b.dataset.tap === '1'; render(); });
   $('oneBtn').onclick = () => send({op:'one'});
+  $('syncBtn').onclick = () => send({op:'sync', on: $('syncBox').classList.contains('hide')});
+  document.querySelectorAll('[data-sync]').forEach(b => b.onclick = () => send({op:'sync_answer', ans: b.dataset.sync}));
   $('nudgeM').onclick = () => send({op:'nudge', ms:-10});
   $('nudgeP').onclick = () => send({op:'nudge', ms:10});
   $('goNow').onclick = () => send({op: (S.rave.arrange && S.rave.arrange.on) ? 'arr_go' : 'rot_go'});
@@ -842,6 +854,9 @@ function renderPlay(){
   const a = r.auto || {}; $('autoBadge').classList.toggle('hide', !a.on);
 }
 function onFrame(m){
+  $('syncBox').classList.toggle('hide', !m.sync);
+  $('syncBtn').textContent = m.sync ? 'CLOSE SYNC TOOL' : 'SYNC TOOL · GET THE HITS ON THE KICK';
+  if (m.sync && S) $('syncInfo').textContent = 'LAMP DELAY ' + (S.rave.latency ?? 60) + ' MS · NEXT STEP ' + m.sync.step + ' MS';
   const b = m.beat || 0, inBar = Math.floor(((b % 4) + 4) % 4);
   [...$('beatPips').children].forEach((el, i) => el.style.cssText = `width:12px;height:12px;border-radius:50%;background:${i === inBar ? (i ? '#FFB000' : '#FF3B30') : '#1C242C'}`);
   if (S && S.mode === 'rave') {

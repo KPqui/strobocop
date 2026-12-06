@@ -1011,6 +1011,13 @@ class Engine:
                 for fid in all_ids:
                     if lvl >= best[fid][0]:
                         best[fid] = (lvl, c)
+        if getattr(self, "sync_on", False):
+            # SYNC TOOL: quick lamps flash white exactly on every beat, slow lamps stay dark,
+            # so you can judge by eye whether the flash lands on the kick
+            fr = b - math.floor(b)
+            for fid in all_ids:
+                quick = grid[fid] <= 0.5
+                best[fid] = (max(0.0, 1 - fr / 0.18) if quick else 0.0, (255, 255, 255))
         lo, hi = rv.get("floor", 0) / 100, rv.get("ceiling", 100) / 100
         out = {}
         for fid, (lvl, rgb) in best.items():

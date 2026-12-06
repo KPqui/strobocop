@@ -264,6 +264,22 @@ async def ws_handler(request):
                 rv["latency"] = max(0, min(300, int(rv.get("latency", 60)) + int(m.get("ms", 0))))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "sync":                        # SYNC TOOL on / off
+                ENGINE.sync_on = bool(m.get("on"))
+                ENGINE.sync_step, ENGINE.sync_dir = 40, 0
+            elif op == "sync_answer":                 # early / late: move the delay, halve the step when the answer flips
+                rv = ENGINE.state["rave"]
+                d = {"early": -1, "late": 1}.get(m.get("ans"), 0)
+                if d:
+                    st = getattr(ENGINE, "sync_step", 40)
+                    if getattr(ENGINE, "sync_dir", 0) and d != ENGINE.sync_dir:
+                        st = max(5, st // 2)
+                    ENGINE.sync_step, ENGINE.sync_dir = st, d
+                    rv["latency"] = max(0, min(300, int(rv.get("latency", 60)) + d * st))
+                else:
+                    ENGINE.sync_on = False
+                _dirty["t"] = time.monotonic()
+                await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "arr_go":                      # ARRANGE: jump to the next section now
                 if getattr(ENGINE, "arr_pos", None) is not None:
                     st = ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos]
@@ -398,6 +414,7 @@ async def show_loop(app):
                                          else (ENGINE.cue_at - ENGINE.beat_now()) if getattr(ENGINE, "cue_at", None) is not None else None,
                              "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else []) + (["DROP"] if getattr(ENGINE, "drop_at", None) is not None else []),
                              "beat": round(ENGINE.beat_now(), 3),
+                             "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40)} if getattr(ENGINE, "sync_on", False) else None,
                              "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}
                                      if getattr(ENGINE, "arr_pos", None) is not None and ENGINE.arr_pos < len(ENGINE.state["rave"].get("arrange", {}).get("steps", [])) else None)})
         if _dirty["t"] and time.monotonic() - _dirty["t"] > 1:

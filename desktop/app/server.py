@@ -36,6 +36,7 @@ if sys.stdout is None or not sys.stdout.isatty():
 sys.path.insert(0, str(APP))
 import effects as FXE  # noqa: E402
 import engine as E  # noqa: E402
+import phrase  # noqa: E402
 from audio import AudioInput, BeatDetector, list_inputs  # noqa: E402
 from drivers import make_driver  # noqa: E402
 
@@ -125,6 +126,7 @@ def lan_ip():
 
 
 CFG = load_config()
+PHRASE = phrase.PhraseFinder()
 ENGINE = E.Engine(CFG["fixtures"], CFG["groups"], load_state())
 DRIVER = make_driver(CFG)
 KICKS = collections.deque(maxlen=32)          # filled by the audio thread, applied in the show loop
@@ -406,6 +408,23 @@ async def show_loop(app):
             ENGINE.on_phase(PHASES.popleft())
         if DET.bpm and not ENGINE.state["rave"].get("bpm_lock"):
             ENGINE.state["rave"]["bpm"] = float(DET.bpm)     # follow the finder even between kicks
+        if ENGINE.realigned:                                   # a "1", a drop...: the phrase finder moves along
+            PHRASE.shift(ENGINE.realigned)
+            ENGINE.realigned = 0.0
+        if DET.bpm and AUDIO.source and ENGINE.state["rave"].get("auto_one", True) and n % 5 == 0:
+            if DET.bpm != PHRASE.bpm:                          # new tempo: start listening again
+                PHRASE.reset()
+                PHRASE.bpm = DET.bpm
+            now = time.monotonic()
+            bpm = ENGINE.state["rave"]["bpm"]
+            b0 = ENGINE.beat_now(now)
+            try:
+                feat = list(DET.feat)[-200:]
+            except RuntimeError:                               # the audio thread was adding a block just then
+                feat = []
+            d = PHRASE.update(feat, lambda t: b0 - (now - t) * bpm / 60, now)
+            if d:
+                ENGINE.auto_one(d)
         ENGINE.audio = {"active": AUDIO.source in ("PC SOUND", "INPUT") and not AUDIO.error,
                         "sound_t": DET.sound_t, "beat_t": DET.beat_t}
         frame = ENGINE.frame()
@@ -436,7 +455,9 @@ async def show_loop(app):
                              "auto_g": round(getattr(ENGINE, "auto_g", 1.0), 3),
                              "rot_left": (ENGINE.rot_next - ENGINE.beat_now()) if getattr(ENGINE, "rot_next", None) is not None
                                          else (ENGINE.cue_at - ENGINE.beat_now()) if getattr(ENGINE, "cue_at", None) is not None else None,
-                             "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else []) + (["DROP"] if getattr(ENGINE, "drop_at", None) is not None else []),
+                             "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else []) + (["DROP"] if getattr(ENGINE, "drop_at", None) is not None else [])
+                                      + (["FILL"] if getattr(ENGINE, "fill_end", None) is not None or ENGINE.filling else []),
+                             "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
                              "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None,
                              "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40)} if getattr(ENGINE, "sync_on", False) else None,
                              "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}

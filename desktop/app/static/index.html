@@ -185,7 +185,10 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     </div>
     <div class="row"><span class="lbl">LAMP DELAY</span><span style="display:flex;gap:6px;align-items:center"><button class="b" id="nudgeM" title="hits come too early: press −">−10 MS</button><b class="ro" id="latTop" style="font-size:16px;width:70px;text-align:center"></b><button class="b" id="nudgeP" title="hits come too late: press +">+10 MS</button></span></div>
     <div class="badge" id="autoBadge">AUTO DJ</div>
-    <div class="row"><span class="lbl" style="color:#35E0FF" title="what the rotation changes at each phrase line">CHANGE</span><span class="grid rotChange" style="grid-template-columns:repeat(4,auto)"></span></div>
+    <div class="row"><span class="lbl" style="color:#2EE06A" title="a fill in the last bar before the show changes">FILLS</span><span id="fillMode" style="display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;flex:1;margin-left:10px"></span></div>
+    <div class="row"><span class="lbl" style="color:#2EE06A" title="AUTO: DEEP looks swell, DRIVE looks roll">FILL</span><span id="fillStyle" style="display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;flex:1;margin-left:10px"></span></div>
+    <div class="row"><span class="lbl" style="color:#FF3B30" title="move the 1 by itself to where the track's sections change">AUTO 1</span><span style="display:flex;gap:8px;align-items:center"><span id="autoOneBtn"></span><b class="ro" id="oneMoved" style="font-size:12px;color:#FF3B30"></b></span></div>
+    <div class="row"><span class="lbl" style="color:#35E0FF" title="what the rotation changes at each phrase line">CHANGE</span><span class="rotChange" style="display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;flex:1;margin-left:10px"></span></div>
     <div class="row"><span class="lbl" title="every look plays slower or faster than the music; bars, phrases and drops stay on the music">SPEED</span><span id="speedBtns" style="display:flex;gap:6px"></span></div>
     <div class="row"><span class="lbl">KICK</span><div class="meter" style="flex:1;position:relative"><i id="meter"></i><span title="kicks only count right of this line" style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></div><span id="kickLed" title="lights up on every kick" style="width:16px;height:16px;border-radius:50%;background:#1C242C"></span></div>
    </div>
@@ -437,6 +440,13 @@ function renderRotation(){
   on.style.background = ro.on ? '#35E0FF' : ''; on.style.color = ro.on ? '#050607' : '';
   on.onclick = () => rotSet('on', !ro.on);
   $('rotBars').innerHTML = ''; [4,8,16,32,64].forEach(n => $('rotBars').appendChild(pill(n + ' BAR', ro.bars === n, '#35E0FF', () => rotSet('bars', n))));
+  { const fl = Object.assign({mode:'CHANGE', style:'AUTO'}, S.rave.fills || {});
+    $('fillMode').innerHTML = ''; [['OFF','OFF'],['CHANGE','ON CHANGE'],['PHRASE','EVERY 16 BARS']].forEach(([k,t]) =>
+      $('fillMode').appendChild(pill(t, fl.mode === k, '#2EE06A', () => set(['rave','fills'], Object.assign({}, fl, {mode:k})))));
+    $('fillStyle').innerHTML = ''; ['AUTO','SWELL','ROLL','CHASE','GAP'].forEach(k =>
+      $('fillStyle').appendChild(pill(k, fl.style === k, '#2EE06A', () => set(['rave','fills'], Object.assign({}, fl, {style:k})))));
+    const ao = S.rave.auto_one !== false; $('autoOneBtn').innerHTML = '';
+    $('autoOneBtn').appendChild(pill(ao ? 'ON' : 'OFF', ao, '#FF3B30', () => set(['rave','auto_one'], !ao))); }
   document.querySelectorAll('.rotChange').forEach(el => { el.innerHTML = '';
     [['BOTH','BOTH'],['LOOK','LOOK ONLY'],['COLOUR','COLOURS ONLY'],['ONE','ONE OF THEM']].forEach(([k,t]) =>
       el.appendChild(pill(t, (ro.change || 'BOTH') === k, '#35E0FF', () => { const r2 = Object.assign({}, S.rave.rotate||{}, {change:k, cue:(S.rave.rotate||{}).cue && S.rave.rotate.cue.manual ? S.rave.rotate.cue : null}); set(['rave','rotate'], r2); }))); });
@@ -703,7 +713,7 @@ function renderDirect(){
 
 function buildStatic(){
   $('stage').innerHTML = CFG.fixtures.map(f => `<div class="fx"><i id="fx_${f.id}"></i><span style="color:#E8EEF2">${f.name}</span><span id="st_${f.id}" style="font-size:10px"></span></div>`).join('');
-  const ex = [['STAB','#FF2E88','1-beat hit'],['STROBE','#F2F6FA','on/off: 1/16 strobe'],['BUILD','#FFB000','on/off: 8-bar riser, then DROP'],['DROP','#FF2E88','big hit + next colour'],
+  const ex = [['STAB','#FF2E88','1-beat hit'],['STROBE','#F2F6FA','on/off: 1/16 strobe'],['BUILD','#FFB000','on/off: 8-bar riser, then DROP'],['DROP','#FF2E88','big hit + next colour'],['FILL','#2EE06A','fill into the next 1 (the look\'s own fill)'],
     ['NEXT COLOUR','#35E0FF','move every layer one palette colour on'],['FREEZE','#7A5CFF','on/off: hold the picture'],['WHITE HIT','#F2F6FA','short white flash'],['BLACKOUT','#FF4A3D','on/off: all dark']];
   $('execs').innerHTML = '';
   ex.forEach(([n,c,t]) => { const b = document.createElement('button'); b.textContent = n; b.title = t; b.dataset.ex = n; b.style.setProperty('--c', c); b.onclick = () => send({op:'hit', name:n}); $('execs').appendChild(b); });
@@ -868,6 +878,7 @@ function renderPlay(){
 }
 function onFrame(m){
   $('hearing').textContent = m.hearing ? 'HEARS ' + m.hearing : '';
+  $('oneMoved').textContent = m.one_moved ? '1 MOVED ' + (m.one_moved > 0 ? '+' : '') + m.one_moved + ' BEATS' : '';
   $('syncBox').classList.toggle('hide', !m.sync);
   $('syncBtn').textContent = m.sync ? 'CLOSE SYNC TOOL' : 'SYNC TOOL · GET THE HITS ON THE KICK';
   if (m.sync && S) $('syncInfo').textContent = 'LAMP DELAY ' + (S.rave.latency ?? 60) + ' MS · NEXT STEP ' + m.sync.step + ' MS';

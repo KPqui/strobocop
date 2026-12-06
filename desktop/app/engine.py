@@ -81,6 +81,8 @@ def default_state():
         "rave": {
             "bpm": 128.0,
             "bpm_lock": False,        # True = typed/tapped tempo wins over the detected one
+            "auto_one": True,
+            "fills": {"mode": "CHANGE", "style": "AUTO"},   # FILL into each change (rotation / arrangement / cue)         # find the 1 by itself from where the track's sections change
             "speed": 1,               # SPEED on PLAY: looks play at 1/4, 1/2, 1x or 2x the tempo
             "latency": 60,            # ms the lamps lag behind; the show runs this far ahead to land on the beat
             "floor": 0, "ceiling": 100,   # RANGE: every look is squeezed between these levels
@@ -319,6 +321,8 @@ class Engine:
         self.beat = 0.0                                # beat clock: beats since start, runs smoothly at the BPM
         self.beat_t = self.t0
         self.misses = 0
+        self.filling = False
+        self.realigned = 0.0                           # beats the 1 was moved by a press or a drop (phrase finder keeps up)
         self.taps = []
         self.kicks = 0
         self.exec = {}                                 # running executors: name -> start beat
@@ -383,6 +387,7 @@ class Engine:
             self.state["rave"]["bpm_lock"] = True
         b = self.beat_now(now)
         self.beat = round(b / 4) * 4               # nearest bar line = now
+        self.realigned += self.beat - b
 
     def bed_now(self, minutes=None):
         mins = minutes or self.state["sleep"].get("fade_min", 25)
@@ -497,6 +502,9 @@ class Engine:
                 self.exec.pop(name)
             else:
                 self.exec[name] = b
+        elif name == "FILL":                         # fill into the next bar's 1 (or the one after, if that is too close)
+            nb = (math.floor(b / 4 + 1e-6) + 1) * 4
+            self.fill_end = nb if nb - b >= 1 else nb + 4
         elif name == "NEXT COLOUR":
             self.next_colour()
         elif name == "FREEZE":
@@ -520,6 +528,7 @@ class Engine:
         k = round(b)
         target = math.ceil(k / 64 - 1e-6) * 64
         self.beat += target - k
+        self.realigned += target - k
         rv = self.state["rave"]
         if getattr(self, "rot_next", None) is not None:
             self.rot_next = target + 4 * max(1, int((rv.get("rotate") or {}).get("bars", 16)))
@@ -528,6 +537,68 @@ class Engine:
         if getattr(self, "arr_pos", None) is not None:
             self.arr_start = target
         return target
+
+    FILL_STYLES = ("AUTO", "SWELL", "ROLL", "CHASE", "GAP")
+
+    def _fill_line(self, b):
+        """The next 1 where the show changes (rotation, arrangement, a cued look), or every 16 bars in PHRASE mode."""
+        rv = self.state["rave"]
+        mode = (rv.get("fills") or {}).get("mode", "CHANGE")
+        if mode == "OFF":
+            return None
+        if mode == "PHRASE":
+            return (math.floor(b / 64 + 1e-6) + 1) * 64
+        if getattr(self, "arr_pos", None) is not None and self.arr_pos < len((rv.get("arrange") or {}).get("steps", [])):
+            return self.arr_start + 4 * max(1, int(rv["arrange"]["steps"][self.arr_pos].get("bars", 16)))
+        for k in ("rot_next", "cue_at"):
+            if getattr(self, k, None) is not None:
+                return getattr(self, k)
+        return None
+
+    def _fill(self, b, bq, best, pal, all_ids):
+        """FILL: the last bar before a change builds into the next 1, in the look's own way.
+        DEEP looks SWELL (rise, then a breath of black before the 1), DRIVE looks ROLL (hits getting faster)."""
+        if getattr(self, "fill_end", None) is not None and b >= self.fill_end:
+            self.fill_end = None
+        self.filling = False
+        L = getattr(self, "fill_end", None)
+        if L is None:
+            L = self._fill_line(b)
+            if L is None or not L - 4 <= b < L:
+                return
+        self.filling = True
+        rv = self.state["rave"]
+        style = (rv.get("fills") or {}).get("style", "AUTO")
+        if style not in self.FILL_STYLES[1:]:
+            bank = {p["name"]: p.get("bank") for p in FXE.PRESETS}.get(rv.get("preset"))
+            style = "SWELL" if bank == "DEEP" else "ROLL"
+        u = max(0.0, min(1.0, (b - (L - 4)) / 4))           # 0 .. 1 over the bar before the 1
+        hot = FXE.hex_rgb(pal[-1])
+        n = len(all_ids)
+        for i, fid in enumerate(all_ids):
+            g = self.lamp_grid(self.fixtures[i], rv["bpm"]) if i < len(self.fixtures) else 0.25
+            q = bq.get(fid, b)
+            r = L - q                                         # beats left to the 1, on this lamp's grid
+            if style == "GAP":
+                if r <= 1:
+                    best[fid] = (0.0, best[fid][1])           # everything drops out on the last beat
+            elif style == "SWELL":
+                lvl = 0.0 if r <= 0.5 else max(best[fid][0], u ** 1.5)   # rises, then a half beat of black
+                best[fid] = (lvl, best[fid][1] if u < 0.5 else hot)
+            elif style == "ROLL":
+                step = 1.0 if r > 2 else 0.5 if r > 1 else 0.25      # 1/4, then 1/8, then 1/16 notes
+                h = max(g, step / 2)                          # on for the first half of each note (or every other step)
+                on = int(math.floor((q - (L - 4)) / h + 1e-6)) % 2 == 0
+                best[fid] = ((0.4 + 0.6 * u) if on else 0.0, hot)
+            elif style == "CHASE":
+                step = max(g, 0.5 if r > 1 else 0.25)
+                k = int(math.floor((q - (L - 4)) / step + 1e-6))
+                best[fid] = ((0.5 + 0.5 * u) if k % n == i or r <= step else 0.0, hot)
+
+    def auto_one(self, d):
+        """Phrase finder heard a section start off our grid: move the 1 there (whole beats)."""
+        self.beat += d
+        self.one_moved = (time.monotonic(), d)
 
     def _fire_drop(self, at):
         self.drop_at = None
@@ -538,6 +609,7 @@ class Engine:
         # the drop is the 1 of a new phrase: bar count and rotation start again from here
         target = math.ceil(at / 64 - 1e-6) * 64
         self.beat += target - at
+        self.realigned += target - at
         self.exec["DROP"] = target
         rv = self.state["rave"]
         if getattr(self, "rot_next", None) is not None:
@@ -872,6 +944,7 @@ class Engine:
             bk = self.beat_now(kt)
             target = math.ceil(bk / 64 - 1e-6) * 64
             self.beat += target - bk
+            self.realigned += target - bk
             ro = rv.get("rotate") or {}
             if getattr(self, "rot_next", None) is not None:
                 self.rot_next = target + 4 * max(1, int(ro.get("bars", 16)))
@@ -1034,6 +1107,7 @@ class Engine:
                 for fid in all_ids:
                     if lvl >= best[fid][0]:
                         best[fid] = (lvl, c)
+        self._fill(b, bq, best, pal, all_ids)
         if getattr(self, "sync_on", False):
             # SYNC TOOL: quick lamps flash white exactly on every beat, slow lamps stay dark,
             # so you can judge by eye whether the flash lands on the kick

@@ -41,6 +41,7 @@ class BeatDetector:
         self.hist = []
         self.on_phase = None
         self.sound_t = None
+        self.feat = collections.deque(maxlen=int(40 * SR / BLOCK))
         self.beat_t = None                   # called with the time of the latest beat (from the whole 8 s, not one kick)
 
     def feed_bass(self, energy, now=None):
@@ -135,7 +136,12 @@ class BeatDetector:
             if le > -6:                                   # audible at all
                 ex += 0.5 * r / (em[k] + 1e-6)
         self.extra = ex
-        self.feed_bass(float(np.sum(e[(freqs > 40) & (freqs < 150)])), now)
+        bass = float(np.sum(e[(freqs > 40) & (freqs < 150)]))
+        # phrase finder: how loud bass / mids / highs are, block by block (log energy)
+        self.feat.append((now or time.monotonic(), math.log10(bass + 1e-12),
+                          math.log10(float(np.sum(e[(freqs >= 150) & (freqs < 2000)])) + 1e-12),
+                          math.log10(float(np.sum(e[(freqs >= 2000) & (freqs < 12000)])) + 1e-12)))
+        self.feed_bass(bass, now)
 
 
 def agree(vals, tol):

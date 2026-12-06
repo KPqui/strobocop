@@ -320,6 +320,10 @@ async def show_loop(app):
         while PHASES:
             ENGINE.on_phase(PHASES.popleft())
         frame = ENGINE.frame()
+        if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
+            ENGINE.rot_changed = False
+            _dirty["t"] = time.monotonic()
+            await broadcast({"type": "state", "state": ENGINE.state})
         st = ENGINE.state
         rave = st["mode"] == "rave"
         dark = st["rave"].get("dark", "BLACK")
@@ -339,6 +343,7 @@ async def show_loop(app):
                              "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
                              "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks,
                              "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(), "test": ENGINE.test_info(),
+                             "rot_left": (ENGINE.rot_next - ENGINE.beat_now()) if getattr(ENGINE, "rot_next", None) is not None else None,
                              "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else [])})
         if _dirty["t"] and time.monotonic() - _dirty["t"] > 1:
             (DATA / "state.json").write_text(json.dumps(ENGINE.state, indent=1), encoding="utf-8")

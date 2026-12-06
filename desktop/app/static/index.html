@@ -99,6 +99,14 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
       <span class="lbl" style="color:#FF2E88">DRIVE · PERCUSSIVE, FOR DANCING</span>
       <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="presetsDrive"></div>
       <div class="mu" id="presetNote" style="font-size:13px;min-height:2.6em"></div>
+      <div class="row"><span class="lbl" style="color:#35E0FF">ROTATION · PICK LOOKS + COLOURS, THEY TAKE TURNS ON THE PHRASE</span><b class="ro" id="rotLeft"></b></div>
+      <div class="row" style="flex-wrap:wrap;gap:6px"><button class="b" id="rotOn" style="min-width:110px">ROTATION OFF</button>
+        <span class="grid" style="grid-template-columns:repeat(5,64px)" id="rotBars"></span>
+        <span class="grid" style="grid-template-columns:repeat(2,96px)" id="rotOrder"></span></div>
+      <span class="mu" style="font-size:12px">Looks in the rotation:</span>
+      <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="rotLooks"></div>
+      <span class="mu" style="font-size:12px">Colours in the rotation:</span>
+      <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr))" id="rotPals"></div>
       <div class="row"><span class="lbl">PALETTE · COLOURS ARE SEPARATE FROM THE LOOK</span><span class="lbl">TAP A COLOUR, THEN USE THE WHEEL</span></div>
       <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr))" id="palettes"></div>
       <div style="display:flex;gap:6px;align-items:stretch" id="palSlots"></div>
@@ -252,6 +260,21 @@ const KIND_C = {DEEP:'#7A5CFF', DRIVE:'#FF2E88'};
 function pal(){ const r = S.rave; return r.palettes[r.palette % r.palettes.length]; }
 function gName(k){ return k === 'ALL' ? 'ALL' : (CFG.groups[k] ? CFG.groups[k].name : k + '?'); }
 function lyColour(ly){ const c = pal().colours; return c[(ly.colour_slot||0) % c.length]; }
+function rotSet(k, v){ const ro = Object.assign({on:false, looks:[], palettes:[], bars:16, order:'NEXT'}, S.rave.rotate||{}); ro[k] = v; set(['rave','rotate'], ro); }
+function rotToggle(k, x){ const a = ((S.rave.rotate||{})[k]||[]).slice(), i = a.indexOf(x); if (i < 0) a.push(x); else a.splice(i,1); rotSet(k, a); }
+function chip(label, on, col, fn){ const b = document.createElement('button'); b.className = 'b'; b.textContent = label;
+  if (on) { b.style.background = col; b.style.color = '#050607'; b.style.borderColor = col; } else b.style.borderColor = col + '44';
+  b.onclick = fn; return b; }
+function renderRotation(){
+  const ro = Object.assign({on:false, looks:[], palettes:[], bars:16, order:'NEXT'}, S.rave.rotate||{});
+  const on = $('rotOn'); on.textContent = ro.on ? 'ROTATION ON' : 'ROTATION OFF';
+  on.style.background = ro.on ? '#35E0FF' : ''; on.style.color = ro.on ? '#050607' : '';
+  on.onclick = () => rotSet('on', !ro.on);
+  $('rotBars').innerHTML = ''; [4,8,16,32,64].forEach(n => $('rotBars').appendChild(chip(n + ' BAR', ro.bars === n, '#35E0FF', () => rotSet('bars', n))));
+  $('rotOrder').innerHTML = ''; ['NEXT','RANDOM'].forEach(o => $('rotOrder').appendChild(chip(o, ro.order === o, '#35E0FF', () => rotSet('order', o))));
+  $('rotLooks').innerHTML = ''; L.presets.forEach(p => $('rotLooks').appendChild(chip(p.name, ro.looks.includes(p.name), KIND_C[p.bank], () => rotToggle('looks', p.name))));
+  $('rotPals').innerHTML = ''; S.rave.palettes.forEach((p,i) => $('rotPals').appendChild(chip(p.name, ro.palettes.includes(i), '#35E0FF', () => rotToggle('palettes', i))));
+}
 function renderRave(){
   const r = S.rave;
   sel = Math.min(sel, Math.max(0, r.layers.length-1));
@@ -263,6 +286,7 @@ function renderRave(){
   const cur = L.presets.find(p => p.name === r.preset);
   $('presetNote').textContent = cur ? cur.note : 'Your own look (edited).';
   $('presetKind').textContent = cur ? cur.bank : 'CUSTOM';
+  renderRotation();
   $('palettes').innerHTML = '';
   r.palettes.forEach((p,i) => { const b = document.createElement('button'); b.className = 'b';
     b.innerHTML = `<span style="display:flex;height:12px;margin-bottom:3px">${p.colours.map(c => `<i style="flex:1;background:${c}"></i>`).join('')}</span>${p.name}`;
@@ -562,6 +586,7 @@ function connect(){
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = c; el.style.boxShadow = `0 0 40px 10px ${c}`; } }
       for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) el.textContent = s; }
       if (document.activeElement !== $('bpm')) $('bpm').value = (+m.bpm).toFixed(1);
+      $('rotLeft').textContent = m.rot_left == null ? '' : 'NEXT IN ' + Math.max(1, Math.ceil(m.rot_left / 4)) + ' BAR' + (Math.ceil(m.rot_left / 4) > 1 ? 'S' : '');
       if (m.sleep) { $('slSunset').textContent = m.sleep.sunset; $('slHead').style.left = 'calc(' + Math.max(0, Math.min(1, m.sleep.u))*100 + '% - 1px)';
         const sp = m.sleep, live = (sp.auto && !(S && S.mode === 'rave')) || (S && S.mode === 'mood');
         const st = sp.fade_left ? 'FADING TO SLEEP · ' + Math.ceil(sp.fade_left/60) + ' MIN LEFT'

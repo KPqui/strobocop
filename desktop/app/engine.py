@@ -88,6 +88,8 @@ def default_state():
             "palettes": [dict(p, colours=list(p["colours"])) for p in FXE.PALETTES],
             "preset": "PRESSURE",
             "layers": [dict(x) for x in FXE.PRESETS[11]["layers"]],
+            # ROTATION: plays the chosen looks and colours in turn, switching every N bars (on the phrase)
+            "rotate": {"on": False, "looks": [], "palettes": [], "bars": 16, "order": "NEXT"},
         },
     }
 
@@ -681,10 +683,46 @@ class Engine:
             out[f["id"]] = tuple(int((a * (1 - c) + b * c) * lvl) for a, b in zip(warm, tint))
         return out
 
+    def _pick(self, items, cur, order):
+        if not items:
+            return None
+        if order == "RANDOM" and len(items) > 1:
+            return random.choice([x for x in items if x != cur] or items)
+        return items[(items.index(cur) + 1) % len(items)] if cur in items else items[0]
+
+    def _rotate(self, b):
+        """ROTATION: on each phrase line (every N bars, counted from beat one) move to the next look and colours."""
+        rv = self.state["rave"]
+        ro = rv.get("rotate") or {}
+        if not ro.get("on") or not (ro.get("looks") or ro.get("palettes")):
+            self.rot_next = None
+            return
+        span = 4 * max(1, int(ro.get("bars", 16)))
+        nxt = getattr(self, "rot_next", None)
+        if nxt is not None and b < nxt and nxt - b <= span:
+            return
+        first = nxt is None
+        self.rot_next = (math.floor(b / span + 1e-6) + 1) * span
+        if first and rv.get("preset") in ro.get("looks", []) and rv.get("palette") in ro.get("palettes", []):
+            return                                     # already on one of them: play it to the phrase end
+        order = ro.get("order", "NEXT")
+        names = [p["name"] for p in FXE.PRESETS]
+        looks = [x for x in ro.get("looks", []) if x in names]
+        look = self._pick(looks, rv.get("preset"), order)
+        if look and (look != rv.get("preset") or first):
+            rv["preset"] = look
+            rv["layers"] = [dict(x) for x in FXE.PRESETS[names.index(look)]["layers"]]
+        pals = [i for i in ro.get("palettes", []) if 0 <= i < len(rv.get("palettes", []))]
+        pi = self._pick(pals, rv.get("palette"), order)
+        if pi is not None:
+            rv["palette"] = pi
+        self.rot_changed = True
+
     def _rave(self):
         rv = self.state["rave"]
         now = time.monotonic()
         b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60   # run ahead of the lamps' lag
+        self._rotate(b)
         self.step = int(math.floor(b * 4)) % 16
         # Each lamp gets changes only as often as it can really follow (its measured speed, see LAMPS):
         # the look is sampled on that lamp's note grid, so every change is complete and lamps stay together

@@ -82,3 +82,7 @@ follow at the current BPM, so looks, STROBE and BUILD all stay clean and the lam
 - The full mockup UI (curve editor, FX matrix, pixel fonts). The current page is a working control surface.
 - Phone as microphone: browsers only allow the mic on HTTPS, so this needs a local certificate step.
 - Matter for the H600Cs, if Bluetooth turns out too slow for them.
+
+## Rotation
+
+In RAVE, ROTATION plays a set of looks and colours in turn. Tick the looks and the colours you want, pick 4/8/16/32/64 bars and NEXT (in order) or RANDOM, and switch ROTATION ON. Changes land on the phrase line, counted from beat one, and the panel shows how many bars are left. Tapping a look by hand still works; the rotation carries on from it at the next phrase.

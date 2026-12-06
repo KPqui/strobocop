@@ -182,7 +182,9 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
         <div style="display:flex;gap:6px"><select id="inDev" style="flex:1;min-width:0;font:13px var(--mono);background:var(--lo);color:var(--tx);border:1px solid var(--hi);padding:6px"></select><button class="b" id="inRefresh" title="look for devices again">↻</button></div>
         <span class="lbl">CHANNEL · A MIC ON INPUT 1 = CH 1</span><div class="grid" style="grid-template-columns:repeat(5,1fr)" id="inCh"></div>
       </div>
-      <div class="meter"><i id="meter"></i></div>
+      <div class="row"><span>Gain</span><b class="ro" id="gainV"></b></div><input type="range" id="gain" min="-20" max="40" step="1">
+      <div class="meter" style="position:relative"><i id="meter"></i><span title="kicks are only detected right of this line" style="position:absolute;left:25%;top:-3px;bottom:-3px;width:2px;background:#FFB000"></span></div>
+      <span class="mu" style="font:11px var(--mono)">bass level · aim for kicks hitting the right half; left of the amber line is ignored</span>
       <div class="row"><span>Kick sensitivity</span><b class="ro" id="sensV"></b></div><input type="range" id="sens" min="0" max="100">
       <span class="lbl" id="audioErr" style="color:var(--red)"></span>
     </div>
@@ -359,6 +361,7 @@ function renderAudio(){
   const d = AUDIO.inputs.find(x => x.id === au.device), n = Math.min(4, d ? d.channels : 2);
   buttons($('inCh'), ['MIX', ...Array.from({length:n}, (_,i) => 'CH ' + (i+1))], au.channel == null ? 0 : au.channel + 1,
     i => send({op:'source', value:'INPUT', device: au.device || null, channel: i ? i-1 : null}), '#FFB000');
+  if (document.activeElement !== $('gain')) $('gain').value = au.gain ?? 0; $('gainV').textContent = ((au.gain ?? 0) > 0 ? '+' : '') + (au.gain ?? 0) + ' dB';
   if (document.activeElement !== $('sens')) $('sens').value = au.sensitivity ?? 50; $('sensV').textContent = (au.sensitivity ?? 50) + '%';
 }
 
@@ -531,6 +534,7 @@ function buildStatic(){
   $('grpAdd').onclick = () => { let k = 'G1', n = 1; while (CFG.groups[k]) k = 'G' + (++n); CFG.groups[k] = {name:'GROUP ' + n, fixtures:[]}; $('grpBox').open = true; sendGroups(); };
   $('inDev').onchange = e => send({op:'source', value:'INPUT', device: e.target.value || null, channel: null});
   $('inRefresh').onclick = () => send({op:'inputs'});
+  $('gain').oninput = e => { S.audio.gain = +e.target.value; $('gainV').textContent = (e.target.value > 0 ? '+' : '') + e.target.value + ' dB'; send({op:'gain', value:+e.target.value}); };
   $('sens').oninput = e => { S.audio.sensitivity = +e.target.value; $('sensV').textContent = e.target.value + '%'; send({op:'sensitivity', value:+e.target.value}); };
 }
 

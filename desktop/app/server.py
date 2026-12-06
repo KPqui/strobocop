@@ -242,6 +242,9 @@ async def ws_handler(request):
                 await broadcast({"type": "config", "config": CFG})
             elif op == "inputs":
                 await ws.send_json({"type": "inputs", "inputs": list_inputs()})
+            elif op == "gain":
+                DET.gain_db = ENGINE.state["audio"]["gain"] = float(m["value"])
+                _dirty["t"] = time.monotonic()
             elif op == "sensitivity":
                 DET.sensitivity = ENGINE.state["audio"]["sensitivity"] = int(m["value"])
                 _dirty["t"] = time.monotonic()
@@ -366,6 +369,7 @@ def open_window():
 async def on_start(app):
     await DRIVER.start()
     DET.sensitivity = ENGINE.state.get("audio", {}).get("sensitivity", 50)
+    DET.gain_db = float(ENGINE.state.get("audio", {}).get("gain", 0))
     if "--no-browser" not in sys.argv:
         asyncio.get_running_loop().call_later(0.5, open_window)
     app["loop"] = asyncio.create_task(show_loop(app))

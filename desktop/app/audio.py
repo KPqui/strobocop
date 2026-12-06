@@ -30,6 +30,8 @@ class BeatDetector:
         self.sensitivity = 50                  # 0..100 in the page: higher = more kicks
         self.level = 0.0
         self.bpm = None
+        self.gain_db = 0.0                     # page GAIN slider: moves the signal up/down against the meter and gate
+        self.ref = math.log10((BLOCK / 4) ** 2)   # a full-scale bass tone lands near 0 dB
 
     def feed_bass(self, energy, now=None):
         now = now or time.monotonic()
@@ -37,14 +39,16 @@ class BeatDetector:
         rise = 0.0 if self.prev is None else max(0.0, le - self.prev)
         self.prev = le
         self.peak = max(le, self.peak - 0.002)
-        self.level = float(max(0.0, min(1.0, 1 + (le - self.peak) / 2)))   # 2 decades below peak = empty meter
+        db = 10 * (le - self.ref) + self.gain_db              # bass level in dB below full scale, after GAIN
+        self.level = float(max(0.0, min(1.0, (db + 60) / 60)))   # meter: -60 dB empty .. 0 dB full
+        gate = db > -45                                        # too quiet = no kicks (noise, room hum)
         f = self.flux
         if len(f) > 20:
             mean = sum(f) / len(f)
             sd = math.sqrt(sum((x - mean) ** 2 for x in f) / len(f))
             k = 3.5 - 2.5 * self.sensitivity / 100          # 3.5 (strict) .. 1.0 (loose)
             loud = le > self.peak - 0.8                     # a kick is loud bass, not a small rise in a quiet gap
-            if loud and rise > mean + k * sd and rise > 0.08 and now - self.last > 0.22:
+            if gate and loud and rise > mean + k * sd and rise > 0.08 and now - self.last > 0.22:
                 if self.last:
                     dt = now - self.last
                     while dt > 0.6:                          # count skipped beats: fold into 100-200 BPM

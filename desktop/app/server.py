@@ -385,6 +385,8 @@ async def show_loop(app):
             ENGINE.on_beat(bpm, when=t)
         while PHASES:
             ENGINE.on_phase(PHASES.popleft())
+        if DET.bpm and not ENGINE.state["rave"].get("bpm_lock"):
+            ENGINE.state["rave"]["bpm"] = float(DET.bpm)     # follow the finder even between kicks
         ENGINE.audio = {"active": AUDIO.source in ("PC SOUND", "INPUT") and not AUDIO.error,
                         "sound_t": DET.sound_t, "beat_t": DET.beat_t}
         frame = ENGINE.frame()

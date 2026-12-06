@@ -719,7 +719,8 @@ function buildStatic(){
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => set(['mode'], b.dataset.mode));
   $('master').oninput = e => set(['master'], +e.target.value);
   $('dK').oninput = e => dApply({type:'white', kelvin:+e.target.value});
-  $('bpm').onchange = e => { const v = Math.max(40, Math.min(220, +e.target.value || 120)); set(['rave','bpm_lock'], true); set(['rave','bpm'], v); };
+  $('bpm').onchange = e => { const v = Math.max(40, Math.min(220, +e.target.value || 120)); set(['rave','bpm_lock'], true); set(['rave','bpm'], v); e.target.blur(); };
+  $('bpm').onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); };
   $('tap').title = 'tap on beat one; tap 3+ times in time to set the tempo';
   $('tap').onclick = () => send({op:'tap'});
   $('snappy').onclick = () => set(['snappy'], !S.snappy);

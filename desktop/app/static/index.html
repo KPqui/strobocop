@@ -109,7 +109,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
    <div class="card" id="playRave">
     <div class="row"><span class="lbl">LOOKS · <span id="tapHint">TAP = PLAY NOW</span></span>
       <span class="seg" id="tapModes"><button data-tap="0" style="--c:#FF3B30">PLAY NOW</button><button data-tap="1" style="--c:#2EE06A">CUE NEXT</button></span></div>
-    <span class="lbl" style="color:#F2B8A0">SOFT · CUDDLY, NEVER DARK</span>
+    <span class="lbl" style="color:#F2B8A0">SOFT · CUDDLY, SLOW DRIFT</span>
     <div class="tiles" id="presetsSoft"></div>
     <span class="lbl" style="color:#9C86FF">DEEP</span>
     <div class="tiles" id="presetsDeep"></div>
@@ -845,7 +845,7 @@ function lookGrid(el, o){   // o: {only, cls(name) -> 'now'|'next'|'in'|'out'|''
     const bank = grp === 'SOFT' ? 'DEEP' : grp;
     if (o.only && o.only !== bank) return;
     const h = document.createElement('span'); h.className = 'lbl'; h.style.color = {SOFT:'#F2B8A0', DEEP:'#9C86FF', DRIVE:'#FF5FA4'}[grp];
-    h.textContent = {SOFT:'SOFT · CUDDLY, NEVER DARK (COUNT AS DEEP)', DEEP:'DEEP · MOODY, DRIFTING', DRIVE:'DRIVE · PERCUSSIVE'}[grp]; el.appendChild(h);
+    h.textContent = {SOFT:'SOFT · CUDDLY, SLOW DRIFT (COUNT AS DEEP)', DEEP:'DEEP · MOODY, DRIFTING', DRIVE:'DRIVE · PERCUSSIVE'}[grp]; el.appendChild(h);
     const g = document.createElement('div'); g.className = 'tiles'; el.appendChild(g);
     L.presets.forEach((p, i) => { if (p.bank !== bank || !!p.soft !== (grp === 'SOFT')) return;
       const b = document.createElement('button'); b.className = 'tile ' + (o.cls ? o.cls(p.name) : ''); b.title = p.note;

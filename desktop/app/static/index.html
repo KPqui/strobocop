@@ -43,6 +43,8 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 .tile .dots i{width:12px;height:12px;border-radius:50%}
 .tile.now{border-color:var(--red);box-shadow:0 0 0 1px var(--red) inset}
 .tile.next{border-color:var(--grn);box-shadow:0 0 0 1px var(--grn) inset}
+.tile.in,.pal.in{border-color:var(--am)}.tile.out,.pal.out{opacity:.45}
+.tile .tick,.pal .tick{color:var(--am)}
 .pals{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
 .pal{min-height:52px;border-radius:10px;border:2px solid var(--line);background:var(--p2);color:var(--tx);cursor:pointer;padding:6px;display:flex;flex-direction:column;gap:5px;font:800 10px system-ui}
 .pal span{display:flex;height:14px;border-radius:3px;overflow:hidden}.pal span i{flex:1}
@@ -188,6 +190,8 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 
    <div class="card" data-sec="LOOK">
     <div class="row"><span class="lbl">LOOK EDITOR · <span id="presetKind"></span></span><span style="display:flex;gap:6px"><button class="b" id="lyAdd">+ LAYER</button><button class="b" id="lyDel">DELETE LAYER</button></span></div>
+    <div style="display:flex;flex-direction:column;gap:8px" id="lookPick"></div>
+    <div class="help" id="lookNote"></div>
     <svg id="pvSvg" viewBox="0 0 800 200" style="width:100%;height:auto;background:#0A0D10;border-radius:8px" role="img" aria-label="the look drawn over 2 bars, one line per lamp"></svg>
     <div class="row"><span class="help" id="pvHelp"></span><span class="lbl">EACH LINE = ONE BAR</span></div>
     <div id="layers" class="grid"></div>
@@ -248,15 +252,15 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
       <span class="help">ambient after no beat for</span><span class="grid" style="grid-template-columns:repeat(4,64px)" id="autoAmb"></span>
       <span class="help">fade out over</span><span class="grid" style="grid-template-columns:repeat(3,64px)" id="autoFade"></span>
       <button class="b" id="autoHit">FLASH ON DROP</button></div>
-    <span class="help">Breakdown → the ambient look below. Kicks back → the look from before, on the 1. Silence → slow fade to dark.</span>
-    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr))" id="autoLook"></div>
+    <span class="help">Breakdown → the ambient look you pick below (✓). Kicks back → the look from before, on the 1. Silence → slow fade to dark.</span>
+    <div style="display:flex;flex-direction:column;gap:8px" id="autoLook"></div>
     <div class="row" style="margin-top:8px"><span class="lbl" style="color:#35E0FF">ROTATION</span></div>
     <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:flex-start"><button class="b" id="rotOn" style="min-width:120px">ROTATION OFF</button>
       <span class="grid" style="grid-template-columns:repeat(5,64px)" id="rotBars"></span>
       <span class="grid" style="grid-template-columns:repeat(2,90px)" id="rotOrder"></span><span id="rotMode" style="display:none"></span></div>
-    <span class="help">Tap looks and colours to put them in the rotation (bright outline). <b style="color:#FF3B30">Red</b> = playing, <b style="color:#2EE06A">green</b> = next.</span>
-    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr))" id="rotLooks"></div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr))" id="rotPals"></div>
+    <span class="help">Tap looks and colours to put them in or take them out (<b style="color:#FFB000">✓ amber</b> = in the rotation, faded = out). <b style="color:#FF3B30">Red</b> = playing now, <b style="color:#2EE06A">green</b> = next. Each tile shows its movement.</span>
+    <div style="display:flex;flex-direction:column;gap:8px" id="rotLooks"></div><span class="lbl">COLOURS</span>
+    <div id="rotPals"></div>
    </div>
 
    <div class="card" data-sec="LAMPS">
@@ -399,7 +403,7 @@ function renderAuto(){
   $('autoAmb').innerHTML = ''; [1,2,4,8].forEach(n => $('autoAmb').appendChild(pill(n + ' BAR', a.ambient_bars === n, '#2EE06A', () => autoSet('ambient_bars', n))));
   $('autoFade').innerHTML = ''; [8,16,32].forEach(n => $('autoFade').appendChild(pill(n + ' BAR', a.fade_bars === n, '#2EE06A', () => autoSet('fade_bars', n))));
   const h = $('autoHit'); h.style.background = a.drop_hit ? '#2EE06A' : ''; h.style.color = a.drop_hit ? '#050607' : ''; h.onclick = () => autoSet('drop_hit', !a.drop_hit);
-  $('autoLook').innerHTML = ''; L.presets.filter(p => p.bank === 'DEEP').forEach(p => $('autoLook').appendChild(pill(p.name, a.ambient_look === p.name, KIND_C.DEEP, () => autoSet('ambient_look', p.name))));
+  lookGrid($('autoLook'), {only: 'DEEP', cls: n => n === a.ambient_look ? 'in' : '', tick: n => n === a.ambient_look, click: n => autoSet('ambient_look', n)});
 }
 function renderRotation(){
   renderAuto();
@@ -414,12 +418,10 @@ function renderRotation(){
   $('rotMode').appendChild(pill('TAP = IN / OUT', !rotCue, '#35E0FF', () => { rotCue = false; render(); }));
   $('rotMode').appendChild(pill('TAP = CUE NEXT', rotCue, NEXT, () => { rotCue = true; render(); }));
   $('rotMode').appendChild(pill('GO NOW', false, NEXT, () => send({op:'rot_go'})));
-  $('rotLooks').innerHTML = ''; L.presets.forEach(p => $('rotLooks').appendChild(chip(p.name, ro.looks.includes(p.name), KIND_C[p.bank],
-    p.name === S.rave.preset ? 'live' : (p.name === cue.look ? 'next' : ''),
-    () => rotCue ? send({op:'rot_cue', look:p.name}) : rotToggle('looks', p.name))));
-  $('rotPals').innerHTML = ''; S.rave.palettes.forEach((p,i) => $('rotPals').appendChild(chip(p.name, ro.palettes.includes(i), '#35E0FF',
-    i === S.rave.palette % S.rave.palettes.length ? 'live' : (i === cue.palette ? 'next' : ''),
-    () => rotCue ? send({op:'rot_cue', palette:i}) : rotToggle('palettes', i))));
+  lookGrid($('rotLooks'), {cls: n => n === S.rave.preset ? 'now' : n === cue.look ? 'next' : ro.looks.includes(n) ? 'in' : 'out',
+    tick: n => ro.looks.includes(n), click: n => rotToggle('looks', n)});
+  palGrid($('rotPals'), {cls: i => i === S.rave.palette % S.rave.palettes.length ? 'now' : i === cue.palette ? 'next' : ro.palettes.includes(i) ? 'in' : 'out',
+    tick: i => ro.palettes.includes(i), click: i => rotToggle('palettes', i)});
 }
 function renderRave(){
   const r = S.rave;
@@ -428,6 +430,10 @@ function renderRave(){
   $('presetNote').textContent = cur ? cur.name + ': ' + cur.note : 'Your own look (edited in SETUP).';
   $('presetKind').textContent = cur ? cur.bank : 'CUSTOM';
   renderRotation();
+  if (VIEW === 'setup' && SEC === 'LOOK') {
+    lookGrid($('lookPick'), {cls: n => n === r.preset ? 'now' : '', click: (n, i) => send({op:'preset', index:i})});
+    $('lookNote').textContent = cur ? cur.name + ' (' + cur.bank + '): ' + cur.note + ' Pick a look above, then shape it below.' : 'Your own look. Pick a look above to start from it.';
+  }
   $('palettes').innerHTML = '';
   r.palettes.forEach((p,i) => { const b = document.createElement('button'); b.className = 'pal' + (i === r.palette % r.palettes.length ? ' now' : '');
     b.innerHTML = `<span>${p.colours.map(c => `<i style="background:${c}"></i>`).join('')}</span>${p.name}`;
@@ -775,6 +781,25 @@ function nextInfo(){
   return {look: null, palette: null, src: ''};
 }
 function swatch(el, i){ const p = S.rave.palettes[i]; el.innerHTML = p ? p.colours.map(c => `<i style="background:${c}"></i>`).join('') : ''; }
+function lookGrid(el, o){   // o: {only, cls(name) -> 'now'|'next'|'in'|'out'|'', tick(name), click(name, i)}
+  el.innerHTML = '';
+  ['DEEP','DRIVE'].forEach(bank => {
+    if (o.only && o.only !== bank) return;
+    const h = document.createElement('span'); h.className = 'lbl'; h.style.color = bank === 'DEEP' ? '#9C86FF' : '#FF5FA4';
+    h.textContent = bank === 'DEEP' ? 'DEEP · MOODY, DRIFTING' : 'DRIVE · PERCUSSIVE'; el.appendChild(h);
+    const g = document.createElement('div'); g.className = 'tiles'; el.appendChild(g);
+    L.presets.forEach((p, i) => { if (p.bank !== bank) return;
+      const b = document.createElement('button'); b.className = 'tile ' + (o.cls ? o.cls(p.name) : ''); b.title = p.note;
+      b.innerHTML = `<span class="dots">${tileDots(p)}</span><span>${o.tick && o.tick(p.name) ? '<b class="tick">✓ </b>' : ''}${p.name}</span>`;
+      b.onclick = () => o.click(p.name, i); g.appendChild(b); });
+  });
+}
+function palGrid(el, o){
+  el.innerHTML = ''; el.className = 'pals';
+  S.rave.palettes.forEach((p, i) => { const b = document.createElement('button'); b.className = 'pal ' + (o.cls ? o.cls(i) : '');
+    b.innerHTML = `<span>${p.colours.map(c => `<i style="background:${c}"></i>`).join('')}</span>${o.tick && o.tick(i) ? '<b class="tick">✓ </b>' : ''}${p.name}`;
+    b.onclick = () => o.click(i); el.appendChild(b); });
+}
 function renderPlay(){
   const r = S.rave, nx = nextInfo(), pi = r.palette % r.palettes.length;
   document.querySelectorAll('#tapModes button').forEach(b => b.classList.toggle('on', (b.dataset.tap === '1') === tapCue));
@@ -841,10 +866,10 @@ function renderArrange(){
   const upd = patch => { const s2 = a.steps.map((x, j) => j === arrSel ? Object.assign({}, x, patch) : x); arrSet('steps', s2); };
   const row = (label, el) => { const d = document.createElement('div'); d.className = 'row'; d.style.flexWrap = 'wrap'; d.style.justifyContent = 'flex-start'; const s = document.createElement('span'); s.className = 'lbl'; s.style.width = '90px'; s.textContent = label; d.append(s, el); ed.appendChild(d); };
   const g = (cols) => { const d = document.createElement('div'); d.className = 'grid'; d.style.flex = '1'; d.style.gridTemplateColumns = cols; return d; };
-  const looks = g('repeat(auto-fill,minmax(104px,1fr))');
-  L.presets.forEach(p => looks.appendChild(pill(p.name, p.name === st.look, KIND_C[p.bank], () => upd({look: p.name})))); row('SECTION ' + (arrSel + 1), looks);
-  const pals = g('repeat(auto-fill,minmax(104px,1fr))');
-  S.rave.palettes.forEach((p, i) => pals.appendChild(pill(p.name, i === st.palette, '#35E0FF', () => upd({palette: i})))); row('COLOURS', pals);
+  const looks = document.createElement('div'); looks.style.cssText = 'flex:1;display:flex;flex-direction:column;gap:8px;min-width:0';
+  lookGrid(looks, {cls: n => n === st.look ? 'in' : '', tick: n => n === st.look, click: n => upd({look: n})}); row('SECTION ' + (arrSel + 1), looks);
+  const pals = document.createElement('div'); pals.style.cssText = 'flex:1;min-width:0';
+  palGrid(pals, {cls: i => i === st.palette ? 'in' : '', tick: i => i === st.palette, click: i => upd({palette: i})}); pals.style.flex = '1'; row('COLOURS', pals);
   const bars = g('repeat(6,72px)'); [2,4,8,16,32,64].forEach(n => bars.appendChild(pill(n + ' BARS', st.bars === n, '#FFB000', () => upd({bars: n})))); row('LENGTH', bars);
   const tools = g('repeat(4,auto)');
   tools.appendChild(pill('DROP SECTION', !!st.drop, '#FF2E88', () => upd({drop: !st.drop})));

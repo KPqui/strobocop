@@ -114,10 +114,13 @@ def tempo_from_onsets(x, lo=100.0, hi=175.0):
                 return 0.0
             f = lag - i
             return r[i] * (1 - f) + r[i + 1] * f
-        sc = at(L) + 0.5 * at(2 * L) + 0.25 * at(4 * L) - 0.3 * at(L / 2) - 0.3 * at(1.5 * L)
+        # the beat repeats, and so do 2 beats, half bars and bars: a true tempo lines up on all of them
+        sc = (at(L) + at(2 * L) + 0.8 * at(3 * L) + at(4 * L) + 0.6 * at(8 * L)) / 4.4 - 0.25 * at(1.5 * L)
+        # dance music sits around 120-145: prefer that region when two answers fit about equally
+        sc *= math.exp(-0.5 * (math.log2(bpm / 132) / 0.3) ** 2)
         if sc > best_s:
             best, best_s = bpm, sc
-    return float(best) if best and best_s > 0.15 else None
+    return float(best) if best and best_s > 0.1 else None
 
 
 def beat_offset(x, bpm):

@@ -291,6 +291,8 @@ async def ws_handler(request):
             elif op == "sync":                        # SYNC TOOL on / off
                 ENGINE.sync_on = bool(m.get("on"))
                 ENGINE.sync_step, ENGINE.sync_dir = 40, 0
+            elif op == "sync_div":                    # SYNC TOOL: flash every 1/8, beat, 2 beats or bar
+                ENGINE.sync_div = float(m.get("div", 1)) if float(m.get("div", 1)) in (0.5, 1, 2, 4) else 1.0
             elif op == "sync_answer":                 # early / late: move the delay, halve the step when the answer flips
                 rv = ENGINE.state["rave"]
                 d = {"early": -1, "late": 1}.get(m.get("ans"), 0)
@@ -469,7 +471,7 @@ async def show_loop(app):
                                       + (["FILL"] if getattr(ENGINE, "fill_end", None) is not None or ENGINE.filling else []),
                              "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
                              "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None,
-                             "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40)} if getattr(ENGINE, "sync_on", False) else None,
+                             "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40), "div": getattr(ENGINE, "sync_div", 1.0)} if getattr(ENGINE, "sync_on", False) else None,
                              "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}
                                      if getattr(ENGINE, "arr_pos", None) is not None and ENGINE.arr_pos < len(ENGINE.state["rave"].get("arrange", {}).get("steps", [])) else None)})
         if _dirty["t"] and time.monotonic() - _dirty["t"] > 1:

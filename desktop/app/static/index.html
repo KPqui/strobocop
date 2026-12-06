@@ -179,6 +179,8 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <button class="b" id="syncBtn" style="min-height:44px;border:1px dashed #FFB000;color:#FFB000;background:transparent">SYNC TOOL · GET THE HITS ON THE KICK</button>
     <div id="syncBox" class="hide" style="border:2px solid #FFB000;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px">
      <span class="help" style="color:#E8EEF2">Play a track with a clear kick. The quick lamp now flashes white on every beat. Watch it with the kick: does the flash come <b>before</b> or <b>after</b> the kick? Answer a few times, the steps get finer each time you change direction.</span>
+     <div class="row" style="justify-content:flex-start;gap:6px"><span class="lbl">FLASH ON</span>
+      <button class="b" data-syncdiv="0.5">EVERY ⅛</button><button class="b" data-syncdiv="1">EVERY BEAT</button><button class="b" data-syncdiv="2">HALF TIME</button><button class="b" data-syncdiv="4">THE 1 ONLY</button></div>
      <div class="grid" style="grid-template-columns:1fr 1fr 1fr;gap:6px">
       <button class="b" data-sync="early" style="min-height:56px">FLASH TOO EARLY</button>
       <button class="b" data-sync="ok" style="min-height:56px;background:#2EE06A;color:#050607;border-color:#2EE06A">SPOT ON · DONE</button>
@@ -729,6 +731,7 @@ function buildStatic(){
   $('oneBtn').onclick = () => send({op:'one'});
   $('recSave').onclick = () => { send({op:'rec_save'}); $('recInfo').textContent = 'saving...'; };
   $('syncBtn').onclick = () => send({op:'sync', on: $('syncBox').classList.contains('hide')});
+  document.querySelectorAll('[data-syncdiv]').forEach(b => b.onclick = () => send({op:'sync_div', div: +b.dataset.syncdiv}));
   document.querySelectorAll('[data-sync]').forEach(b => b.onclick = () => send({op:'sync_answer', ans: b.dataset.sync}));
   $('nudgeM').onclick = () => send({op:'nudge', ms:-10});
   $('nudgeP').onclick = () => send({op:'nudge', ms:10});
@@ -888,6 +891,7 @@ function onFrame(m){
   $('hearing').textContent = m.hearing ? 'HEARS ' + m.hearing : '';
   $('oneMoved').textContent = m.one_moved ? '1 MOVED ' + (m.one_moved > 0 ? '+' : '') + m.one_moved + ' BEATS' : '';
   $('syncBox').classList.toggle('hide', !m.sync);
+  if (m.sync) document.querySelectorAll('[data-syncdiv]').forEach(b => { const on = +b.dataset.syncdiv === (m.sync.div || 1); b.style.background = on ? '#FFB000' : ''; b.style.color = on ? '#050607' : ''; });
   $('syncBtn').textContent = m.sync ? 'CLOSE SYNC TOOL' : 'SYNC TOOL · GET THE HITS ON THE KICK';
   if (m.sync && S) $('syncInfo').textContent = 'LAMP DELAY ' + (S.rave.latency ?? 60) + ' MS · NEXT STEP ' + m.sync.step + ' MS';
   const b = m.beat || 0, inBar = Math.floor(((b % 4) + 4) % 4);

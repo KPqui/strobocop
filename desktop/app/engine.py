@@ -1115,12 +1115,14 @@ class Engine:
         if getattr(self, "sync_on", False):
             # SYNC TOOL: quick lamps flash white exactly on every beat, slow lamps stay dark,
             # so you can judge by eye whether the flash lands on the kick
-            fr = b - math.floor(b)
+            dv = float(getattr(self, "sync_div", 1.0))         # flash every 1/8, beat, 2 beats or bar (on the 1)
+            fr = b / dv - math.floor(b / dv)
+            on_len = 0.4 / dv if dv > 1 else 0.4                 # the same short flash, just longer gaps
             for fid in all_ids:
                 quick = grid[fid] <= 0.5
                 # a hard on/off flash (not a short fade): a lamp that only takes ~8 changes a second
                 # would otherwise catch the fade at random points and look uneven
-                best[fid] = (1.0 if quick and fr < 0.4 else 0.0, (255, 255, 255))
+                best[fid] = (1.0 if quick and fr < on_len else 0.0, (255, 255, 255))
         lo, hi = rv.get("floor", 0) / 100, rv.get("ceiling", 100) / 100
         out = {}
         for fid, (lvl, rgb) in best.items():

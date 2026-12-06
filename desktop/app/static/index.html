@@ -534,15 +534,15 @@ function connect(){
       for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) el.textContent = s; }
       if (document.activeElement !== $('bpm')) $('bpm').value = (+m.bpm).toFixed(1);
       if (m.sleep) { $('slSunset').textContent = m.sleep.sunset; $('slHead').style.left = 'calc(' + Math.max(0, Math.min(1, m.sleep.u))*100 + '% - 1px)';
-        const sp = m.sleep, live = sp.auto || (S && S.mode === 'mood');
+        const sp = m.sleep, live = (sp.auto && !(S && S.mode === 'rave')) || (S && S.mode === 'mood');
         const st = sp.fade_left ? 'FADING TO SLEEP · ' + Math.ceil(sp.fade_left/60) + ' MIN LEFT'
           : sp.asleep ? 'ASLEEP · TOUCH ANY CONTROL = LIGHTS BACK'
-          : !live ? 'NOT ACTIVE'
+          : !live ? (sp.auto ? 'PAUSED WHILE RAVE IS ON' : 'NOT ACTIVE')
           : sp.phase === 'WAITING' ? 'WAITING · LAMPS FADE IN FROM ' + sp.start
           : sp.phase === 'FADING IN' ? 'FADING IN · ' + Math.round(sp.weight*100) + '%'
           : sp.phase === 'RUNNING' ? 'RUNNING · ' + Math.round(Math.max(0, sp.u)*100) + '% TO BEDTIME'
           : 'AFTER BEDTIME';
-        $('slNow').textContent = st; $('sdState').textContent = live ? st : '';
+        $('slNow').textContent = st; $('sdState').textContent = (live || sp.auto) ? st : '';
         $('slPlan').textContent = 'TONIGHT: fade in ' + sp.start + ' · sunset ' + sp.sunset + ' · fully on by dark ' + sp.dark + ' · warm → dark red · off at ' + sp.bedtime; }
       $('drv').textContent = m.blackout ? 'BLACKOUT · TAP BLACKOUT TO TURN ON' : (CFG.driver === 'sim' ? 'SIMULATOR' : 'LIVE LAMPS');
       $('stepLbl').textContent = S && S.mode === 'rave' ? 'STEP ' + String(m.step+1).padStart(2,'0') + '/16' : '';

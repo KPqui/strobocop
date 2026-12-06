@@ -458,7 +458,7 @@ class Engine:
         m = s["master"] / 100
         out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
         self.sundown_w = 0.0
-        if s["mode"] == "mood" or s["sleep"].get("auto"):
+        if s["mode"] == "mood" or (s["sleep"].get("auto") and s["mode"] != "rave"):   # RAVE is never taken over
             w, sd = self._sleep(now_clock)
             self.sundown_w = w if s["mode"] != "mood" else 1.0
             if w > 0:   # SUNDOWN sets its own brightness: MASTER only dims the mode it is taking over from

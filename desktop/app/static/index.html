@@ -88,6 +88,10 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <span class="lbl">BPM</span>
     <button class="b" id="bpmMode" title="AUTO follows the music, MANUAL keeps your tempo">AUTO</button>
     <button class="b" id="tap" title="optional: tap on beat one; 3+ taps set the tempo">TAP</button></span>
+  <span title="sound input: level, the amber line is the threshold, the dot flashes on every kick" style="display:flex;align-items:center;gap:8px;background:#11161B;border-radius:8px;padding:6px 10px">
+    <span class="lbl" id="srcTop" style="max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">NO INPUT</span>
+    <span style="position:relative;width:150px;height:14px;background:#050607;border-radius:4px;overflow:hidden"><i id="meterTop" style="display:block;height:100%;width:0;background:linear-gradient(90deg,#1E3A2A,#2EE06A)"></i><span style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></span>
+    <span id="kickTop" style="width:18px;height:18px;border-radius:50%;background:#1C242C"></span><span class="lbl">KICK</span></span>
   <span id="beatPips" style="display:flex;gap:4px" aria-label="beat in the bar"><i></i><i></i><i></i><i></i></span>
   <span class="lbl">LAMPS <b class="ro" id="link" style="font-size:14px">--</b></span>
   <span class="lbl">v<span id="ver">-</span> · <span id="drv">-</span></span>
@@ -954,12 +958,15 @@ function connect(){
         $('slPlan').textContent = 'TONIGHT: fade in ' + sp.start + ' · sunset ' + sp.sunset + ' · fully on by dark ' + sp.dark + ' · warm → dark red · off at ' + sp.bedtime; }
       $('drv').textContent = m.blackout ? 'BLACKOUT · TAP BLACKOUT TO TURN ON' : (CFG.driver === 'sim' ? 'SIMULATOR' : 'LIVE LAMPS');
       $('stepLbl').textContent = S && S.mode === 'rave' ? 'STEP ' + String(m.step+1).padStart(2,'0') + '/16' : '';
-      $('meter').style.width = $('meter2').style.width = Math.round((m.level||0)*100) + '%';
+      $('meter').style.width = $('meter2').style.width = $('meterTop').style.width = Math.round((m.level||0)*100) + '%';
+      { const au = S.audio || {}, src = m.source, d = (AUDIO.inputs || []).find(x => x.id === au.device);
+        $('srcTop').textContent = !src ? 'NO INPUT' : src === 'PC SOUND' ? 'PC SOUND' : ((d ? d.name : 'INPUT') + (au.channel != null ? ' · CH ' + (au.channel + 1) : ''));
+        $('srcTop').style.color = m.audio_error ? '#FF3B30' : ''; }
       onFrame(m);
       $('audioErr').textContent = m.audio_error || '';
       if ((m.source || null) !== (AUDIO.source || null)) { AUDIO.source = m.source; renderAudio(); }
       const on = Object.values(m.status||{}).filter(s => s.startsWith('online') || s==='sim').length;
-      if (m.kicks !== lastKicks) { lastKicks = m.kicks; $('kickLed').style.background = '#FF2E88'; clearTimeout(kickT); kickT = setTimeout(() => $('kickLed').style.background = '#1C232B', 90); }
+      if (m.kicks !== lastKicks) { lastKicks = m.kicks; $('kickLed').style.background = $('kickTop').style.background = '#FF2E88'; $('kickTop').style.boxShadow = '0 0 12px #FF2E88'; clearTimeout(kickT); kickT = setTimeout(() => { $('kickLed').style.background = $('kickTop').style.background = '#1C242C'; $('kickTop').style.boxShadow = ''; }, 110); }
       const own = !!m.sundown_owns; $('master').disabled = own; $('master').style.opacity = own ? .35 : 1;
       $('masterLbl').textContent = own ? 'MASTER · OFF WHILE SUNDOWN SETS THE BRIGHTNESS' : 'MASTER';
       document.querySelectorAll('[data-ex]').forEach(b => b.classList.toggle('act', (m.execs||[]).includes(b.dataset.ex) || (b.dataset.ex === 'BLACKOUT' && m.blackout)));

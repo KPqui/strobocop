@@ -15,6 +15,7 @@ import time
 
 import numpy as np
 
+QWIN = 2.5                                 # seconds the quick tempo-change check listens to
 SR = 48000
 BLOCK = 512           # ~11 ms per block: kicks are timed to about 10 ms
 
@@ -70,18 +71,32 @@ class BeatDetector:
                 self.on_kick(self.bpm, now)
         f.append(rise)
         self.onset.append(rise if db > -70 else 0.0)        # tempo: any audible bass counts, not only kicks above the gate
-        if now - self.onset_t > 0.5 and len(self.onset) >= self.onset.maxlen * 0.6:
+        if now - self.onset_t > 0.25 and len(self.onset) >= self.onset.maxlen * 0.5:
             self.onset_t = now
-            b = tempo_from_onsets(np.array(self.onset))
+            x = np.array(self.onset)
+            half = len(x) // 2
+            # quick check on the last 4 s only: catches a tempo change in ~3 s instead of ~8 s
+            q = tempo_from_onsets(x[-int(QWIN * SR / BLOCK):]) if self.bpm else None
+            qe = self.qest = getattr(self, "qest", collections.deque(maxlen=4))
+            if q:
+                qe.append(q)
+            hold = now < getattr(self, "hold_t", 0.0)
+            nb = None
+            if self.bpm and len(qe) >= 4 and abs(qe[-1] - self.bpm) > self.bpm * 0.025 \
+                    and max(qe) - min(qe) < qe[-1] * 0.012:
+                nb = sum(qe) / len(qe)                               # the music clearly changed tempo
+                self.hold_t = now + 6.0                              # let the long window fill with the new tempo
+                self.est = collections.deque(maxlen=8)
+                qe.clear()
+            b = None if (hold or nb) else tempo_from_onsets(x)
             if b:
                 self.beat_t = now                              # AUTO DJ: a steady beat is there
-                # steady tempo: one estimate every 0.5 s; the shown tempo only moves when they agree,
+                # steady tempo: the shown tempo only moves when estimates agree,
                 # so it doesn't wobble between 129.5 and 130.5 (and the show with it)
                 est = self.est = getattr(self, "est", collections.deque(maxlen=8))
                 est.append(b)
                 med = float(np.median(est))
                 last3 = list(est)[-3:]
-                nb = None
                 if self.bpm is None:
                     if self.cand and abs(b - self.cand) < self.cand * 0.02:
                         nb = (b + self.cand) / 2
@@ -90,14 +105,18 @@ class BeatDetector:
                         nb = sum(last3) / 3
                 elif abs(med - self.bpm) >= 0.5 and len(est) >= 6 and max(est) - min(est) < 1.25:
                     nb = sum(est) / len(est)                         # fine correction once it's sure
-                if nb is not None:
-                    nb = round(nb * 2) / 2
-                    if self.bpm is None or abs(nb - self.bpm) >= 0.5:
-                        self.bpm = nb
-                        self.hist.append((round(now, 1), nb))
                 self.cand = b
+            elif q and (hold or nb):
+                self.beat_t = now
+            if nb is not None:
+                nb = round(nb * 2) / 2
+                if self.bpm is None or abs(nb - self.bpm) >= 0.5:
+                    self.bpm = nb
+                    self.hist.append((round(now, 1), nb))
+                    qe.clear()                                       # quick check starts fresh on the new tempo
             if self.bpm and self.on_phase:
-                self.on_phase(now - beat_offset(np.array(self.onset), self.bpm) * BLOCK / SR)
+                w = x[-int(4 * SR / BLOCK):] if now < getattr(self, "hold_t", 0.0) else x
+                self.on_phase(now - beat_offset(w, self.bpm) * BLOCK / SR)
 
     def feed_samples(self, mono, now=None):
         spec = np.abs(np.fft.rfft(mono * np.hanning(len(mono))))

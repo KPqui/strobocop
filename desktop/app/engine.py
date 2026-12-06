@@ -80,6 +80,8 @@ def default_state():
             "bpm": 128.0,
             "bpm_lock": False,        # True = typed/tapped tempo wins over the detected one
             "latency": 60,            # ms the lamps lag behind; the show runs this far ahead to land on the beat
+            "floor": 0, "ceiling": 100,   # RANGE: every look is squeezed between these levels
+            "dark": "DIM",            # between hits: DIM = bulb's dimmest step (fast), OFF = switched off (bulbs are slow to come back)
             "palette": 1,
             "palettes": [dict(p, colours=list(p["colours"])) for p in FXE.PALETTES],
             "preset": "WAVE + KICK",
@@ -561,6 +563,9 @@ class Engine:
         now = time.monotonic()
         b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60   # run ahead of the lamps' lag
         self.step = int(math.floor(b * 4)) % 16
+        # Bluetooth bulbs take ~10 changes a second: render on the 1/16 grid so every lamp gets
+        # the same change at the same moment, instead of a stream they each fall behind on
+        b = math.floor(b * 4 + 1e-6) / 4
         pal = self.palette()
         best = {f["id"]: (0.0, (0, 0, 0)) for f in self.fixtures}
         for ly in rv["layers"]:
@@ -576,16 +581,17 @@ class Engine:
                 self.exec["DROP"] = b
                 self.next_colour()
             else:
-                rate = [1, 0.5, 0.25, 0.125][min(3, int(u // 8))]
+                rate = [2, 1, 0.5, 0.5][min(3, int(u // 8))]        # on/off every half bar ... every 1/16
                 lvl = 0.35 + 0.65 * u / 32
-                on = (b / rate) % 1 < 0.5
+                n = int(rate * 4)
+                on = int(round(b * 4)) % n < n // 2
                 if u > 31:                           # last beat before the drop: blackout
                     on, lvl = False, 0
                 c = FXE.hex_rgb(pal[0])
                 for fid in all_ids:
                     best[fid] = (lvl if on else 0.0, c)
         if "STROBE" in self.exec:
-            on = (b / 0.25) % 1 < 0.4
+            on = int(round(b * 4)) % 2 == 0
             c = FXE.hex_rgb(pal[-1])
             for fid in all_ids:
                 best[fid] = (1.0 if on else 0.0, c)
@@ -600,4 +606,11 @@ class Engine:
                 for fid in all_ids:
                     if lvl >= best[fid][0]:
                         best[fid] = (lvl, c)
-        return {fid: tuple(c * lvl for c in rgb) for fid, (lvl, rgb) in best.items()}
+        lo, hi = rv.get("floor", 0) / 100, rv.get("ceiling", 100) / 100
+        out = {}
+        for fid, (lvl, rgb) in best.items():
+            lvl = lo + (hi - lo) * lvl
+            if lvl < 0.02 and lo == 0:
+                lvl = 0.0                            # dark: the driver holds the dimmest step (or switches off)
+            out[fid] = tuple(c * lvl for c in rgb)
+        return out

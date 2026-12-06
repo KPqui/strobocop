@@ -19,7 +19,8 @@ import time
 CHAR = "00010203-0405-0607-0809-0a0b0c0d2b11"
 KEEPALIVE = 2.0       # seconds; Govee drops idle connections
 GAP = 0.025           # at most 40 packets a second per bulb; only the newest value is ever sent
-OFF_BELOW = 0.005     # under the bulb's dimmest step (~0.4%) = lamp off, so fades go all the way down first
+OFF_BELOW = 0.005     # under the bulb's dimmest step = lamp off, so fades go all the way down first
+PACE = 0.045          # seconds between packets to one bulb: about what a Govee bulb keeps up with
 
 
 def packet(*data):
@@ -34,8 +35,18 @@ def power(on):
     return packet(0x33, 0x01, 0x01 if on else 0x00)
 
 
-def brightness(pct):
-    return packet(0x33, 0x04, max(1, min(255, round(pct * 2.55))))
+def bri_scale(fx):
+    """Bulbs that take colour command B (0x0D) count brightness 0-100, older ones 0-255.
+    Sending >100 to a 0-100 bulb gives random-looking results."""
+    return int(fx.get("bri_scale") or (100 if fx.get("color_cmd", "B") == "B" else 255))
+
+
+def bri_byte(pct, scale):
+    return max(1, min(scale, round(pct / 100 * scale)))
+
+
+def brightness(pct, scale=100):
+    return packet(0x33, 0x04, bri_byte(pct, scale))
 
 
 def colour(variant, r, g, b):
@@ -74,7 +85,8 @@ class _Bulb:
         self.fast = False
         self.keep_on = False      # RAVE: never switch off between hits (power-on is slow), go to the dimmest step instead
         self.align = True
-        self.resp = True          # write with acknowledgement; falls back if a bulb refuses
+        self.resp = False         # H6008 refuses acknowledged writes: all bulbs use the same unacknowledged path
+        self.scale = bri_scale(fx)
         self.changed = asyncio.Event()
         self.sent_count = 0
         self.status = "offline"
@@ -114,18 +126,17 @@ class _Bulb:
                                 rgb = tuple(int(v) for v in self.want)
                                 if sent_fast != rgb:
                                     if sent_bri != 100:
-                                        pkts.append(brightness(100))
+                                        pkts.append(brightness(100, self.scale))
                                         sent_bri = 100
                                     pkts.append(colour(self.fx.get("color_cmd", "B"), *rgb))
                                     sent_fast, sent_col = rgb, None
                             elif on:
-                                if sent_col is None or sum(abs(a - b) for a, b in zip(col, sent_col)) >= 2:
+                                if bri > 0 and (sent_col is None or sum(abs(a - b) for a, b in zip(col, sent_col)) >= 2):
                                     pkts.append(colour(self.fx.get("color_cmd", "B"), *col))
                                     sent_col, sent_fast = col, None
-                                bri = max(bri, 0.4)
-                                lvl = max(1, min(255, round(bri * 2.55)))    # finest step the bulb takes
-                                if sent_bri is None or lvl != round(sent_bri * 2.55):
-                                    pkts.append(brightness(bri))
+                                lvl = bri_byte(bri, self.scale)              # finest step the bulb takes
+                                if sent_bri is None or lvl != bri_byte(sent_bri, self.scale):
+                                    pkts.append(brightness(bri, self.scale))
                                     sent_bri = bri
                         if not pkts and loop.time() - last > KEEPALIVE:
                             pkts.append(packet(0xAA, 0x01))
@@ -151,7 +162,7 @@ class _Bulb:
                                     RTT[self.fx["id"]] = 0.8 * RTT.get(self.fx["id"], dt) + 0.2 * dt
                             else:
                                 await c.write_gatt_char(CHAR, p, response=False)
-                                await asyncio.sleep(GAP * 2)  # no acknowledgement: pace by hand
+                                await asyncio.sleep(PACE)     # no acknowledgement: pace by hand so nothing queues up
                             last = loop.time()
                             self.sent_count += 1
             except Exception as ex:  # out of range, bulb off, phone app holding it...

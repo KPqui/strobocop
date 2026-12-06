@@ -295,7 +295,7 @@ async def show_loop(app):
             ENGINE.on_beat(bpm, when=t)
         frame = ENGINE.frame()
         st = ENGINE.state
-        await DRIVER.send(frame, fast=bool(st.get("snappy")) or ENGINE.testing(), keep_on=st["mode"] == "rave")
+        await DRIVER.send(frame, fast=bool(st.get("snappy")) or ENGINE.testing(), keep_on=st["mode"] == "rave" and st["rave"].get("dark", "DIM") != "OFF")
         n += 1
         if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
             await broadcast({"type": "frame",

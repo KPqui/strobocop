@@ -185,6 +185,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     </div>
     <div class="row"><span class="lbl">LAMP DELAY</span><span style="display:flex;gap:6px;align-items:center"><button class="b" id="nudgeM" title="hits come too early: press −">−10 MS</button><b class="ro" id="latTop" style="font-size:16px;width:70px;text-align:center"></b><button class="b" id="nudgeP" title="hits come too late: press +">+10 MS</button></span></div>
     <div class="badge" id="autoBadge">AUTO DJ</div>
+    <div class="row"><span class="lbl" style="color:#35E0FF" title="what the rotation changes at each phrase line">CHANGE</span><span class="grid rotChange" style="grid-template-columns:repeat(4,auto)"></span></div>
     <div class="row"><span class="lbl" title="every look plays slower or faster than the music; bars, phrases and drops stay on the music">SPEED</span><span id="speedBtns" style="display:flex;gap:6px"></span></div>
     <div class="row"><span class="lbl">KICK</span><div class="meter" style="flex:1;position:relative"><i id="meter"></i><span title="kicks only count right of this line" style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></div><span id="kickLed" title="lights up on every kick" style="width:16px;height:16px;border-radius:50%;background:#1C242C"></span></div>
    </div>
@@ -277,6 +278,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:flex-start"><button class="b" id="rotOn" style="min-width:120px">ROTATION OFF</button>
       <span class="grid" style="grid-template-columns:repeat(5,64px)" id="rotBars"></span>
       <span class="grid" style="grid-template-columns:repeat(2,90px)" id="rotOrder"></span><span id="rotMode" style="display:none"></span></div>
+    <div class="row" style="justify-content:flex-start;gap:8px"><span class="lbl" style="color:#35E0FF" title="what moves on at each phrase line">CHANGE</span><span class="grid rotChange" style="grid-template-columns:repeat(4,auto)"></span></div>
 <div class="row"><span class="lbl" style="color:#9C86FF">DEEP <b id="rotDeepD">50</b></span><input type="range" id="rotDeep" min="0" max="100" step="5" aria-label="chance of DEEP vs DRIVE looks in the rotation" style="flex:1;accent-color:#FF5FA4"><span class="lbl" style="color:#FF5FA4"><b id="rotDeepR">50</b> DRIVE</span></div>
     <span class="help">Each time the rotation moves on, it first rolls DEEP or DRIVE with these odds, then takes the next (or a random) look of that kind from your picks. 75 : 25 = about 3 of 4 changes go to DEEP. It only uses the looks you ticked.</span>
     <span class="help">Tap looks and colours to put them in or take them out (<b style="color:#FFB000">✓ amber</b> = in the rotation, faded = out). <b style="color:#FF3B30">Red</b> = playing now, <b style="color:#2EE06A">green</b> = next. Each tile shows its movement.</span>
@@ -435,6 +437,9 @@ function renderRotation(){
   on.style.background = ro.on ? '#35E0FF' : ''; on.style.color = ro.on ? '#050607' : '';
   on.onclick = () => rotSet('on', !ro.on);
   $('rotBars').innerHTML = ''; [4,8,16,32,64].forEach(n => $('rotBars').appendChild(pill(n + ' BAR', ro.bars === n, '#35E0FF', () => rotSet('bars', n))));
+  document.querySelectorAll('.rotChange').forEach(el => { el.innerHTML = '';
+    [['BOTH','BOTH'],['LOOK','LOOK ONLY'],['COLOUR','COLOURS ONLY'],['ONE','ONE OF THEM']].forEach(([k,t]) =>
+      el.appendChild(pill(t, (ro.change || 'BOTH') === k, '#35E0FF', () => { const r2 = Object.assign({}, S.rave.rotate||{}, {change:k, cue:(S.rave.rotate||{}).cue && S.rave.rotate.cue.manual ? S.rave.rotate.cue : null}); set(['rave','rotate'], r2); }))); });
   $('rotOrder').innerHTML = ''; ['NEXT','RANDOM'].forEach(o => $('rotOrder').appendChild(pill(o, ro.order === o, '#35E0FF', () => rotSet('order', o))));
   $('rotMode').innerHTML = '';
   $('rotMode').appendChild(pill('TAP = IN / OUT', !rotCue, '#35E0FF', () => { rotCue = false; render(); }));

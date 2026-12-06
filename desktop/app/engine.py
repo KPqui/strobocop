@@ -764,6 +764,15 @@ class Engine:
             return random.choice([x for x in pool if x != cur] or pool) if order == "RANDOM" else pool[0]
         return pool[(pool.index(cur) + 1) % len(pool)]
 
+    @staticmethod
+    def _what(ro):
+        """CHANGE in ROTATION: what moves on at a phrase line. BOTH, LOOK (colours stay), COLOUR (look stays)
+        or ONE (each time either the look or the colours, by chance)."""
+        ch = ro.get("change", "BOTH")
+        if ch == "ONE":
+            return random.choice(("LOOK", "COLOUR"))
+        return ch if ch in ("LOOK", "COLOUR") else "BOTH"
+
     def _rotate(self, b):
         """ROTATION: on each phrase line (every N bars, counted from beat one) move on to the cued look and
         colours (green in the page), then cue the following ones. A cue set by hand wins until it has played."""
@@ -809,17 +818,21 @@ class Engine:
             first = nxt is None
             cue = ro.get("cue") or {}
             if not (first and not go and rv.get("preset") in looks and rv.get("palette") in pals):
-                look = cue.get("look") if cue.get("look") in names else self._pick_look(looks, rv.get("preset"), order, float(ro.get("deep", 50)))
+                what = cue.get("what") or self._what(ro)
+                look = cue.get("look") if cue.get("look") in names else \
+                    self._pick_look(looks, rv.get("preset"), order, float(ro.get("deep", 50))) if what != "COLOUR" else None
                 if look:
                     rv["preset"] = look
                     rv["layers"] = [dict(x) for x in FXE.PRESETS[names.index(look)]["layers"]]
                 pi = cue.get("palette")
-                if not isinstance(pi, int) or not 0 <= pi < len(rv.get("palettes", [])):
+                if (not isinstance(pi, int) or not 0 <= pi < len(rv.get("palettes", []))) and what != "LOOK":
                     pi = self._pick(pals, rv.get("palette"), order)
                 if pi is not None:
                     rv["palette"] = pi
-        ro["cue"] = {"look": self._pick_look(looks, rv.get("preset"), order, float(ro.get("deep", 50))) if looks else None,
-                     "palette": self._pick(pals, rv.get("palette"), order) if pals else None, "manual": False}
+        what = self._what(ro)
+        ro["cue"] = {"look": self._pick_look(looks, rv.get("preset"), order, float(ro.get("deep", 50))) if looks and what != "COLOUR" else None,
+                     "palette": self._pick(pals, rv.get("palette"), order) if pals and what != "LOOK" else None,
+                     "what": what, "manual": False}
         rv["rotate"] = ro
         self.rot_changed = True
 

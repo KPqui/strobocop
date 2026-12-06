@@ -257,6 +257,13 @@ async def ws_handler(request):
                         lamps[fid].append(round(lvl, 3))
                         cols[fid].append("#%02x%02x%02x" % tuple(int(max(0, min(255, c))) for c in rgb))
                 await ws.send_json({"type": "preview", "beats": span, "lamps": lamps, "colours": cols})
+            elif op == "one":                         # PLAY: "this is the 1" (snaps to the nearest beat)
+                ENGINE.mark_one(time.monotonic() - float(m.get("ms_ago", 0)) / 1000)
+            elif op == "nudge":                       # PLAY: lamp delay -/+ while playing
+                rv = ENGINE.state["rave"]
+                rv["latency"] = max(0, min(300, int(rv.get("latency", 60)) + int(m.get("ms", 0))))
+                _dirty["t"] = time.monotonic()
+                await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "arr_go":                      # ARRANGE: jump to the next section now
                 if getattr(ENGINE, "arr_pos", None) is not None:
                     st = ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos]

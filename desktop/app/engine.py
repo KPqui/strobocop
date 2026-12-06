@@ -505,6 +505,23 @@ class Engine:
         last = math.floor(b / 4 + 1e-6) * 4
         return last if b - last < grace else last + 4
 
+    def mark_one(self, when=None):
+        """The "1" button: the beat nearest to the press becomes beat one of a new phrase.
+        Only the bar position moves; tempo and beat phase keep following the music, so a press
+        that is a little early or late still lands on the right beat."""
+        b = self.beat_now(when)
+        k = round(b)
+        target = math.ceil(k / 64 - 1e-6) * 64
+        self.beat += target - k
+        rv = self.state["rave"]
+        if getattr(self, "rot_next", None) is not None:
+            self.rot_next = target + 4 * max(1, int((rv.get("rotate") or {}).get("bars", 16)))
+        if getattr(self, "cue_at", None) is not None:
+            self.cue_at = None
+        if getattr(self, "arr_pos", None) is not None:
+            self.arr_start = target
+        return target
+
     def _fire_drop(self, at):
         self.drop_at = None
         self.exec.pop("BUILD", None)

@@ -75,9 +75,23 @@ class BeatDetector:
             b = tempo_from_onsets(np.array(self.onset))
             if b:
                 self.beat_t = now                              # AUTO DJ: a steady beat is there
-                # take a new tempo once two estimates in a row agree (within 2%)
-                if self.cand and abs(b - self.cand) < self.cand * 0.02:
-                    nb = round(((b + self.cand) / 2) * 2) / 2
+                # steady tempo: one estimate every 0.5 s; the shown tempo only moves when they agree,
+                # so it doesn't wobble between 129.5 and 130.5 (and the show with it)
+                est = self.est = getattr(self, "est", collections.deque(maxlen=8))
+                est.append(b)
+                med = float(np.median(est))
+                last3 = list(est)[-3:]
+                nb = None
+                if self.bpm is None:
+                    if self.cand and abs(b - self.cand) < self.cand * 0.02:
+                        nb = (b + self.cand) / 2
+                elif abs(med - self.bpm) > self.bpm * 0.02:          # the music changed tempo
+                    if len(last3) == 3 and max(last3) - min(last3) < med * 0.01:
+                        nb = sum(last3) / 3
+                elif abs(med - self.bpm) >= 0.5 and len(est) >= 6 and max(est) - min(est) < 1.25:
+                    nb = sum(est) / len(est)                         # fine correction once it's sure
+                if nb is not None:
+                    nb = round(nb * 2) / 2
                     if self.bpm is None or abs(nb - self.bpm) >= 0.5:
                         self.bpm = nb
                         self.hist.append((round(now, 1), nb))

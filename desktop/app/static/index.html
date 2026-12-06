@@ -113,6 +113,9 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
       <div class="row"><span class="lbl">SUNDOWN → SLEEP</span><span class="lbl" id="slNow"></span></div>
       <div class="row" style="gap:8px"><button class="b" id="sdAuto2" style="flex:1;min-height:44px">SUNDOWN ACTIVE: OFF</button></div>
       <div class="mu" style="font:12px var(--mono)" id="slPlan"></div>
+      <span class="lbl">OFFSET · THE SAME CURVE, SHIFTED AS A WHOLE</span>
+      <div class="row"><span>Overall brightness</span><b class="ro" id="slBrV"></b></div><input type="range" id="slBr" min="10" max="150" step="5">
+      <div class="row"><span>Warmth <span class="mu">(← cooler · warmer →)</span></span><b class="ro" id="slWmV"></b></div><input type="range" id="slWm" min="-100" max="100" step="5">
       <div class="row" style="flex-wrap:wrap;gap:10px">
         <span>Sunset <b class="ro" id="slSunset">--</b></span>
         <label>Fade in <input type="number" id="slLead" min="0" max="180" style="width:60px;font:18px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> min before</label>
@@ -372,6 +375,8 @@ function renderSleep(){
   buttons($('slCurve'), ['SMOOTH','LINEAR','EASE IN','EASE OUT'], ['SMOOTH','LINEAR','EASE IN','EASE OUT'].indexOf(sl.curve), i => set(['sleep','curve'], ['SMOOTH','LINEAR','EASE IN','EASE OUT'][i]), '#FFB000');
   if (document.activeElement !== $('slBed')) $('slBed').value = sl.bedtime;
   if (document.activeElement !== $('slLead')) $('slLead').value = sl.lead_min ?? 30;
+  if (document.activeElement !== $('slBr')) $('slBr').value = sl.bright ?? 100; $('slBrV').textContent = (sl.bright ?? 100) + '%';
+  const wm = sl.warm ?? 0; if (document.activeElement !== $('slWm')) $('slWm').value = wm; $('slWmV').textContent = wm === 0 ? 'AS SET' : (wm > 0 ? '+' + wm + ' WARMER' : (-wm) + ' COOLER');
   for (const id of ['sdAuto','sdAuto2']) { const b = $(id); b.style.background = sl.auto ? '#FF6A1E' : ''; b.style.color = sl.auto ? '#050607' : ''; b.style.borderColor = sl.auto ? '#FF6A1E' : ''; }
   $('sdAuto').textContent = sl.auto ? '☾ SUNDOWN ON' : '☾ SUNDOWN OFF';
   $('sdAuto2').textContent = sl.auto ? 'SUNDOWN ACTIVE: ON · TAKES OVER EVERY EVENING' : 'SUNDOWN ACTIVE: OFF · TAP TO TURN ON';
@@ -492,6 +497,8 @@ function buildStatic(){
   [['mPer','period'],['mDep','depth'],['mSpr','spread'],['mRat','ratio'],['mIdx','index'],['mSts','step_s'],['mHit','hits'],['mStp','steps']]
     .forEach(([id,k]) => $(id).oninput = e => set(['direct','motion',k], +e.target.value));
   $('sdAuto').onclick = $('sdAuto2').onclick = () => set(['sleep','auto'], !S.sleep.auto);
+  $('slBr').oninput = e => set(['sleep','bright'], +e.target.value);
+  $('slWm').oninput = e => set(['sleep','warm'], +e.target.value);
   $('slLead').onchange = e => set(['sleep','lead_min'], Math.max(0, Math.min(180, +e.target.value || 0)));
   $('slBed').onchange = e => { if (e.target.value) set(['sleep','bedtime'], e.target.value); };
   $('slAt').oninput = e => { const st = S.sleep.stops[slSel]; if (st) setStop(slSel, {at: +e.target.value / 100}); };

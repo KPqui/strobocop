@@ -55,6 +55,8 @@ def default_state():
         "blackout": False,
         "sleep": {
             "auto": False,                          # SUNDOWN ACTIVE: takes over the lamps every evening
+            "bright": 100,                          # overall brightness of the whole curve, as the eye sees it (10..150 %)
+            "warm": 0,                              # warmth shift of the whole curve: -100 cooler .. +100 warmer
             "lead_min": 30, "out_min": 20,          # out_min: after bedtime the last colour fades away over this long
                                                     # lead_min: lamps start fading in this long before sunset; full by dark
             "bedtime": "00:00",                     # lights are off from here
@@ -196,6 +198,20 @@ def sleep_position(sl, lt=None):
     if h < ss - 6:              # early morning still belongs to last night
         h += 24
     return (h - ss) / (bt - ss), ss, bt % 24
+
+
+def sundown_shift(sl, rgb, inten):
+    """Apply the SUNDOWN offsets: same curve, warmer/cooler and brighter/darker."""
+    w = max(-100, min(100, float(sl.get("warm", 0)))) / 100
+    if w:
+        k = 6500 - w * 4600 if w > 0 else 6500 - w * 5500     # warmer towards ~1900 K, cooler towards ~12000 K
+        t, ref = kelvin_rgb(k), kelvin_rgb(6500)
+        m = max(rgb) or 1
+        rgb = tuple(c * a / max(1, b) for c, a, b in zip(rgb, t, ref))
+        m2 = max(rgb) or 1
+        rgb = tuple(min(255, c * m / m2) for c in rgb)        # keep the brightest channel where it was
+    b = max(0.1, min(1.5, float(sl.get("bright", 100)) / 100))
+    return rgb, min(100.0, inten * b ** GAMMA)
 
 
 def sundown_times(sl, lt=None):
@@ -482,6 +498,7 @@ class Engine:
         if phase == "BEDTIME":
             return 0.0, black                     # woken up after bedtime: your other modes are back
         rgb, inten = sleep_colour(sl, min(1.0, max(0.0, u)))
+        rgb, inten = sundown_shift(sl, rgb, inten)
         if phase == "LIGHTS OUT":                 # fade the brightness out as the eye sees it,
             # continuing at the speed the evening curve was dimming at, easing to zero: no bend at bedtime
             _, i1 = sleep_colour(sl, 1.0)

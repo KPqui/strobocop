@@ -14,6 +14,7 @@ newest value is sent. The PC also asks Windows for its fastest Bluetooth timing,
 bulbs wait for the slowest one, so all lamps change together.
 """
 import asyncio
+import collections
 import time
 
 CHAR = "00010203-0405-0607-0809-0a0b0c0d2b11"
@@ -79,6 +80,19 @@ def _speed_up(client):
 
 
 class _Bulb:
+    def delay_ms(self):
+        dms = self.fx.get("delay_ms")
+        if dms is None:
+            dms = {"H600C": 150}.get(self.fx.get("model"), 0)   # measured: E14 reacts ~150 ms before E27
+        return min(400.0, max(0.0, float(dms)))
+
+    def take_due(self):
+        """Newest delayed value whose time has come; returns seconds until the next one (or None)."""
+        now = time.monotonic()
+        while self.pending and self.pending[0][0] <= now:
+            _, self.want, self.fast = self.pending.popleft()
+        return self.pending[0][0] - now if self.pending else None
+
     def __init__(self, fx):
         self.fx = fx
         self.want = None
@@ -89,6 +103,7 @@ class _Bulb:
         self.resp = False         # H6008 refuses acknowledged writes: all bulbs use the same unacknowledged path
         self.scale = bri_scale(fx)
         self.changed = asyncio.Event()
+        self.pending = collections.deque(maxlen=200)   # (due time, rgb, fast) waiting for this lamp's delay
         self.sent_count = 0
         self.status = "offline"
 
@@ -111,11 +126,13 @@ class _Bulb:
                     loop = asyncio.get_running_loop()
                     while c.is_connected:
                         # wake as soon as a new value arrives (no fixed polling delay)
+                        nxt = self.take_due()
                         try:
-                            await asyncio.wait_for(self.changed.wait(), timeout=KEEPALIVE / 2)
+                            await asyncio.wait_for(self.changed.wait(), timeout=min(KEEPALIVE / 2, nxt) if nxt is not None else KEEPALIVE / 2)
                         except asyncio.TimeoutError:
                             pass
                         self.changed.clear()
+                        self.take_due()
                         # never more updates than this bulb can show (LAMP SPEED); whatever is newest after the wait is sent
                         hz = float(self.fx.get("max_hz") or {"H600C": 8, "H6008": 0.5}.get(self.fx.get("model"), 4))
                         step = 0.8 / max(0.5, hz)
@@ -123,11 +140,14 @@ class _Bulb:
                         # glides between them, so slow looks move smoothly even on lamps that can't do hits
                         w = self.want
                         if w is not None and sent_last is not None and max(abs(a - b) for a, b in zip(w, sent_last)) <= 40:
-                            step = min(step, 0.25)
+                            # the E14 has no crossfade of its own: small steps go out as fast as it takes them,
+                            # so slow curves look smooth instead of blocky
+                            step = min(step, 0.07 if self.fx.get("model") == "H600C" else 0.25)
                         gap = step - (loop.time() - batch_t)
                         if gap > 0 and batch_t and not self.unlimited:
                             await asyncio.sleep(gap)
                             self.changed.clear()
+                        self.take_due()
                         pkts = []
                         if self.want is not None:
                             col, bri = split(self.want)
@@ -155,12 +175,6 @@ class _Bulb:
                                     sent_bri = bri
                         if not pkts and loop.time() - last > KEEPALIVE:
                             pkts.append(packet(0xAA, 0x01))
-                        dms = self.fx.get("delay_ms")
-                        if dms is None:
-                            dms = {"H600C": 150}.get(self.fx.get("model"), 0)   # measured: E14 reacts ~150 ms before E27
-                        if pkts and dms and not self.unlimited:
-                            # per-lamp delay (LAMPS panel): holds a quicker bulb back so all lamps land together
-                            await asyncio.sleep(min(0.4, float(dms) / 1000))
                         if pkts and self.align and RTT:
                             # faster bulbs wait for the slowest so every lamp changes at the same moment
                             mine = RTT.get(self.fx["id"], 0)
@@ -220,7 +234,14 @@ class GoveeBleDriver:
             rgb = tuple(round(v, 1) for v in rgb)     # keep fractions: slow dim fades step finer
             b.keep_on = keep_on
             b.unlimited = unlimited
-            if rgb != b.want or fast != b.fast:
+            dms = 0 if unlimited else b.delay_ms()
+            if dms:
+                # LAMP DELAY: the value goes out this much later, without slowing how often the bulb is updated
+                if not b.pending or b.pending[-1][1:] != (rgb, fast):
+                    b.pending.append((time.monotonic() + dms / 1000, rgb, fast))
+                    b.changed.set()
+            elif rgb != b.want or fast != b.fast:
+                b.pending.clear()
                 b.want, b.fast = rgb, fast
                 b.changed.set()
 

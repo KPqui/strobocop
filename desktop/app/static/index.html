@@ -94,8 +94,10 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
     </div>
 
     <div class="panel" id="ravePanel">
-      <div class="row"><span class="lbl">LOOKS · TEST CATALOGUE</span><span class="lbl" id="presetKind"></span></div>
-      <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr))" id="presets"></div>
+      <div class="row"><span class="lbl" style="color:#7A5CFF">DEEP · MOODY, DRIFTING, ON THE BEAT</span><span class="lbl" id="presetKind"></span></div>
+      <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="presetsDeep"></div>
+      <span class="lbl" style="color:#FF2E88">DRIVE · PERCUSSIVE, FOR DANCING</span>
+      <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="presetsDrive"></div>
       <div class="mu" id="presetNote" style="font-size:13px;min-height:2.6em"></div>
       <div class="row"><span class="lbl">PALETTE · COLOURS ARE SEPARATE FROM THE LOOK</span><span class="lbl">TAP A COLOUR, THEN USE THE WHEEL</span></div>
       <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr))" id="palettes"></div>
@@ -163,6 +165,9 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
       <div class="row"><span>Phase spread across lamps</span><b class="ro" id="edPhaseV"></b></div><input type="range" id="edPhase" min="0" max="360" step="15">
       <div class="row"><span>Width · hit length</span><b class="ro" id="edWidthV"></b></div><input type="range" id="edWidth" min="2" max="100">
       <div class="row"><span>Offset · 0.5 = offbeat</span><b class="ro" id="edOffV"></b></div><input type="range" id="edOff" min="0" max="3.75" step="0.25">
+      <div class="row"><span>Fade · hit → curve</span><b class="ro" id="edSoftV"></b></div><input type="range" id="edSoft" min="0" max="100" step="5">
+      <span class="lbl">POLY LOOPS · EACH LAMP ITS OWN LENGTH (× RATE)</span><div class="grid" style="grid-template-columns:repeat(6,1fr)" id="edPoly"></div>
+      <div class="row"><span>React · live kicks push it up</span><b class="ro" id="edReactV"></b></div><input type="range" id="edReact" min="0" max="100" step="5">
       <div class="row"><span>Level</span><b class="ro" id="edLevelV"></b></div><input type="range" id="edLevel" min="0" max="100">
       <div class="row"><span>Base (never darker than)</span><b class="ro" id="edBaseV"></b></div><input type="range" id="edBase" min="0" max="100">
       <span class="lbl">COLOUR · HOW THE PALETTE IS USED</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edCMode"></div>
@@ -234,21 +239,21 @@ function render(){
 
 /* ---------- RAVE: looks, palette, layers ---------- */
 let palSel = 0, AUDIO = {source:null, inputs:[]};
-const KIND_C = {HIT:'#FF2E88', SMOOTH:'#35E0FF', COMBO:'#FFB000'};
+const KIND_C = {DEEP:'#7A5CFF', DRIVE:'#FF2E88'};
 function pal(){ const r = S.rave; return r.palettes[r.palette % r.palettes.length]; }
 function gName(k){ return k === 'ALL' ? 'ALL' : (CFG.groups[k] ? CFG.groups[k].name : k + '?'); }
 function lyColour(ly){ const c = pal().colours; return c[(ly.colour_slot||0) % c.length]; }
 function renderRave(){
   const r = S.rave;
   sel = Math.min(sel, Math.max(0, r.layers.length-1));
-  $('presets').innerHTML = '';
-  L.presets.forEach((p,i) => { const b = document.createElement('button'); b.className = 'b'; const on = p.name === r.preset;
-    b.innerHTML = `<span style="font:10px var(--mono);color:${on ? '#050607' : KIND_C[p.kind]}">${String(i+1).padStart(2,'0')} · ${p.kind}</span><br>${p.name}`;
-    b.style.minHeight = '54px'; if (on) { b.style.background = KIND_C[p.kind]; b.style.color = '#050607'; b.style.borderColor = KIND_C[p.kind]; }
-    b.onclick = () => send({op:'preset', index:i}); $('presets').appendChild(b); });
+  $('presetsDeep').innerHTML = ''; $('presetsDrive').innerHTML = '';
+  L.presets.forEach((p,i) => { const b = document.createElement('button'); b.className = 'b'; const on = p.name === r.preset, c = KIND_C[p.bank];
+    b.textContent = p.name; b.style.minHeight = '48px'; b.style.borderColor = c + '66';
+    if (on) { b.style.background = c; b.style.color = '#050607'; b.style.borderColor = c; }
+    b.onclick = () => send({op:'preset', index:i}); $(p.bank === 'DEEP' ? 'presetsDeep' : 'presetsDrive').appendChild(b); });
   const cur = L.presets.find(p => p.name === r.preset);
   $('presetNote').textContent = cur ? cur.note : 'Your own look (edited).';
-  $('presetKind').textContent = cur ? cur.kind : 'CUSTOM';
+  $('presetKind').textContent = cur ? cur.bank : 'CUSTOM';
   $('palettes').innerHTML = '';
   r.palettes.forEach((p,i) => { const b = document.createElement('button'); b.className = 'b';
     b.innerHTML = `<span style="display:flex;height:12px;margin-bottom:3px">${p.colours.map(c => `<i style="flex:1;background:${c}"></i>`).join('')}</span>${p.name}`;
@@ -269,7 +274,7 @@ function renderRave(){
     const c = lyColour(ly);
     const d = document.createElement('div'); d.className = 'layer' + (i===sel ? ' sel' : ''); d.style.setProperty('--c', c);
     d.innerHTML = `<button class="b" style="width:44px;background:${ly.on?c:'#2A333D'};color:#050607">◉</button><span class="n">L${i+1}</span>
-      <span style="flex:1">${gName(ly.group)} · <span style="color:${c}">${ly.form}</span> · ${L.rate_labels[L.rates.indexOf(+ly.rate)] || ly.rate}${ly.per_lamp?' STEP':''} · ${ly.phase}°${ly.wings?' · WINGS':''} · ${ly.colour_mode}</span>`;
+      <span style="flex:1">${gName(ly.group)} · <span style="color:${c}">${ly.form}</span> · ${L.rate_labels[L.rates.indexOf(+ly.rate)] || ly.rate}${ly.per_lamp?' STEP':''} · ${ly.phase}°${ly.wings?' · WINGS':''}${ly.poly && ly.poly !== 'OFF' ? ' · POLY ' + ly.poly : ''}${ly.soft ? ' · FADE ' + ly.soft + '%' : ''} · ${ly.colour_mode}</span>`;
     d.querySelector('button').onclick = e => { e.stopPropagation(); setLy(i, 'on', !ly.on); };
     d.onclick = () => { sel = i; render(); };
     $('layers').appendChild(d);
@@ -294,6 +299,8 @@ function renderRave(){
   tg('edChase', ly.per_lamp, 'CHASE STEP: '); tg('edWings', ly.wings, 'WINGS: '); tg('edOdd', ly.odd_even, 'ODD/EVEN: ');
   const v = (id, val, txt) => { if (document.activeElement !== $(id)) $(id).value = val; $(id + 'V').textContent = txt; };
   v('edPhase', ly.phase, ly.phase + '°'); v('edWidth', ly.width, ly.width + '%'); v('edOff', ly.offset, (+ly.offset).toFixed(2) + ' BEAT');
+  v('edSoft', ly.soft || 0, (ly.soft || 0) + '%'); v('edReact', ly.react || 0, (ly.react || 0) + '%');
+  buttons($('edPoly'), L.polys, L.polys.indexOf(ly.poly || 'OFF'), i => Q('poly', L.polys[i]), ac);
   v('edLevel', ly.level, ly.level + '%'); v('edBase', ly.base, ly.base + '%');
   buttons($('edCMode'), L.colour_modes, L.colour_modes.indexOf(ly.colour_mode), i => Q('colour_mode', L.colour_modes[i]), ac);
   buttons($('edCRate'), L.colour_rate_labels, L.colour_rates.indexOf(+ly.colour_rate), i => Q('colour_rate', L.colour_rates[i]), ac);
@@ -512,7 +519,7 @@ function buildStatic(){
   $('slLat').onchange = e => set(['sleep','lat'], +e.target.value);
   $('slLon').onchange = e => set(['sleep','lon'], +e.target.value);
   initWheel();
-  [['edPhase','phase'],['edWidth','width'],['edOff','offset'],['edLevel','level'],['edBase','base']].forEach(([id,k]) => $(id).oninput = e => setLy(sel, k, +e.target.value));
+  [['edPhase','phase'],['edWidth','width'],['edOff','offset'],['edLevel','level'],['edBase','base'],['edSoft','soft'],['edReact','react']].forEach(([id,k]) => $(id).oninput = e => setLy(sel, k, +e.target.value));
   $('edChase').onclick = () => setLy(sel, 'per_lamp', !S.rave.layers[sel].per_lamp);
   $('edWings').onclick = () => setLy(sel, 'wings', !S.rave.layers[sel].wings);
   $('edOdd').onclick = () => setLy(sel, 'odd_even', !S.rave.layers[sel].odd_even);

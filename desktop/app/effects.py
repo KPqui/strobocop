@@ -7,7 +7,9 @@ movement can be reused with any colours. Layers are stacked HTP (highest level w
 """
 import math
 
-FORMS = ["BUMP", "PULSE", "SINE", "RAMP UP", "RANDOM", "HOLD"]
+FORMS = ["BUMP", "PULSE", "SINE", "SWING", "RAMP UP", "RANDOM", "HOLD"]
+# polyrhythm: lamp 1 loops every 3 units, lamp 2 every 4 ... all on the beat grid, meeting again after the product
+POLYS = {"OFF": None, "2:3": [2, 3], "3:4": [3, 4], "3:4:5": [3, 4, 5], "4:5:7": [4, 5, 7], "3:5:8": [3, 5, 8]}
 COLOUR_MODES = ["ALL", "SPREAD", "FADE", "STEP ON HIT"]
 DIRS = ["FWD", "REV", "BOUNCE"]
 RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32]
@@ -15,53 +17,58 @@ RATE_LABELS = ["1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS", "8 BARS
 COLOUR_RATES = [0, 1, 4, 8, 16, 32]
 COLOUR_RATE_LABELS = ["FIXED", "BEAT", "BAR", "2 BARS", "4 BARS", "8 BARS"]
 
-PALETTES = [
+PALETTES = [                       # dark club: few colours, deep and cold, lots of black
+    {"name": "BUNKER", "colours": ["#FF0000", "#FF2A00"]},
+    {"name": "COLD", "colours": ["#BFDFFF", "#2A6BFF"]},
+    {"name": "SODIUM", "colours": ["#FF5A00", "#FF2A00"]},
+    {"name": "UV", "colours": ["#4B00FF", "#C000FF"]},
+    {"name": "RED / COLD", "colours": ["#FF0000", "#BFDFFF"]},
+    {"name": "ACID", "colours": ["#39FF14", "#003BFF"]},
+    {"name": "SMOKE", "colours": ["#2A6BFF", "#7A00FF", "#FF0040"]},
+    {"name": "STROBE WHITE", "colours": ["#FFFFFF"]},
     {"name": "ICE", "colours": ["#00E5FF", "#FFFFFF"]},
-    {"name": "MIAMI", "colours": ["#FF2E88", "#35E0FF"]},
-    {"name": "ACID", "colours": ["#9DFF3A", "#FF00C8"]},
-    {"name": "INFERNO", "colours": ["#FF2000", "#FF7A00", "#FFB000"]},
-    {"name": "UV", "colours": ["#5A00FF", "#FF00C8"]},
-    {"name": "CLUB RED", "colours": ["#FF0000", "#FF0040"]},
-    {"name": "DEEP SEA", "colours": ["#0033FF", "#00E5FF", "#7A00FF"]},
-    {"name": "GOLD", "colours": ["#FFB000", "#FFF1D0"]},
-    {"name": "RGB", "colours": ["#FF0000", "#00FF00", "#0000FF"]},
-    {"name": "WHITE", "colours": ["#FFFFFF"]},
+    {"name": "MAGENTA", "colours": ["#FF0060", "#7A00FF"]},
 ]
 
 
 def layer(**kw):
     base = {"on": True, "group": "ALL", "form": "BUMP", "rate": 1, "width": 50, "phase": 0, "offset": 0.0,
             "dir": "FWD", "wings": False, "odd_even": False, "blocks": 1, "per_lamp": False, "level": 100, "base": 0,
-            "colour_mode": "ALL", "colour_rate": 16, "colour_slot": 0}
+            "colour_mode": "ALL", "colour_rate": 16, "colour_slot": 0,
+            "soft": 0, "poly": "OFF", "react": 0}
     base.update(kw)
     return base
 
 
 # Ten looks to test with: hits, smooth movement and combinations. Each says where it comes from.
+# Two banks. DEEP: moody, low-key, drifting, still on the beat. DRIVE: percussive, for dancing.
+# All dark-room looks: low or no base light, mostly one colour at a time.
 PRESETS = [
-    {"name": "KICK BUMP", "kind": "HIT", "note": "Four-on-the-floor bump: every lamp hits on the kick and falls off. The standard house/techno base look.",
-     "layers": [layer(form="BUMP", rate=1, width=55, base=4, colour_rate=16)]},
-    {"name": "PING PONG", "kind": "HIT", "note": "Step chase on 8ths that bounces end to end (a desk 'bounce' chase).",
-     "layers": [layer(form="PULSE", rate=0.5, per_lamp=True, phase=360, width=90, dir="BOUNCE", colour_rate=16)]},
-    {"name": "ODD / EVEN", "kind": "HIT", "note": "Classic A/B alternate: odd and even lamps swap on every beat, in two colours that swap each bar.",
-     "layers": [layer(form="PULSE", rate=2, phase=180, odd_even=True, width=48, colour_mode="SPREAD", colour_rate=4)]},
-    {"name": "OFFBEAT", "kind": "HIT", "note": "Stab on the 'and' between kicks, where the open hi-hat sits, over a dim wash.",
-     "layers": [layer(form="BUMP", rate=1, offset=0.5, width=35, base=12, colour_rate=32)]},
-    {"name": "CLAP 2 & 4", "kind": "COMBO", "note": "Short strobe-like hit on the clap/snare (beats 2 and 4) over a slow colour drift.",
-     "layers": [layer(form="SINE", rate=16, phase=120, base=15, level=45, colour_mode="FADE", colour_rate=16),
-                layer(form="PULSE", rate=2, offset=1, width=10, colour_slot=1, colour_rate=0)]},
-    {"name": "CENTRE OUT", "kind": "HIT", "note": "Fan from the middle: the centre hits on the beat, the outside lamps half a beat later (wings).",
-     "layers": [layer(form="BUMP", rate=1, wings=True, phase=180, width=60, colour_mode="STEP ON HIT", colour_rate=0)]},
-    {"name": "COLOUR WAVE", "kind": "SMOOTH", "note": "A slow sine wave rolling across the lamps, colours crossfading through the palette.",
-     "layers": [layer(form="SINE", rate=8, phase=360, base=35, colour_mode="FADE", colour_rate=8)]},
-    {"name": "BREATHE", "kind": "SMOOTH", "note": "All lamps breathe together over 4 bars: for breakdowns and intros.",
-     "layers": [layer(form="SINE", rate=16, base=18, colour_mode="FADE", colour_rate=32)]},
-    {"name": "WASH + SPARKLE", "kind": "COMBO", "note": "Soft colour wash with random 16th-note sparkles on top (a 'random' effect over a base).",
-     "layers": [layer(form="SINE", rate=8, phase=240, base=30, level=55, colour_mode="FADE", colour_rate=16),
-                layer(form="RANDOM", rate=0.25, width=22, colour_slot=1, colour_rate=0)]},
-    {"name": "WAVE + KICK", "kind": "COMBO", "note": "Rolling colour wave with the kick punching through in the second colour: the main-room look.",
-     "layers": [layer(form="SINE", rate=8, phase=360, base=25, level=55, colour_mode="FADE", colour_rate=8),
-                layer(form="BUMP", rate=1, width=40, colour_slot=1, colour_rate=0)]},
+    {"name": "UNDERTOW", "bank": "DEEP", "note": "Slow side-to-side swing over 2 bars, lamps leaning left then right. Kicks push it up a little.",
+     "layers": [layer(form="SWING", rate=8, level=60, colour_mode="FADE", colour_rate=32, react=25)]},
+    {"name": "POLY DRIFT", "bank": "DEEP", "note": "Each lamp breathes on its own loop: 3, 4 and 5 beats. They drift apart and meet again every 60 beats.",
+     "layers": [layer(form="SINE", rate=1, poly="3:4:5", level=55, colour_mode="SPREAD", colour_rate=0, react=20)]},
+    {"name": "SOFT KICK", "bank": "DEEP", "note": "The kick as a soft swell instead of a hit (FADE 70%). Turn FADE down to make it punchier.",
+     "layers": [layer(form="BUMP", rate=1, width=60, soft=70, level=50, colour_rate=32)]},
+    {"name": "TIDE", "bank": "DEEP", "note": "A 4-bar wave rolling through the lamps, colours crossfading, with live kicks rippling on top.",
+     "layers": [layer(form="SINE", rate=16, phase=360, level=45, colour_mode="FADE", colour_rate=16, react=35)]},
+    {"name": "HAZE WOBBLE", "bank": "DEEP", "note": "Odd and even lamps trade places every 2 beats as soft curves: a slow wobble.",
+     "layers": [layer(form="PULSE", rate=4, phase=180, odd_even=True, width=50, soft=85, level=50, colour_mode="SPREAD", colour_rate=16)]},
+    {"name": "EMBERS", "bank": "DEEP", "note": "Random lamps glow up and fade on a 2-beat loop, like embers. Mostly dark.",
+     "layers": [layer(form="RANDOM", rate=2, width=40, soft=90, level=45, colour_rate=0, react=15)]},
+    {"name": "KICK BUMP", "bank": "DRIVE", "note": "Four-on-the-floor: every lamp hits on the kick and falls to black.",
+     "layers": [layer(form="BUMP", rate=1, width=45, colour_rate=16)]},
+    {"name": "OFFBEAT", "bank": "DRIVE", "note": "Stab on the 'and' between kicks, where the open hi-hat sits.",
+     "layers": [layer(form="BUMP", rate=1, offset=0.5, width=35, colour_rate=32)]},
+    {"name": "ODD / EVEN", "bank": "DRIVE", "note": "A/B: odd and even lamps swap on every beat.",
+     "layers": [layer(form="PULSE", rate=2, phase=180, odd_even=True, width=45, colour_mode="SPREAD", colour_rate=8)]},
+    {"name": "CHASE", "bank": "DRIVE", "note": "One lamp at a time, stepping on the beat and bouncing back.",
+     "layers": [layer(form="PULSE", rate=1, per_lamp=True, phase=360, width=85, dir="BOUNCE", colour_rate=16)]},
+    {"name": "POLY HITS", "bank": "DRIVE", "note": "Hits on 3 against 4 against 5 beats: the lamps play a polyrhythm against the kick.",
+     "layers": [layer(form="BUMP", rate=1, poly="3:4:5", width=20, colour_mode="SPREAD", colour_rate=0)]},
+    {"name": "PRESSURE", "bank": "DRIVE", "note": "Dim swing underneath, kick hits on top in the second colour. Main-floor look.",
+     "layers": [layer(form="SWING", rate=8, level=30, colour_rate=0),
+                layer(form="BUMP", rate=1, width=40, colour_slot=1, colour_rate=0, react=20)]},
 ]
 
 
@@ -80,8 +87,9 @@ def _smooth(u):
     return u * u * (3 - 2 * u)
 
 
-def layer_values(ly, ids, beat, colours):
-    """{fixture_id: (level 0..1, (r, g, b))} for one layer at beat position `beat`."""
+def layer_values(ly, ids, beat, colours, kick=0.0):
+    """{fixture_id: (level 0..1, (r, g, b))} for one layer at beat position `beat`.
+    kick: 0..1 envelope of the last kick heard live (for REACT)."""
     n = len(ids)
     if not n or not ly.get("on", True):
         return {}
@@ -105,10 +113,14 @@ def layer_values(ly, ids, beat, colours):
     k0 = int(ly.get("colour_slot", 0))
     cols = cols[k0 % len(cols):] + cols[:k0 % len(cols)]
     crate = float(ly.get("colour_rate", 0))
-    t = (beat - off) / rate                  # group clock, in cycles
+    t0 = (beat - off) / rate                 # group clock, in cycles
+    poly = POLYS.get(ly.get("poly", "OFF"))
+    soft = max(0.0, min(1.0, ly.get("soft", 0) / 100))
+    react = ly.get("react", 0) / 100 * kick
     out = {}
     for i, fid in enumerate(ids):
         idx = i // blocks
+        t = t0 / poly[idx % len(poly)] if poly else t0
         if ly.get("odd_even"):               # A/B: every other lamp is one phase step later
             pos = float(idx % 2)
         elif wings:                          # mirror: centre first, outsides last
@@ -139,19 +151,29 @@ def layer_values(ly, ids, beat, colours):
             form = ly.get("form", "BUMP")
             if form == "SINE":
                 val = 0.5 - 0.5 * math.cos(2 * math.pi * f)
+            elif form == "SWING":                # side to side: left up while right goes down, and back
+                side = 1 - 2 * (idx / (cnt - 1)) if cnt > 1 else 1
+                val = 0.5 + 0.5 * math.sin(2 * math.pi * (t if ly.get("per_lamp") else x)) * side
             elif form == "PULSE":
                 val = 1.0 if f < width else 0.0
+                if soft:                         # FADE: hit -> curve centred on the hit
+                    val = val * (1 - soft) + soft * (0.5 + 0.5 * math.cos(2 * math.pi * (f - width / 2)))
             elif form == "BUMP":
                 val = (1 - f / width) ** 2 if f < width else 0.0
+                if soft:
+                    val = val * (1 - soft) + soft * (0.5 + 0.5 * math.cos(2 * math.pi * f)) ** 1.5
             elif form == "RAMP UP":
                 val = f * f
             elif form == "RANDOM":
-                val = 1.0 if _hash(cyc, i) < width * 1.0 and f < 0.6 else 0.0
+                chosen = _hash(cyc, i) < width
+                val = 1.0 if chosen and f < 0.6 else 0.0
+                if soft:
+                    val = val * (1 - soft) + soft * (0.5 - 0.5 * math.cos(2 * math.pi * f) if chosen else 0.0)
             else:
                 val = 1.0
             if val >= v:
                 v, hit_cycle = val, cyc
-        level = (base + (1 - base) * v) * lvl
+        level = min(1.0, (base + (1 - base) * v) * lvl + react)
         # colour
         m = ly.get("colour_mode", "ALL")
         step = math.floor(beat / crate) if crate else 0

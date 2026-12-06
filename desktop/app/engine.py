@@ -84,10 +84,10 @@ def default_state():
             "latency": 60,            # ms the lamps lag behind; the show runs this far ahead to land on the beat
             "floor": 0, "ceiling": 100,   # RANGE: every look is squeezed between these levels
             "dark": "BLACK",          # between hits: BLACK = colour 0,0,0 (fast, dark), DIM = dimmest step, OFF = switched off (slow)
-            "palette": 1,
+            "palette": 0,
             "palettes": [dict(p, colours=list(p["colours"])) for p in FXE.PALETTES],
-            "preset": "WAVE + KICK",
-            "layers": [dict(x) for x in FXE.PRESETS[9]["layers"]],
+            "preset": "PRESSURE",
+            "layers": [dict(x) for x in FXE.PRESETS[11]["layers"]],
         },
     }
 
@@ -332,6 +332,7 @@ class Engine:
         """Audio analysis calls this on each detected kick. The clock is nudged towards it gently
         (like a DJ riding the pitch), so one late or false kick can't throw the show off."""
         self.kicks += 1
+        self.kick_t = when or time.monotonic()
         if bpm and not self.state["rave"].get("bpm_lock"):
             self.state["rave"]["bpm"] = float(bpm)
         b = self.beat_now(when)
@@ -613,10 +614,15 @@ class Engine:
         grid = {f["id"]: self.lamp_grid(f, rv["bpm"]) for f in self.fixtures}
         bq = {fid: math.floor(b / g + 1e-6) * g for fid, g in grid.items()}
         best = {f["id"]: (0.0, (0, 0, 0)) for f in self.fixtures}
+        spb = 60 / rv["bpm"]
+        kt = getattr(self, "kick_t", None)
         for g in set(grid.values()):
             bg = math.floor(b / g + 1e-6) * g
+            # live kick envelope, sampled at this grid point (so REACT changes land on the lamp's grid too)
+            tg = now - (b - bg) * spb
+            kick = math.exp(-max(0.0, tg - kt) / max(0.12, spb * 0.5)) if kt and tg >= kt else 0.0
             for ly in rv["layers"]:
-                for fid, (lvl, rgb) in FXE.layer_values(ly, self.group_ids(ly.get("group")), bg, pal).items():
+                for fid, (lvl, rgb) in FXE.layer_values(ly, self.group_ids(ly.get("group")), bg, pal, kick).items():
                     if fid in best and grid[fid] == g and lvl >= best[fid][0]:   # HTP: highest level wins
                         best[fid] = (lvl, rgb)
         all_ids = [f["id"] for f in self.fixtures]

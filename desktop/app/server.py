@@ -57,6 +57,8 @@ def load_state():
             for k in ("direct", "sleep"):
                 base.setdefault(k, E.default_state()[k])
             rv, drv = base.setdefault("rave", {}), E.default_state()["rave"]
+            if any(p.get("name") == "MIAMI" for p in rv.get("palettes", [])):
+                rv["palettes"], rv["palette"] = drv["palettes"], 0    # old bright palettes -> dark club set
             if any("fx" in ly for ly in rv.get("layers", [])) or not rv.get("layers"):
                 rv["layers"] = drv["layers"]        # old layer format: start from the new default look
             for k, v in drv.items():
@@ -193,7 +195,7 @@ async def ws_handler(request):
                             "forms": FXE.FORMS, "colour_modes": FXE.COLOUR_MODES, "dirs": FXE.DIRS,
                             "rates": FXE.RATES, "rate_labels": FXE.RATE_LABELS,
                             "colour_rates": FXE.COLOUR_RATES, "colour_rate_labels": FXE.COLOUR_RATE_LABELS,
-                            "presets": FXE.PRESETS, "palettes": FXE.PALETTES, "new_layer": FXE.layer()},
+                            "presets": FXE.PRESETS, "polys": list(FXE.POLYS), "palettes": FXE.PALETTES, "new_layer": FXE.layer()},
                         "source": AUDIO.source, "inputs": list_inputs()})
     try:
         async for msg in ws:

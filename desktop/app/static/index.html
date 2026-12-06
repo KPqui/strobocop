@@ -109,6 +109,8 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
    <div class="card" id="playRave">
     <div class="row"><span class="lbl">LOOKS · <span id="tapHint">TAP = PLAY NOW</span></span>
       <span class="seg" id="tapModes"><button data-tap="0" style="--c:#FF3B30">PLAY NOW</button><button data-tap="1" style="--c:#2EE06A">CUE NEXT</button></span></div>
+    <span class="lbl" style="color:#F2B8A0">SOFT · CUDDLY, NEVER DARK</span>
+    <div class="tiles" id="presetsSoft"></div>
     <span class="lbl" style="color:#9C86FF">DEEP</span>
     <div class="tiles" id="presetsDeep"></div>
     <span class="lbl" style="color:#FF5FA4">DRIVE</span>
@@ -185,6 +187,8 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     </div>
     <div class="row"><span class="lbl">LAMP DELAY</span><span style="display:flex;gap:6px;align-items:center"><button class="b" id="nudgeM" title="hits come too early: press −">−10 MS</button><b class="ro" id="latTop" style="font-size:16px;width:70px;text-align:center"></b><button class="b" id="nudgeP" title="hits come too late: press +">+10 MS</button></span></div>
     <div class="badge" id="autoBadge">AUTO DJ</div>
+    <div class="row" style="justify-content:flex-start;gap:8px"><span id="playAuto"></span><span id="playRot"></span></div>
+    <span class="help" style="margin-top:-4px">Both off = the look you tap keeps playing.</span>
     <div class="row"><span class="lbl" style="color:#2EE06A" title="a fill in the last bar before the show changes">FILLS</span><span id="fillMode" style="display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;flex:1;margin-left:10px"></span></div>
     <div class="row"><span class="lbl" style="color:#2EE06A" title="AUTO: DEEP looks swell, DRIVE looks roll">FILL</span><span id="fillStyle" style="display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;flex:1;margin-left:10px"></span></div>
     <div class="row"><span class="lbl" style="color:#FF3B30" title="move the 1 by itself to where the track's sections change">AUTO 1</span><span style="display:flex;gap:8px;align-items:center"><span id="autoOneBtn"></span><b class="ro" id="oneMoved" style="font-size:12px;color:#FF3B30"></b></span></div>
@@ -440,6 +444,9 @@ function renderRotation(){
   on.style.background = ro.on ? '#35E0FF' : ''; on.style.color = ro.on ? '#050607' : '';
   on.onclick = () => rotSet('on', !ro.on);
   $('rotBars').innerHTML = ''; [4,8,16,32,64].forEach(n => $('rotBars').appendChild(pill(n + ' BAR', ro.bars === n, '#35E0FF', () => rotSet('bars', n))));
+  { const au = S.rave.auto || {}, ro2 = S.rave.rotate || {};
+    $('playAuto').innerHTML = ''; $('playAuto').appendChild(pill('AUTO DJ ' + (au.on ? 'ON' : 'OFF'), !!au.on, '#2EE06A', () => set(['rave','auto'], Object.assign({}, au, {on: !au.on}))));
+    $('playRot').innerHTML = ''; $('playRot').appendChild(pill('ROTATION ' + (ro2.on ? 'ON' : 'OFF'), !!ro2.on, '#35E0FF', () => set(['rave','rotate'], Object.assign({}, ro2, {on: !ro2.on})))); }
   { const fl = Object.assign({mode:'CHANGE', style:'AUTO'}, S.rave.fills || {});
     $('fillMode').innerHTML = ''; [['OFF','OFF'],['CHANGE','ON CHANGE'],['PHRASE','EVERY 16 BARS']].forEach(([k,t]) =>
       $('fillMode').appendChild(pill(t, fl.mode === k, '#2EE06A', () => set(['rave','fills'], Object.assign({}, fl, {mode:k})))));
@@ -831,12 +838,13 @@ function nextInfo(){
 function swatch(el, i){ const p = S.rave.palettes[i]; el.innerHTML = p ? p.colours.map(c => `<i style="background:${c}"></i>`).join('') : ''; }
 function lookGrid(el, o){   // o: {only, cls(name) -> 'now'|'next'|'in'|'out'|'', tick(name), click(name, i)}
   el.innerHTML = '';
-  ['DEEP','DRIVE'].forEach(bank => {
+  ['SOFT','DEEP','DRIVE'].forEach(grp => {
+    const bank = grp === 'SOFT' ? 'DEEP' : grp;
     if (o.only && o.only !== bank) return;
-    const h = document.createElement('span'); h.className = 'lbl'; h.style.color = bank === 'DEEP' ? '#9C86FF' : '#FF5FA4';
-    h.textContent = bank === 'DEEP' ? 'DEEP · MOODY, DRIFTING' : 'DRIVE · PERCUSSIVE'; el.appendChild(h);
+    const h = document.createElement('span'); h.className = 'lbl'; h.style.color = {SOFT:'#F2B8A0', DEEP:'#9C86FF', DRIVE:'#FF5FA4'}[grp];
+    h.textContent = {SOFT:'SOFT · CUDDLY, NEVER DARK (COUNT AS DEEP)', DEEP:'DEEP · MOODY, DRIFTING', DRIVE:'DRIVE · PERCUSSIVE'}[grp]; el.appendChild(h);
     const g = document.createElement('div'); g.className = 'tiles'; el.appendChild(g);
-    L.presets.forEach((p, i) => { if (p.bank !== bank) return;
+    L.presets.forEach((p, i) => { if (p.bank !== bank || !!p.soft !== (grp === 'SOFT')) return;
       const b = document.createElement('button'); b.className = 'tile ' + (o.cls ? o.cls(p.name) : ''); b.title = p.note;
       b.innerHTML = `<span class="dots">${tileDots(p)}</span><span>${o.tick && o.tick(p.name) ? '<b class="tick">✓ </b>' : ''}${p.name}</span>`;
       b.onclick = () => o.click(p.name, i); g.appendChild(b); });
@@ -852,13 +860,13 @@ function renderPlay(){
   const r = S.rave, nx = nextInfo(), pi = r.palette % r.palettes.length;
   document.querySelectorAll('#tapModes button').forEach(b => b.classList.toggle('on', (b.dataset.tap === '1') === tapCue));
   $('tapHint').textContent = tapCue ? 'TAP = CUE AS NEXT (GREEN)' : 'TAP = PLAY NOW';
-  $('presetsDeep').innerHTML = ''; $('presetsDrive').innerHTML = '';
+  $('presetsDeep').innerHTML = ''; $('presetsDrive').innerHTML = ''; $('presetsSoft').innerHTML = '';
   L.presets.forEach((p, i) => {
     const b = document.createElement('button');
     b.className = 'tile' + (p.name === r.preset ? ' now' : (p.name === nx.look ? ' next' : ''));
     b.title = p.note; b.innerHTML = `<span class="dots">${tileDots(p)}</span><span>${p.name}</span>`;
     b.onclick = () => tapCue ? send({op:'rot_cue', look:p.name}) : send({op:'preset', index:i});
-    $(p.bank === 'DEEP' ? 'presetsDeep' : 'presetsDrive').appendChild(b);
+    $(p.soft ? 'presetsSoft' : p.bank === 'DEEP' ? 'presetsDeep' : 'presetsDrive').appendChild(b);
   });
   $('playPals').innerHTML = '';
   r.palettes.forEach((p, i) => { const b = document.createElement('button');

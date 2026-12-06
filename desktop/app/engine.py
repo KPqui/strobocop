@@ -90,7 +90,7 @@ def default_state():
             "palette": 0,
             "palettes": [dict(p, colours=list(p["colours"])) for p in FXE.PALETTES],
             "preset": "PRESSURE",
-            "layers": [dict(x) for x in FXE.PRESETS[11]["layers"]],
+            "layers": [dict(x) for x in next(p for p in FXE.PRESETS if p["name"] == "PRESSURE")["layers"]],
             # ROTATION: plays the chosen looks and colours in turn, switching every N bars (on the phrase)
             "rotate": {"on": False, "looks": [], "palettes": [], "bars": 16, "order": "NEXT", "deep": 50},
             # AUTO DJ: follows the set by itself. No beat for N bars (breakdown) -> ambient look;
@@ -570,7 +570,11 @@ class Engine:
         rv = self.state["rave"]
         style = (rv.get("fills") or {}).get("style", "AUTO")
         if style not in self.FILL_STYLES[1:]:
-            bank = {p["name"]: p.get("bank") for p in FXE.PRESETS}.get(rv.get("preset"))
+            pr = next((p for p in FXE.PRESETS if p["name"] == rv.get("preset")), {})
+            if pr.get("soft"):
+                self.filling = False
+                return                                        # SOFT looks stay soft: no fill on AUTO
+            bank = pr.get("bank")
             style = "SWELL" if bank == "DEEP" else "ROLL"
         u = max(0.0, min(1.0, (b - (L - 4)) / 4))           # 0 .. 1 over the bar before the 1
         hot = FXE.hex_rgb(pal[-1])
@@ -1050,7 +1054,7 @@ class Engine:
                     ly = dict(ly, rate=float(ly.get("rate", 1)) / spd)
                 # curves (sine, swing, faded hits) run continuously: the bulb's own crossfade then smooths
                 # between updates instead of showing steps. Hits stay on the lamp's grid so they land together.
-                smooth = ly.get("form") in ("SINE", "SWING") or ly.get("soft", 0) >= 40
+                smooth = ly.get("form") in ("SINE", "SWING", "HOLD") or ly.get("soft", 0) >= 40
                 ids = self.group_ids(ly.get("group"))
                 if not smooth:
                     # a slow lamp can't show a pattern faster than two of its steps: it plays it in half time

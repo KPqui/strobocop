@@ -124,7 +124,7 @@ def set_path(obj, path, value):
 async def index(request):
     if not allowed(request):
         return web.Response(status=403, text="Open the phone link shown in STROBOCOP on your PC.")
-    resp = web.FileResponse(APP / "static" / "index.html")
+    resp = web.FileResponse(APP / "static" / "index.html", headers={"Cache-Control": "no-store"})   # never show an old page after an update
     if request.query.get("k") == KEY:
         resp.set_cookie("sc_key", KEY, max_age=3600 * 24 * 365, samesite="Strict")
     return resp

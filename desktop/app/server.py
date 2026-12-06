@@ -223,6 +223,19 @@ async def ws_handler(request):
             elif op == "tap":
                 ENGINE.tap()
                 await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "rot_cue":                     # ROTATION: choose by hand what comes next (green)
+                ro = ENGINE.state["rave"].setdefault("rotate", {})
+                cue = dict(ro.get("cue") or {})
+                if "look" in m:
+                    cue["look"] = m["look"]
+                if "palette" in m:
+                    cue["palette"] = m["palette"]
+                cue["manual"] = True
+                ro["cue"] = cue
+                _dirty["t"] = time.monotonic()
+                await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "rot_go":                      # ROTATION: play the cued look now, don't wait for the phrase
+                ENGINE.rot_go = True
             elif op == "preset":
                 pr = FXE.PRESETS[int(m["index"]) % len(FXE.PRESETS)]
                 ENGINE.state["rave"]["layers"] = copy.deepcopy(pr["layers"])

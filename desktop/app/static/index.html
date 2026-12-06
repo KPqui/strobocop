@@ -103,6 +103,7 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
       <div class="row" style="flex-wrap:wrap;gap:6px"><button class="b" id="rotOn" style="min-width:110px">ROTATION OFF</button>
         <span class="grid" style="grid-template-columns:repeat(5,64px)" id="rotBars"></span>
         <span class="grid" style="grid-template-columns:repeat(2,96px)" id="rotOrder"></span></div>
+      <div class="row" style="gap:6px"><span class="mu" style="font-size:12px"><b style="color:#FF3B30">● RED = PLAYING</b> · <b style="color:#2EE06A">▶ GREEN = NEXT</b> · bright outline = in the rotation</span><span class="grid" style="grid-template-columns:repeat(3,auto);gap:6px" id="rotMode"></span></div>
       <span class="mu" style="font-size:12px">Looks in the rotation:</span>
       <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="rotLooks"></div>
       <span class="mu" style="font-size:12px">Colours in the rotation:</span>
@@ -262,18 +263,34 @@ function gName(k){ return k === 'ALL' ? 'ALL' : (CFG.groups[k] ? CFG.groups[k].n
 function lyColour(ly){ const c = pal().colours; return c[(ly.colour_slot||0) % c.length]; }
 function rotSet(k, v){ const ro = Object.assign({on:false, looks:[], palettes:[], bars:16, order:'NEXT'}, S.rave.rotate||{}); ro[k] = v; set(['rave','rotate'], ro); }
 function rotToggle(k, x){ const a = ((S.rave.rotate||{})[k]||[]).slice(), i = a.indexOf(x); if (i < 0) a.push(x); else a.splice(i,1); rotSet(k, a); }
-function chip(label, on, col, fn){ const b = document.createElement('button'); b.className = 'b'; b.textContent = label;
+let rotCue = false;   // ROTATION tap mode: false = put in / take out of the bucket, true = cue as next (green)
+const LIVE = '#FF3B30', NEXT = '#2EE06A';
+function chip(label, inB, col, state, fn){ const b = document.createElement('button'); b.className = 'b'; b.textContent = label;
+  b.style.borderColor = inB ? col : col + '33'; b.style.borderWidth = inB ? '2px' : '1px'; b.style.opacity = inB || state ? '1' : '0.55';
+  if (state === 'live') { b.style.background = LIVE; b.style.color = '#050607'; b.textContent = '● ' + label; }
+  if (state === 'next') { b.style.background = NEXT; b.style.color = '#050607'; b.textContent = '▶ ' + label; }
+  b.onclick = fn; return b; }
+function pill(label, on, col, fn){ const b = document.createElement('button'); b.className = 'b'; b.textContent = label;
   if (on) { b.style.background = col; b.style.color = '#050607'; b.style.borderColor = col; } else b.style.borderColor = col + '44';
   b.onclick = fn; return b; }
 function renderRotation(){
   const ro = Object.assign({on:false, looks:[], palettes:[], bars:16, order:'NEXT'}, S.rave.rotate||{});
+  const cue = (ro.on && ro.cue) || {};
   const on = $('rotOn'); on.textContent = ro.on ? 'ROTATION ON' : 'ROTATION OFF';
   on.style.background = ro.on ? '#35E0FF' : ''; on.style.color = ro.on ? '#050607' : '';
   on.onclick = () => rotSet('on', !ro.on);
-  $('rotBars').innerHTML = ''; [4,8,16,32,64].forEach(n => $('rotBars').appendChild(chip(n + ' BAR', ro.bars === n, '#35E0FF', () => rotSet('bars', n))));
-  $('rotOrder').innerHTML = ''; ['NEXT','RANDOM'].forEach(o => $('rotOrder').appendChild(chip(o, ro.order === o, '#35E0FF', () => rotSet('order', o))));
-  $('rotLooks').innerHTML = ''; L.presets.forEach(p => $('rotLooks').appendChild(chip(p.name, ro.looks.includes(p.name), KIND_C[p.bank], () => rotToggle('looks', p.name))));
-  $('rotPals').innerHTML = ''; S.rave.palettes.forEach((p,i) => $('rotPals').appendChild(chip(p.name, ro.palettes.includes(i), '#35E0FF', () => rotToggle('palettes', i))));
+  $('rotBars').innerHTML = ''; [4,8,16,32,64].forEach(n => $('rotBars').appendChild(pill(n + ' BAR', ro.bars === n, '#35E0FF', () => rotSet('bars', n))));
+  $('rotOrder').innerHTML = ''; ['NEXT','RANDOM'].forEach(o => $('rotOrder').appendChild(pill(o, ro.order === o, '#35E0FF', () => rotSet('order', o))));
+  $('rotMode').innerHTML = '';
+  $('rotMode').appendChild(pill('TAP = IN / OUT', !rotCue, '#35E0FF', () => { rotCue = false; render(); }));
+  $('rotMode').appendChild(pill('TAP = CUE NEXT', rotCue, NEXT, () => { rotCue = true; render(); }));
+  $('rotMode').appendChild(pill('GO NOW', false, NEXT, () => send({op:'rot_go'})));
+  $('rotLooks').innerHTML = ''; L.presets.forEach(p => $('rotLooks').appendChild(chip(p.name, ro.looks.includes(p.name), KIND_C[p.bank],
+    p.name === S.rave.preset ? 'live' : (p.name === cue.look ? 'next' : ''),
+    () => rotCue ? send({op:'rot_cue', look:p.name}) : rotToggle('looks', p.name))));
+  $('rotPals').innerHTML = ''; S.rave.palettes.forEach((p,i) => $('rotPals').appendChild(chip(p.name, ro.palettes.includes(i), '#35E0FF',
+    i === S.rave.palette % S.rave.palettes.length ? 'live' : (i === cue.palette ? 'next' : ''),
+    () => rotCue ? send({op:'rot_cue', palette:i}) : rotToggle('palettes', i))));
 }
 function renderRave(){
   const r = S.rave;

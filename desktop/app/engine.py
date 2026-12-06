@@ -691,7 +691,8 @@ class Engine:
         return items[(items.index(cur) + 1) % len(items)] if cur in items else items[0]
 
     def _rotate(self, b):
-        """ROTATION: on each phrase line (every N bars, counted from beat one) move to the next look and colours."""
+        """ROTATION: on each phrase line (every N bars, counted from beat one) move on to the cued look and
+        colours (green in the page), then cue the following ones. A cue set by hand wins until it has played."""
         rv = self.state["rave"]
         ro = rv.get("rotate") or {}
         if not ro.get("on") or not (ro.get("looks") or ro.get("palettes")):
@@ -699,23 +700,35 @@ class Engine:
             return
         span = 4 * max(1, int(ro.get("bars", 16)))
         nxt = getattr(self, "rot_next", None)
-        if nxt is not None and b < nxt and nxt - b <= span:
-            return
-        first = nxt is None
-        self.rot_next = (math.floor(b / span + 1e-6) + 1) * span
-        if first and rv.get("preset") in ro.get("looks", []) and rv.get("palette") in ro.get("palettes", []):
-            return                                     # already on one of them: play it to the phrase end
-        order = ro.get("order", "NEXT")
         names = [p["name"] for p in FXE.PRESETS]
         looks = [x for x in ro.get("looks", []) if x in names]
-        look = self._pick(looks, rv.get("preset"), order)
-        if look and (look != rv.get("preset") or first):
-            rv["preset"] = look
-            rv["layers"] = [dict(x) for x in FXE.PRESETS[names.index(look)]["layers"]]
         pals = [i for i in ro.get("palettes", []) if 0 <= i < len(rv.get("palettes", []))]
-        pi = self._pick(pals, rv.get("palette"), order)
-        if pi is not None:
-            rv["palette"] = pi
+        order = ro.get("order", "NEXT")
+        go = getattr(self, "rot_go", False)
+        if nxt is not None and b < nxt and nxt - b <= span and not go:
+            cue = ro.get("cue") or {}
+            if not cue.get("manual") and (cue.get("look") not in looks + [None] or cue.get("palette") not in pals + [None]):
+                ro["cue"] = None                       # bucket changed: cue again below
+            if ro.get("cue"):
+                return
+        else:
+            self.rot_go = False
+            self.rot_next = (math.floor(b / span + 1e-6) + 1) * span
+            first = nxt is None
+            cue = ro.get("cue") or {}
+            if not (first and not go and rv.get("preset") in looks and rv.get("palette") in pals):
+                look = cue.get("look") if cue.get("look") in names else self._pick(looks, rv.get("preset"), order)
+                if look:
+                    rv["preset"] = look
+                    rv["layers"] = [dict(x) for x in FXE.PRESETS[names.index(look)]["layers"]]
+                pi = cue.get("palette")
+                if not isinstance(pi, int) or not 0 <= pi < len(rv.get("palettes", [])):
+                    pi = self._pick(pals, rv.get("palette"), order)
+                if pi is not None:
+                    rv["palette"] = pi
+        ro["cue"] = {"look": self._pick(looks, rv.get("preset"), order) if looks else None,
+                     "palette": self._pick(pals, rv.get("palette"), order) if pals else None, "manual": False}
+        rv["rotate"] = ro
         self.rot_changed = True
 
     def _rave(self):

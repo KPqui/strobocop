@@ -83,6 +83,7 @@ class _Bulb:
         self.fx = fx
         self.want = None
         self.fast = False
+        self.unlimited = False    # LAMP TEST: no speed limit, so the test shows what the bulb really does
         self.keep_on = False      # RAVE: never switch off between hits (power-on is slow), go to the dimmest step instead
         self.align = True
         self.resp = False         # H6008 refuses acknowledged writes: all bulbs use the same unacknowledged path
@@ -116,7 +117,7 @@ class _Bulb:
                         self.changed.clear()
                         # never more updates than this bulb can show (LAMP SPEED); whatever is newest after the wait is sent
                         gap = 0.8 / max(0.5, float(self.fx.get("max_hz") or 4)) - (loop.time() - batch_t)
-                        if gap > 0 and batch_t:
+                        if gap > 0 and batch_t and not self.unlimited:
                             await asyncio.sleep(gap)
                             self.changed.clear()
                         pkts = []
@@ -199,13 +200,14 @@ class GoveeBleDriver:
     def latency(self):
         return {k: round(v * 1000) for k, v in RTT.items()}
 
-    async def send(self, frame, fast=False, keep_on=False):
+    async def send(self, frame, fast=False, keep_on=False, unlimited=False):
         for fid, rgb in frame.items():
             b = self.bulbs.get(fid)
             if b is None:
                 continue
             rgb = tuple(round(v, 1) for v in rgb)     # keep fractions: slow dim fades step finer
             b.keep_on = keep_on
+            b.unlimited = unlimited
             if rgb != b.want or fast != b.fast:
                 b.want, b.fast = rgb, fast
                 b.changed.set()

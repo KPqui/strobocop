@@ -768,6 +768,14 @@ class Engine:
         elif ambient and drop:
             self._ambient(False)
             g = 1.0
+            # the drop is the one: make this kick beat one of a new phrase, so bars and rotation line up
+            kt = self.kick2_t
+            bk = self.beat_now(kt)
+            target = math.ceil(bk / 64 - 1e-6) * 64
+            self.beat += target - bk
+            ro = rv.get("rotate") or {}
+            if getattr(self, "rot_next", None) is not None:
+                self.rot_next = target + 4 * max(1, int(ro.get("bars", 16)))
             if au.get("drop_hit", True):
                 self.hit("WHITE HIT")
         if getattr(self, "ambient_from", None) is not None and not self.auto_state:

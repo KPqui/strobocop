@@ -748,6 +748,10 @@ class Engine:
         kt = getattr(self, "kick_t", None)
         for g in set(grid.values()):
             bg = math.floor(b / g + 1e-6) * g
+            if g <= 0.25:
+                # a quick lamp (E14) shows every change at once, with no crossfade of its own, so a grid makes
+                # fades into visible stairs: it follows the look continuously instead (hits still land on time)
+                bg = b
             # live kick envelope, sampled at this grid point (so REACT changes land on the lamp's grid too)
             tg = now - (b - bg) * spb
             kick = math.exp(-max(0.0, tg - kt) / max(0.12, spb * 0.5)) if kt and tg >= kt else 0.0

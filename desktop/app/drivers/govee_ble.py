@@ -116,7 +116,8 @@ class _Bulb:
                             pass
                         self.changed.clear()
                         # never more updates than this bulb can show (LAMP SPEED); whatever is newest after the wait is sent
-                        gap = 0.8 / max(0.5, float(self.fx.get("max_hz") or 4)) - (loop.time() - batch_t)
+                        hz = float(self.fx.get("max_hz") or {"H600C": 8, "H6008": 1}.get(self.fx.get("model"), 4))
+                        gap = 0.8 / max(0.5, hz) - (loop.time() - batch_t)
                         if gap > 0 and batch_t and not self.unlimited:
                             await asyncio.sleep(gap)
                             self.changed.clear()

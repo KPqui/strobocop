@@ -377,9 +377,19 @@ class Engine:
         return {"rate": self.TEST_RATES[min(len(self.TEST_RATES) - 1, int(el // 4))], "kind": self.test_kind,
                 "left": int(self.test_until - time.monotonic()) + 1}
 
-    def lamp_grid(self, fx, bpm):
+    # measured 2026-12-06 with LAMP TEST: every Govee bulb crossfades colour changes over ~1 s;
+    # on/off hits: the E14 (H600C) stays clean up to 8 a second, the E27 (H6008) only 1 a second
+    SPEED_DEFAULTS = {"H600C": (8, 1), "H6008": (1, 1)}
+
+    @classmethod
+    def lamp_hz(cls, fx):
+        """(hits per second, colour changes per second) this lamp can show cleanly."""
+        d = cls.SPEED_DEFAULTS.get(fx.get("model", ""), (4, 1))
+        return float(fx.get("max_hz") or d[0]), float(fx.get("colour_hz") or d[1])
+
+    def lamp_grid(self, fx, bpm, colour=False):
         """Shortest note (in beats) this lamp can follow cleanly at this tempo, from its measured speed."""
-        hz = float(fx.get("max_hz") or 4)
+        hz = self.lamp_hz(fx)[1 if colour else 0]
         for g in (0.25, 0.5, 1, 2, 4):
             if g * 60 / bpm >= 0.85 / hz:
                 return g
@@ -612,6 +622,7 @@ class Engine:
         # the look is sampled on that lamp's note grid, so every change is complete and lamps stay together
         pal = self.palette()
         grid = {f["id"]: self.lamp_grid(f, rv["bpm"]) for f in self.fixtures}
+        cgrid = {f["id"]: self.lamp_grid(f, rv["bpm"], colour=True) for f in self.fixtures}
         bq = {fid: math.floor(b / g + 1e-6) * g for fid, g in grid.items()}
         best = {f["id"]: (0.0, (0, 0, 0)) for f in self.fixtures}
         spb = 60 / rv["bpm"]
@@ -625,8 +636,23 @@ class Engine:
                 # curves (sine, swing, faded hits) run continuously: the bulb's own crossfade then smooths
                 # between updates instead of showing steps. Hits stay on the lamp's grid so they land together.
                 smooth = ly.get("form") in ("SINE", "SWING") or ly.get("soft", 0) >= 40
-                for fid, (lvl, rgb) in FXE.layer_values(ly, self.group_ids(ly.get("group")), b if smooth else bg, pal, kick).items():
+                ids = self.group_ids(ly.get("group"))
+                if not smooth:
+                    # a slow lamp can't show a pattern faster than two of its steps: it plays it in half time
+                    # (or quarter time...), so it keeps the look's character instead of freezing on one state
+                    cyc = float(ly.get("rate", 1))
+                    m = 1
+                    while cyc * m < 2 * g - 1e-6 and m < 16:
+                        m *= 2
+                    if m > 1:
+                        ly = dict(ly, rate=cyc * m)
+                vals = FXE.layer_values(ly, ids, b if smooth else bg, pal, kick)
+                for fid, (lvl, rgb) in vals.items():
                     if fid in best and grid[fid] == g and lvl >= best[fid][0]:   # HTP: highest level wins
+                        if not smooth and ly.get("colour_mode") != "FADE":
+                            # colour only switches on the lamp's (slow) colour grid; hits keep the colour they have
+                            cg = cgrid[fid]
+                            rgb = FXE.layer_values(ly, [fid] if len(ids) == 1 else ids, math.floor(b / cg + 1e-6) * cg, pal, 0)[fid][1]
                         best[fid] = (lvl, rgb)
         all_ids = [f["id"] for f in self.fixtures]
         # executors on top

@@ -317,8 +317,12 @@ async def show_loop(app):
         dark = st["rave"].get("dark", "BLACK")
         # RAVE + BLACK: brightness stays put and hits are sent as colour (one packet, true black between hits)
         test = ENGINE.testing()
-        await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
-                          keep_on=test or (rave and dark != "OFF"), unlimited=test)
+        if test and ENGINE.test_kind == "FILM":
+            h = ENGINE.film_hint
+            await DRIVER.send(frame, fast=h["fast"], keep_on=h["keep_on"], unlimited=True)
+        else:
+            await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
+                              keep_on=test or (rave and dark != "OFF"), unlimited=test)
         n += 1
         if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
             await broadcast({"type": "frame",

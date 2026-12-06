@@ -370,9 +370,55 @@ class Engine:
     def testing(self):
         return time.monotonic() < getattr(self, "test_until", 0)
 
+    # FILM TEST: a fixed 40 s script to film with the phone (lamps + this screen in the picture)
+    FILM = [("READY · FILM LAMPS + SCREEN", 3), ("A · SYNC FLASH", 1), ("B · COLOUR RED/BLUE 1/S", 6),
+            ("C · HITS 2/S", 5), ("D · HITS 4/S", 5), ("E · ALL TOGETHER 1/S", 6), ("F · SLOW FADE UP", 6),
+            ("G · DARK: 1% · BLACK · OFF", 6), ("END", 2)]
+
+    def film_section(self):
+        el = time.monotonic() - self.test_t0
+        t = 0.0
+        for name, d in self.FILM:
+            if el < t + d:
+                return name, el - t, d
+            t += d
+        return "END", 0.0, 1
+
+    def film_frame(self):
+        """(rgb for all lamps, driver hints) for the current moment of the FILM TEST."""
+        name, u, d = self.film_section()
+        W, K = (255, 255, 255), (0, 0, 0)
+        fast = {"fast": True, "keep_on": True}
+        if name.startswith("A"):
+            return (W if u < 0.3 else K), fast
+        if name.startswith("B"):
+            return ((255, 0, 0) if int(u) % 2 == 0 else (0, 0, 255)), fast
+        if name.startswith("C"):
+            return (W if (u * 2) % 1 < 0.5 else K), fast
+        if name.startswith("D"):
+            return (W if (u * 4) % 1 < 0.5 else K), fast
+        if name.startswith("E"):
+            return (W if u % 1 < 0.25 else K), fast
+        if name.startswith("F"):
+            return tuple(255 * (u / d) ** 2.2 for _ in range(3)), {"fast": False, "keep_on": True}
+        if name.startswith("G"):                     # white 0.5 s before each dark state, to see where it goes
+            k = int(u // 2)
+            if u % 2 < 0.5:
+                return W, fast
+            if k == 0:
+                return (2.6, 2.6, 2.6), {"fast": False, "keep_on": True}       # dimmest brightness step
+            if k == 1:
+                return K, {"fast": True, "keep_on": True}                    # colour black
+            return K, {"fast": False, "keep_on": False}                       # switched off
+        return K, fast
+
     def test_info(self):
         if not self.testing():
             return None
+        if self.test_kind == "FILM":
+            name, u, d = self.film_section()
+            return {"kind": "FILM", "section": name, "t": round(time.monotonic() - self.test_t0, 1),
+                    "left": int(self.test_until - time.monotonic()) + 1, "rate": 0}
         el = time.monotonic() - self.test_t0
         return {"rate": self.TEST_RATES[min(len(self.TEST_RATES) - 1, int(el // 4))], "kind": self.test_kind,
                 "left": int(self.test_until - time.monotonic()) + 1}
@@ -404,6 +450,13 @@ class Engine:
                 self.test_t0 = time.monotonic()
                 self.test_kind = "HIT" if name == "TEST HIT" else "COLOUR"
                 self.test_until = self.test_t0 + 4 * len(self.TEST_RATES)
+        elif name == "FILM TEST":
+            if self.testing():
+                self.test_until = 0
+            else:
+                self.test_t0 = time.monotonic() + 0.0
+                self.test_kind = "FILM"
+                self.test_until = self.test_t0 + sum(d for _, d in self.FILM)
         elif name in ("STAB", "DROP"):
             self.exec[name] = b
             if name == "DROP":
@@ -450,6 +503,9 @@ class Engine:
             return {f["id"]: (0, 0, 0) for f in self.fixtures}
         if time.monotonic() < self.flash_until:
             return {f["id"]: (255, 255, 255) for f in self.fixtures}
+        if self.testing() and self.test_kind == "FILM":
+            c, self.film_hint = self.film_frame()
+            return {f["id"]: c for f in self.fixtures}
         if self.testing():                     # steps 1..8 changes a second: shows where each lamp stops keeping up
             ti = self.test_info()
             flip = int((time.monotonic() - self.test_t0) * ti["rate"]) % 2

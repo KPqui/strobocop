@@ -151,6 +151,7 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
       <span class="lbl">LAMP TEST · STEPS 1 → 8 CHANGES A SECOND, 4 S EACH (TAP AGAIN TO STOP)</span>
       <div class="grid" style="grid-template-columns:1fr 1fr"><button class="b" id="testCol">RED / BLUE</button><button class="b" id="testHit">WHITE / BLACK</button></div>
       <div class="ro" id="testNow" style="text-align:center;min-height:22px"></div>
+      <button class="b" id="testFilm" style="min-height:44px;color:#FFB000">🎥 FILM TEST · 40 S SCRIPT TO FILM AND SEND TO CLAUDE</button>
     </div>
 
     <div class="panel" id="editor">
@@ -201,6 +202,12 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
     <div class="panel"><span class="lbl">PHONE REMOTE · OPEN ON YOUR PHONE (SAME WI-FI)</span><span id="phone"></span></div>
   </aside>
 </main>
+<div id="filmOv" class="hide" style="position:fixed;inset:0;background:#050607;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px">
+  <div id="filmSec" style="font:900 44px var(--mono);color:#FFB000;text-align:center"></div>
+  <div id="filmBox" style="width:260px;height:260px;border:4px solid #3A4552;background:#000"></div>
+  <div id="filmT" style="font:28px var(--mono);color:#8796A5"></div>
+  <button class="b" id="filmStop">STOP</button>
+</div>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -504,6 +511,8 @@ function buildStatic(){
   $('snappy').onclick = () => set(['snappy'], !S.snappy);
   $('testCol').onclick = () => send({op:'hit', name:'TEST COLOUR'});
   $('testHit').onclick = () => send({op:'hit', name:'TEST HIT'});
+  $('testFilm').onclick = () => send({op:'hit', name:'FILM TEST'});
+  $('filmStop').onclick = () => send({op:'hit', name:'FILM TEST'});
   $('bpmMode').onclick = () => set(['rave','bpm_lock'], !S.rave.bpm_lock);
   $('dI').oninput = e => dApply({intensity:+e.target.value});
   [['mPer','period'],['mDep','depth'],['mSpr','spread'],['mRat','ratio'],['mIdx','index'],['mSts','step_s'],['mHit','hits'],['mStp','steps']]
@@ -574,7 +583,11 @@ function connect(){
       const own = !!m.sundown_owns; $('master').disabled = own; $('master').style.opacity = own ? .35 : 1;
       $('masterLbl').textContent = own ? 'MASTER · OFF WHILE SUNDOWN SETS THE BRIGHTNESS' : 'MASTER';
       document.querySelectorAll('[data-ex]').forEach(b => { const a = (m.execs||[]).includes(b.dataset.ex) || (b.dataset.ex === 'BLACKOUT' && m.blackout); b.style.background = a ? b.style.color : ''; b.style.outline = a ? '3px solid #F2F6FA' : ''; });
-      $('testNow').textContent = m.test ? `NOW ${m.test.rate} CHANGES/S · ${m.test.left} S LEFT · ${m.test.kind === 'HIT' ? 'clean = full white and real black' : 'clean = pure red and pure blue, no purple'}` : '';
+      const film = m.test && m.test.kind === 'FILM';
+      $('filmOv').classList.toggle('hide', !film);
+      if (film) { $('filmSec').textContent = m.test.section; $('filmT').textContent = 'T = ' + m.test.t.toFixed(1) + ' S';
+        const c0 = Object.values(m.rgb)[0]; $('filmBox').style.background = c0; }
+      $('testNow').textContent = film ? '' : m.test ? `NOW ${m.test.rate} CHANGES/S · ${m.test.left} S LEFT · ${m.test.kind === 'HIT' ? 'clean = full white and real black' : 'clean = pure red and pure blue, no purple'}` : '';
       for (const [id,ms] of Object.entries(m.lag || {})) { const el = $('st_'+id); if (el) el.textContent += ' · ' + ms + ' ms'; }
       $('link').textContent = on + '/' + Object.keys(m.status||{}).length;
     }

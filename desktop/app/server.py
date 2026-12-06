@@ -349,7 +349,17 @@ async def ws_handler(request):
                     au["device"], au["channel"] = m.get("device"), m.get("channel")
                     _dirty["t"] = time.monotonic()
                 src = m["value"]
+                # lamp delay is kept per source: PC sound is heard before it leaves the speakers,
+                # a mic hears it after the room, so each needs its own setting
+                rv = ENGINE.state["rave"]
+                lat = rv.setdefault("latency_by_source", {})
+                if AUDIO.source:
+                    lat[AUDIO.source] = rv.get("latency", 60)
+                if src in lat:
+                    rv["latency"] = lat[src]
+                _dirty["t"] = time.monotonic()
                 AUDIO.set_source(src, au.get("device"), au.get("channel"))
+                await broadcast({"type": "state", "state": ENGINE.state})
                 await broadcast({"type": "source", "source": src, "audio": au})
             elif op == "phone_bass":
                 DET.feed_bass(float(m["value"]))

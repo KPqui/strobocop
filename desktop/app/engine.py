@@ -348,6 +348,12 @@ class Engine:
             self.state["rave"]["bpm"] = float(bpm)
         b = self.beat_now(when)
         err = b - round(b)                        # how far the kick is from a quarter note, in beats
+        if not self.state["rave"].get("bpm_lock"):
+            # AUTO: the beat finder places the beat from the whole last 8 s; single kicks (or hi-hats the
+            # kick detector mistakes for kicks) only nudge a little and never make the clock jump
+            if abs(err) < 0.15:
+                self.beat -= err * 0.1
+            return
         if abs(err) < 0.2:
             self.beat -= err * 0.3
             self.misses = 0
@@ -365,7 +371,7 @@ class Engine:
         b = self.beat_now(when)
         err = b - round(b)
         if abs(err) < 0.45:
-            self.beat -= err * 0.5
+            self.beat -= err * 0.2
 
     def tap(self):
         """TAP = 'this is beat one'. Tapping several times also sets the tempo (and switches to MANUAL)."""
@@ -1021,7 +1027,9 @@ class Engine:
             fr = b - math.floor(b)
             for fid in all_ids:
                 quick = grid[fid] <= 0.5
-                best[fid] = (max(0.0, 1 - fr / 0.18) if quick else 0.0, (255, 255, 255))
+                # a hard on/off flash (not a short fade): a lamp that only takes ~8 changes a second
+                # would otherwise catch the fade at random points and look uneven
+                best[fid] = (1.0 if quick and fr < 0.4 else 0.0, (255, 255, 255))
         lo, hi = rv.get("floor", 0) / 100, rv.get("ceiling", 100) / 100
         out = {}
         for fid, (lvl, rgb) in best.items():

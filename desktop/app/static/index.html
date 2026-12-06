@@ -158,8 +158,9 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
    <div class="card" id="phraseCard">
     <div class="row"><span class="lbl" id="phraseLbl">PHRASE</span><b class="ro" id="rotLeft" style="font-size:13px"></b></div>
     <div style="display:flex;gap:14px;align-items:center">
-     <svg width="124" height="124" viewBox="0 0 124 124" role="img" aria-label="phrase progress" style="flex:none">
-      <circle cx="62" cy="62" r="52" fill="none" stroke="#1C242C" stroke-width="12"></circle>
+     <svg id="ringSvg" width="124" height="124" viewBox="0 0 124 124" role="img" aria-label="phrase progress, pumps on every beat" style="flex:none;overflow:visible">
+      <circle id="ringKick" cx="62" cy="62" r="40" fill="#FFB000" opacity="0"></circle>
+      <circle id="ringBase" cx="62" cy="62" r="52" fill="none" stroke="#1C242C" stroke-width="12"></circle>
       <circle id="ringArc" cx="62" cy="62" r="52" fill="none" stroke="#FF3B30" stroke-width="12" stroke-dasharray="0 327" transform="rotate(-90 62 62)"></circle>
       <text id="ringTxt" x="62" y="62" text-anchor="middle" fill="#E8EEF2" font-family="Consolas,monospace" font-size="30" font-weight="700">-</text>
       <text x="62" y="84" text-anchor="middle" fill="#8A97A3" font-family="Consolas,monospace" font-size="11">BARS LEFT</text>
@@ -866,6 +867,14 @@ function onFrame(m){
   $('syncBtn').textContent = m.sync ? 'CLOSE SYNC TOOL' : 'SYNC TOOL · GET THE HITS ON THE KICK';
   if (m.sync && S) $('syncInfo').textContent = 'LAMP DELAY ' + (S.rave.latency ?? 60) + ' MS · NEXT STEP ' + m.sync.step + ' MS';
   const b = m.beat || 0, inBar = Math.floor(((b % 4) + 4) % 4);
+  { // the ring pumps on every beat of the clock (red on the 1); the inner glow flashes on every kick it hears
+    const fr = b - Math.floor(b), p = Math.max(0, 1 - fr / 0.3);
+    $('ringSvg').style.transform = 'scale(' + (1 + 0.09 * p * p).toFixed(3) + ')';
+    $('ringBase').setAttribute('stroke', p > 0 ? `rgba(${inBar ? '255,176,0' : '255,59,48'},${(0.15 + 0.85 * p * p).toFixed(2)})` : '#1C242C');
+    if (m.kicks !== undefined && m.kicks !== window._lastKicks) { window._kickT = performance.now(); window._lastKicks = m.kicks; }
+    const kp = Math.max(0, 1 - (performance.now() - (window._kickT || 0)) / 180);
+    $('ringKick').setAttribute('opacity', (0.35 * kp).toFixed(2));
+  }
   [...$('beatPips').children].forEach((el, i) => el.style.cssText = `width:12px;height:12px;border-radius:50%;background:${i === inBar ? (i ? '#FFB000' : '#FF3B30') : '#1C242C'}`);
   if (S && S.mode === 'rave') {
     const ar = S.rave.arrange || {}, ro = S.rave.rotate || {};

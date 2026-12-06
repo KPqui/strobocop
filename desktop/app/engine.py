@@ -92,6 +92,7 @@ def default_state():
             "rotate": {"on": False, "looks": [], "palettes": [], "bars": 16, "order": "NEXT"},
             # AUTO DJ: follows the set by itself. No beat for N bars (breakdown) -> ambient look;
             # kicks back (the drop) -> the look from before, at once; silence -> slow fade to dark
+            "arrange": {"on": False, "loop": True, "steps": []},
             "auto": {"on": True, "ambient_bars": 2, "ambient_look": "TIDE", "fade_bars": 16, "drop_hit": True},
         },
     }
@@ -478,12 +479,12 @@ class Engine:
                 self.test_t0 = time.monotonic() + 0.0
                 self.test_kind = "FILM"
                 self.test_until = self.test_t0 + sum(d for _, d in self.FILM)
-        elif name in ("STAB", "DROP"):
+        elif name == "STAB":
             self.exec[name] = b
-            if name == "DROP":
-                self.exec.pop("BUILD", None)
-                self.exec.pop("STROBE", None)
-                self.next_colour()
+        elif name == "DROP":                         # lands on the next 1 (pressed just after a 1: on that one)
+            self.drop_at = self.next_one(b)
+        elif name == "BUILD" and "BUILD" not in self.exec:
+            self.exec["BUILD"] = self.next_one(b)    # starts on a 1, runs 8 bars, the drop lands on the 1 after
         elif name in ("BUILD", "STROBE"):
             if name in self.exec:
                 self.exec.pop(name)
@@ -497,6 +498,28 @@ class Engine:
             self.flash_until = time.monotonic() + 0.12
         elif name == "BLACKOUT":
             self.state["blackout"] = not self.state["blackout"]
+
+    @staticmethod
+    def next_one(b, grace=0.35):
+        """The beat number of the next bar's 1; a press up to a third of a beat late still counts for the 1 just gone."""
+        last = math.floor(b / 4 + 1e-6) * 4
+        return last if b - last < grace else last + 4
+
+    def _fire_drop(self, at):
+        self.drop_at = None
+        self.exec.pop("BUILD", None)
+        self.exec.pop("STROBE", None)
+        self.exec["DROP"] = at
+        self.next_colour()
+        # the drop is the 1 of a new phrase: bar count and rotation start again from here
+        target = math.ceil(at / 64 - 1e-6) * 64
+        self.beat += target - at
+        self.exec["DROP"] = target
+        rv = self.state["rave"]
+        if getattr(self, "rot_next", None) is not None:
+            self.rot_next = target + 4 * max(1, int((rv.get("rotate") or {}).get("bars", 16)))
+        self._arr_drop(target)
+        return target
 
     def next_colour(self):
         rv = self.state["rave"]
@@ -702,10 +725,28 @@ class Engine:
         colours (green in the page), then cue the following ones. A cue set by hand wins until it has played."""
         rv = self.state["rave"]
         ro = rv.get("rotate") or {}
+        span = 4 * max(1, int(ro.get("bars", 16)))
         if not ro.get("on") or not (ro.get("looks") or ro.get("palettes")):
             self.rot_next = None
+            # no rotation: a look cued by hand (green) plays on the next phrase line, or now with GO NOW
+            cue = ro.get("cue") or {}
+            if not cue.get("manual"):
+                self.cue_at = None
+                return
+            if getattr(self, "cue_at", None) is None:
+                self.cue_at = (math.floor(b / span + 1e-6) + 1) * span
+            if getattr(self, "rot_go", False) or b >= self.cue_at:
+                names = [p["name"] for p in FXE.PRESETS]
+                if cue.get("look") in names:
+                    rv["preset"] = cue["look"]
+                    rv["layers"] = [dict(x) for x in FXE.PRESETS[names.index(cue["look"])]["layers"]]
+                if isinstance(cue.get("palette"), int) and 0 <= cue["palette"] < len(rv.get("palettes", [])):
+                    rv["palette"] = cue["palette"]
+                ro["cue"] = None
+                rv["rotate"] = ro
+                self.cue_at, self.rot_go, self.rot_changed = None, False, True
             return
-        span = 4 * max(1, int(ro.get("bars", 16)))
+        self.cue_at = None
         nxt = getattr(self, "rot_next", None)
         names = [p["name"] for p in FXE.PRESETS]
         looks = [x for x in ro.get("looks", []) if x in names]
@@ -777,6 +818,7 @@ class Engine:
             ro = rv.get("rotate") or {}
             if getattr(self, "rot_next", None) is not None:
                 self.rot_next = target + 4 * max(1, int(ro.get("bars", 16)))
+            self._arr_drop(target)
             if au.get("drop_hit", True):
                 self.hit("WHITE HIT")
         if getattr(self, "ambient_from", None) is not None and not self.auto_state:
@@ -799,13 +841,60 @@ class Engine:
             self.ambient_from = None
         self.rot_changed = True
 
+    def _arr_apply(self, i):
+        rv = self.state["rave"]
+        st = rv["arrange"]["steps"][i]
+        names = [p["name"] for p in FXE.PRESETS]
+        if st.get("look") in names:
+            rv["preset"] = st["look"]
+            rv["layers"] = [dict(x) for x in FXE.PRESETS[names.index(st["look"])]["layers"]]
+        if isinstance(st.get("palette"), int) and 0 <= st["palette"] < len(rv.get("palettes", [])):
+            rv["palette"] = st["palette"]
+        self.arr_pos = i
+        self.rot_changed = True
+
+    def _arrange(self, b):
+        """ARRANGE: a sequence of sections (look + colours + length in bars), played in order like a sequencer.
+        Starts on the bar it is switched on in; loops at the end."""
+        ar = self.state["rave"].get("arrange") or {}
+        steps = ar.get("steps") or []
+        if not ar.get("on") or not steps:
+            self.arr_pos = None
+            return False
+        if getattr(self, "arr_pos", None) is None or self.arr_pos >= len(steps):
+            self.arr_start = math.floor(b / 4 + 1e-6) * 4
+            self._arr_apply(0)
+        while b >= self.arr_start + 4 * max(1, int(steps[self.arr_pos].get("bars", 16))):
+            self.arr_start += 4 * max(1, int(steps[self.arr_pos].get("bars", 16)))
+            if self.arr_pos + 1 >= len(steps) and not ar.get("loop", True):
+                self.arr_start = b
+                break
+            self._arr_apply((self.arr_pos + 1) % len(steps))
+        return True
+
+    def _arr_drop(self, at):
+        """A drop jumps the arrangement to its next section marked DROP (if there is one)."""
+        ar = self.state["rave"].get("arrange") or {}
+        steps = ar.get("steps") or []
+        if not ar.get("on") or getattr(self, "arr_pos", None) is None:
+            return
+        n = len(steps)
+        for k in range(1, n + 1):
+            i = (self.arr_pos + k) % n
+            if steps[i].get("drop"):
+                self.arr_start = at
+                self._arr_apply(i)
+                return
+
     def _rave(self):
         rv = self.state["rave"]
         now = time.monotonic()
         b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60   # run ahead of the lamps' lag
         ag = self._auto(now)
         if getattr(self, "ambient_from", None) is None:
-            self._rotate(b)                       # the rotation waits while AUTO DJ holds the ambient look
+            # ARRANGE (sequencer) wins over ROTATION; both wait while AUTO DJ holds the ambient look
+            if not self._arrange(b):
+                self._rotate(b)
         self.step = int(math.floor(b * 4)) % 16
         # Each lamp gets changes only as often as it can really follow (its measured speed, see LAMPS):
         # the look is sampled on that lamp's note grid, so every change is complete and lamps stay together
@@ -849,12 +938,16 @@ class Engine:
                         best[fid] = (lvl, rgb)
         all_ids = [f["id"] for f in self.fixtures]
         # executors on top
-        if "BUILD" in self.exec:                     # riser: strobe doubles in speed every 2 bars, 8 bars
+        if getattr(self, "drop_at", None) is not None and b >= self.drop_at:
+            self._fire_drop(self.drop_at)
+            b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60
+            bq = {fid: math.floor(b / g + 1e-6) * g for fid, g in grid.items()}
+        if "BUILD" in self.exec and b >= self.exec["BUILD"]:   # riser: strobe doubles in speed every 2 bars, 8 bars
             u = b - self.exec["BUILD"]
             if u >= 32:
-                self.exec.pop("BUILD")
-                self.exec["DROP"] = b
-                self.next_colour()
+                self._fire_drop(self.exec["BUILD"] + 32)
+                b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60
+                bq = {fid: math.floor(b / g + 1e-6) * g for fid, g in grid.items()}
             else:
                 rate = [2, 1, 0.5, 0.25][min(3, int(u // 8))]       # one on/off cycle: half bar ... 1/16
                 lvl = 0.35 + 0.65 * u / 32
@@ -871,6 +964,8 @@ class Engine:
         for name, length in (("STAB", 1.0), ("DROP", 4.0)):
             if name in self.exec:
                 u = (max(bq.values()) - self.exec[name]) / length
+                if u < 0:
+                    continue
                 if u >= 1:
                     self.exec.pop(name)
                     continue

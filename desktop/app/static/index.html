@@ -3,71 +3,118 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0A0C0F">
+<meta name="theme-color" content="#07090B">
 <title>STROBOCOP</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
-/* Fonts are local system fallbacks on purpose: the page works with no internet. Pixel fonts come in the UI pass. */
-:root{--bg:#0A0C0F;--p1:#11151A;--p2:#151A20;--p3:#1C232B;--hi:#3A4552;--lo:#050607;--line:#2A333D;--tx:#D8E2EA;--mu:#8796A5;
-  --cy:#35E0FF;--mg:#FF2E88;--am:#FFB000;--li:#9DFF3A;--red:#FF4A3D;--mono:ui-monospace,Consolas,monospace}
+/* No web fonts on purpose: the app works with no internet. */
+:root{--bg:#07090B;--p1:#0D1115;--p2:#11161B;--p3:#16202A;--line:#1C242C;--hi:#3A444D;--lo:#050607;--tx:#E8EEF2;--mu:#8A97A3;
+  --cy:#35E0FF;--mg:#FF2E88;--am:#FFB000;--vi:#7A5CFF;--red:#FF3B30;--grn:#2EE06A;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font:600 14px/1.3 system-ui,sans-serif;
-  background-image:repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 3px)}
-header{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:12px 16px;background:var(--p2);border-bottom:3px solid var(--lo)}
-h1{margin:0;font:900 22px/1 var(--mono);letter-spacing:3px;color:var(--cy);text-shadow:3px 3px 0 #0E4B5A}
+body{margin:0;background:var(--bg);color:var(--tx);font:600 14px/1.3 "Segoe UI",system-ui,sans-serif}
+button{font-family:inherit}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line)}
+h1{margin:0;font:900 22px/1 var(--mono);letter-spacing:4px;color:var(--am)}
+.seg{display:flex;gap:3px;background:var(--p2);padding:3px;border-radius:8px}
+.seg button{min-height:40px;padding:0 16px;border:0;border-radius:6px;background:transparent;color:#B9C4CE;font:800 13px var(--mono);letter-spacing:1px;cursor:pointer}
+.seg button.on{background:var(--c,#FFB000);color:var(--lo)}
 .ro{font:20px/1 var(--mono);color:var(--am)}
 .mu{color:var(--mu)}
-.tabs{display:flex;border:2px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi)}
-.tabs button{width:100px;height:40px;border:0;background:var(--p3);color:var(--mu);font:800 12px var(--mono);letter-spacing:2px;cursor:pointer}
-.tabs button.on.direct{background:var(--cy);color:var(--lo)}.tabs button.on.mood{background:var(--am);color:var(--lo)}.tabs button.on.rave{background:var(--mg);color:var(--lo)}
-main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;padding:14px 16px}
-@media (max-width:820px){main{grid-template-columns:1fr}}
-.panel{background:var(--p1);border:2px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);padding:12px;display:flex;flex-direction:column;gap:10px}
 .lbl{font:11px var(--mono);letter-spacing:2px;color:var(--mu)}
-.stage{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:18px 10px;background:var(--lo)}
-.fx{display:flex;flex-direction:column;align-items:center;gap:8px;font:13px var(--mono);color:var(--mu);text-align:center}
-.fx i{width:52px;height:52px;clip-path:polygon(25% 0,75% 0,100% 25%,100% 75%,75% 100%,25% 100%,0 75%,0 25%)}
-.grid{display:grid;gap:4px}
-.b{min-height:40px;border:2px solid var(--line);background:var(--p3);color:var(--tx);font:700 12px system-ui;cursor:pointer;padding:0 6px}
+.card{background:var(--p1);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.grid{display:grid;gap:6px}
+.b{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--p2);color:var(--tx);font:700 12px system-ui;cursor:pointer;padding:0 8px}
 .b.on{color:var(--lo)}
-.layer{display:flex;align-items:center;gap:8px;border:2px solid var(--line);background:var(--p2);padding:6px 8px;cursor:pointer}
-.layer.sel{border-color:var(--c)}
-.layer .n{font:20px var(--mono);color:var(--c);width:34px}
 input[type=range]{width:100%;accent-color:var(--am);height:28px}
-.row{display:flex;justify-content:space-between;align-items:baseline}
-.ex{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.ex button{height:56px;border:2px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);background:var(--p3);font:800 13px system-ui;cursor:pointer}
-.meter{height:10px;background:var(--lo);border:1px solid var(--hi)}.meter i{display:block;height:100%;background:var(--mg);width:0}
-#phone{font:12px var(--mono);color:var(--mu);word-break:break-all}
+select,input[type=number],input[type=time]{font:14px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi);border-radius:6px;padding:6px}
 .hide{display:none!important}
+.view{padding:16px 18px;display:flex;flex-direction:column;gap:16px}
+.cols{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:16px}
+.side{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:16px}
+/* PLAY */
+.stage{display:flex;justify-content:space-around;align-items:flex-end;gap:10px;min-height:210px;padding:10px 0}
+.fx{display:flex;flex-direction:column;align-items:center;gap:10px;font:12px var(--mono);color:var(--mu);text-align:center}
+.fx i{width:min(120px,16vw);height:min(120px,16vw);border-radius:50%;background:#11161B;transition:background .06s}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.tile{min-height:84px;border-radius:10px;border:2px solid var(--line);background:var(--p2);color:var(--tx);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:10px 4px 8px;gap:8px;font:800 11px/1.15 system-ui}
+.tile .dots{display:flex;gap:5px;height:12px}
+.tile .dots i{width:12px;height:12px;border-radius:50%}
+.tile.now{border-color:var(--red);box-shadow:0 0 0 1px var(--red) inset}
+.tile.next{border-color:var(--grn);box-shadow:0 0 0 1px var(--grn) inset}
+.pals{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.pal{min-height:52px;border-radius:10px;border:2px solid var(--line);background:var(--p2);color:var(--tx);cursor:pointer;padding:6px;display:flex;flex-direction:column;gap:5px;font:800 10px system-ui}
+.pal span{display:flex;height:14px;border-radius:3px;overflow:hidden}.pal span i{flex:1}
+.pal.now{border-color:var(--red)}.pal.next{border-color:var(--grn)}
+.pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.pads button{min-height:64px;border-radius:10px;border:1px solid var(--line);border-top:4px solid var(--c);background:var(--p1);color:var(--tx);font:800 12px system-ui;cursor:pointer;padding:0 4px}
+.pads button.act{background:var(--c);color:var(--lo)}
+.nowcard{border:2px solid var(--red);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.nextcard{border:2px solid var(--grn);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.sw{display:flex;gap:3px}.sw i{width:26px;height:8px;border-radius:2px}
+.badge{border-radius:8px;padding:10px 12px;font:800 13px var(--mono);letter-spacing:1px;background:#0E1A12;color:var(--grn);border:1px solid #1E3A2A}
+@keyframes kHit{0%{opacity:1}30%{opacity:.08}100%{opacity:.08}}
+@keyframes kGate{0%,45%{opacity:1}50%,100%{opacity:.08}}
+@keyframes kWave{0%,100%{opacity:.1}50%{opacity:1}}
+@keyframes kFlick{0%{opacity:1}12%{opacity:.08}40%{opacity:.08}52%{opacity:.85}64%{opacity:.08}100%{opacity:.08}}
+/* SETUP */
+.nav{flex:1 1 220px;display:flex;flex-direction:column;gap:6px}
+.nav button{min-height:50px;text-align:left;padding:0 14px;border-radius:10px;border:1px solid var(--line);border-left:4px solid var(--c);background:var(--p1);color:var(--tx);font:800 14px system-ui;cursor:pointer}
+.nav button.on{background:var(--p3)}
+.layer{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;background:var(--p2);padding:6px 8px;cursor:pointer}
+.layer.sel{border-color:var(--c);box-shadow:0 0 0 1px var(--c) inset}
+.layer .n{font:18px var(--mono);color:var(--c);width:30px}
+.meter{height:12px;background:var(--lo);border-radius:4px;overflow:hidden}.meter i{display:block;height:100%;background:linear-gradient(90deg,#1E3A2A,var(--grn));width:0}
+.lane{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px}
+.blk{flex:none;min-height:86px;border-radius:8px;border:2px solid var(--line);background:var(--p2);color:var(--tx);cursor:pointer;padding:8px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;font:800 11px system-ui}
+.blk.sel{outline:2px solid var(--am);outline-offset:2px}.blk.now{border-color:var(--red)}.blk.next{border-color:var(--grn)}
+.help{font:12px/1.4 system-ui;color:var(--mu)}
+#phone{font:12px var(--mono);color:var(--mu);word-break:break-all}
 </style>
 </head>
 <body>
 <header>
   <h1>STROBOCOP</h1>
-  <span class="mu" style="font:12px var(--mono)">v<span id="ver">-</span> · <span id="drv">-</span></span>
-  <div class="tabs"><button class="direct" data-mode="direct">DIRECT</button><button class="mood" data-mode="mood">SUNDOWN</button><button class="rave" data-mode="rave">RAVE</button></div>
-  <button class="b" id="sdAuto" style="min-height:34px" title="SUNDOWN takes over the lamps every evening, whatever mode you are in">☾ SUNDOWN OFF</button>
-  <span class="mu" id="sdState" style="font:12px var(--mono)"></span>
+  <div class="seg" id="views"><button data-view="play" style="--c:#FFB000">PLAY</button><button data-view="setup" style="--c:#FFB000">SETUP</button></div>
+  <div class="seg tabs"><button data-mode="direct" style="--c:#35E0FF">DIRECT</button><button data-mode="mood" style="--c:#FF8A2A">☾ SUNDOWN</button><button data-mode="rave" style="--c:#FF2E88">RAVE</button></div>
+  <button class="b" id="sdAuto" title="SUNDOWN takes over the lamps every evening, whatever mode you are in">☾ AUTO OFF</button>
+  <span class="mu" id="sdState" style="font:11px var(--mono)"></span>
   <span style="flex:1"></span>
-  <span class="mu" style="display:flex;align-items:center;gap:6px">BPM
-    <input id="bpm" type="number" step="0.5" min="40" max="220" aria-label="tempo in BPM" style="width:84px;font:20px var(--mono);color:var(--am);background:var(--lo);border:1px solid var(--hi);padding:2px 4px">
-    <button class="b" id="tap" style="min-height:34px">TAP</button>
-    <button class="b" id="bpmMode" style="min-height:34px" title="AUTO follows the music, MANUAL keeps your tempo">AUTO</button></span>
-  <span class="mu">LINK <b class="ro" id="link">--</b></span>
+  <span style="display:flex;align-items:center;gap:6px">
+    <input id="bpm" type="number" step="0.5" min="40" max="220" aria-label="tempo in BPM" style="width:118px;font:26px var(--mono);font-weight:700;color:var(--am);background:transparent;border:0;text-align:right">
+    <span class="lbl">BPM</span>
+    <button class="b" id="bpmMode" title="AUTO follows the music, MANUAL keeps your tempo">AUTO</button>
+    <button class="b" id="tap" title="optional: tap on beat one; 3+ taps set the tempo">TAP</button></span>
+  <span id="beatPips" style="display:flex;gap:4px" aria-label="beat in the bar"><i></i><i></i><i></i><i></i></span>
+  <span class="lbl">LAMPS <b class="ro" id="link" style="font-size:14px">--</b></span>
+  <span class="lbl">v<span id="ver">-</span> · <span id="drv">-</span></span>
 </header>
 
-<main>
-  <section style="display:flex;flex-direction:column;gap:14px;min-width:0">
-    <div class="panel">
-      <div class="row"><span class="lbl">STAGE</span><span class="lbl" id="stepLbl"></span></div>
-      <div class="stage" id="stage"></div>
-    </div>
+<!-- ================= PLAY ================= -->
+<div class="view" id="viewPlay">
+ <div class="cols">
+  <div class="main">
+   <div class="card">
+    <div class="row"><span class="lbl">STAGE</span><span class="lbl" id="stepLbl"></span></div>
+    <div class="stage" id="stage"></div>
+   </div>
 
-    <div class="panel" id="directPanel">
+   <div class="card" id="playRave">
+    <div class="row"><span class="lbl">LOOKS · <span id="tapHint">TAP = PLAY NOW</span></span>
+      <span class="seg" id="tapModes"><button data-tap="0" style="--c:#FF3B30">PLAY NOW</button><button data-tap="1" style="--c:#2EE06A">CUE NEXT</button></span></div>
+    <span class="lbl" style="color:#9C86FF">DEEP</span>
+    <div class="tiles" id="presetsDeep"></div>
+    <span class="lbl" style="color:#FF5FA4">DRIVE</span>
+    <div class="tiles" id="presetsDrive"></div>
+    <div class="help" id="presetNote"></div>
+    <span class="lbl">COLOURS</span>
+    <div class="pals" id="playPals"></div>
+   </div>
+
+   <div class="card" id="directPanel">
       <div class="row"><span class="lbl">DIRECT · PICK LAMPS, THEN A COLOUR</span></div>
       <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr))" id="dTarget"></div>
-      <span class="lbl">COLOUR</span>
       <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="dSwatch"></div>
       <div class="row"><span>White · colour temperature</span><b class="ro" id="dKV"></b></div>
       <input type="range" id="dK" min="2000" max="9000" step="100">
@@ -91,143 +138,202 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
         <div class="row" data-for="EUCLID" data-sync="1"><span>Step length</span><b class="ro" id="mSbV"></b></div>
         <div class="grid" data-for="EUCLID" data-sync="1" style="grid-template-columns:repeat(9,minmax(0,1fr))" id="mSb"></div>
       </div>
-    </div>
+   </div>
 
-    <div class="panel" id="ravePanel">
-      <div class="row"><span class="lbl" style="color:#7A5CFF">DEEP · MOODY, DRIFTING, ON THE BEAT</span><span class="lbl" id="presetKind"></span></div>
-      <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="presetsDeep"></div>
-      <span class="lbl" style="color:#FF2E88">DRIVE · PERCUSSIVE, FOR DANCING</span>
-      <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="presetsDrive"></div>
-      <div class="mu" id="presetNote" style="font-size:13px;min-height:2.6em"></div>
-      <div class="row"><span class="lbl" style="color:#2EE06A">AUTO DJ · FOLLOWS THE SET: BREAKDOWN → AMBIENT, DROP → BACK, SILENCE → FADE OUT</span><b class="ro" id="autoState"></b></div>
-      <div class="row" style="flex-wrap:wrap;gap:6px"><button class="b" id="autoOn" style="min-width:110px">AUTO DJ</button>
-        <span class="mu" style="font-size:12px">ambient after no beat for</span><span class="grid" style="grid-template-columns:repeat(4,64px)" id="autoAmb"></span>
-        <span class="mu" style="font-size:12px">fade out over</span><span class="grid" style="grid-template-columns:repeat(3,64px)" id="autoFade"></span>
-        <button class="b" id="autoHit">FLASH ON DROP</button></div>
-      <span class="mu" style="font-size:12px">Ambient look:</span>
-      <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="autoLook"></div>
-      <div class="row"><span class="lbl" style="color:#35E0FF">ROTATION · PICK LOOKS + COLOURS, THEY TAKE TURNS ON THE PHRASE</span><b class="ro" id="rotLeft"></b></div>
-      <div class="row" style="flex-wrap:wrap;gap:6px"><button class="b" id="rotOn" style="min-width:110px">ROTATION OFF</button>
-        <span class="grid" style="grid-template-columns:repeat(5,64px)" id="rotBars"></span>
-        <span class="grid" style="grid-template-columns:repeat(2,96px)" id="rotOrder"></span></div>
-      <div class="row" style="gap:6px"><span class="mu" style="font-size:12px"><b style="color:#FF3B30">● RED = PLAYING</b> · <b style="color:#2EE06A">▶ GREEN = NEXT</b> · bright outline = in the rotation</span><span class="grid" style="grid-template-columns:repeat(3,auto);gap:6px" id="rotMode"></span></div>
-      <span class="mu" style="font-size:12px">Looks in the rotation:</span>
-      <div class="grid" style="grid-template-columns:repeat(6,minmax(0,1fr))" id="rotLooks"></div>
-      <span class="mu" style="font-size:12px">Colours in the rotation:</span>
-      <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr))" id="rotPals"></div>
-      <div class="row"><span class="lbl">PALETTE · COLOURS ARE SEPARATE FROM THE LOOK</span><span class="lbl">TAP A COLOUR, THEN USE THE WHEEL</span></div>
-      <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr))" id="palettes"></div>
-      <div style="display:flex;gap:6px;align-items:stretch" id="palSlots"></div>
-      <div class="row"><span class="lbl">LAYERS · HIGHEST LEVEL WINS (HTP)</span><span style="display:flex;gap:6px"><button class="b" id="lyAdd">+ LAYER</button><button class="b" id="lyDel">DELETE</button></span></div>
-      <div id="layers" class="grid"></div>
-      <div class="row"><span>Range · lowest level</span><b class="ro" id="rFloorV"></b></div><input type="range" id="rFloor" min="0" max="80">
-      <div class="row"><span>Range · highest level</span><b class="ro" id="rCeilV"></b></div><input type="range" id="rCeil" min="5" max="100">
-      <div class="row"><span>Between hits</span><span class="grid" style="grid-template-columns:repeat(3,120px)" id="rDark"></span></div>
-      <div class="row"><span>Lamp delay compensation <span class="mu">(show runs ahead so hits land on the beat)</span></span><b class="ro" id="latV"></b></div>
-      <input type="range" id="lat" min="0" max="300" step="5">
-    </div>
+   <div class="card" id="playMood">
+    <div class="row"><span class="lbl">☾ SUNDOWN · TONIGHT</span><span class="lbl" id="slNow2"></span></div>
+    <svg id="sunPlay" viewBox="0 0 800 200" style="width:100%;height:auto;background:#0A0D10;border-radius:8px" role="img" aria-label="tonight's light curve"></svg>
+    <div class="row" style="flex-wrap:wrap"><span class="mu" id="slPlan2" style="font:12px var(--mono)"></span>
+      <span style="display:flex;gap:6px"><button class="b" id="slGo2" style="background:#FF6A1E;color:#050607;border-color:#FF6A1E">FADE TO SLEEP</button><button class="b" id="slStop2">CANCEL</button></span></div>
+   </div>
+  </div>
 
-    <div class="panel" id="moodPanel">
-      <div class="row"><span class="lbl">SUNDOWN → SLEEP</span><span class="lbl" id="slNow"></span></div>
-      <div class="row" style="gap:8px"><button class="b" id="sdAuto2" style="flex:1;min-height:44px">SUNDOWN ACTIVE: OFF</button></div>
-      <div class="mu" style="font:12px var(--mono)" id="slPlan"></div>
-      <span class="lbl">OFFSET · THE SAME CURVE, SHIFTED AS A WHOLE</span>
-      <div class="row"><span>Overall brightness</span><b class="ro" id="slBrV"></b></div><input type="range" id="slBr" min="10" max="150" step="5">
-      <div class="row"><span>Warmth <span class="mu">(← cooler · warmer →)</span></span><b class="ro" id="slWmV"></b></div><input type="range" id="slWm" min="-100" max="100" step="5">
-      <div class="row" style="flex-wrap:wrap;gap:10px">
-        <span>Sunset <b class="ro" id="slSunset">--</b></span>
-        <label>Fade in <input type="number" id="slLead" min="0" max="180" style="width:60px;font:18px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> min before</label>
-        <label>Bedtime <input type="time" id="slBed" style="font:18px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi);padding:2px 6px"></label>
+  <div class="side">
+   <div class="card" id="phraseCard">
+    <div class="row"><span class="lbl" id="phraseLbl">PHRASE</span><b class="ro" id="rotLeft" style="font-size:13px"></b></div>
+    <div style="display:flex;gap:14px;align-items:center">
+     <svg width="124" height="124" viewBox="0 0 124 124" role="img" aria-label="phrase progress" style="flex:none">
+      <circle cx="62" cy="62" r="52" fill="none" stroke="#1C242C" stroke-width="12"></circle>
+      <circle id="ringArc" cx="62" cy="62" r="52" fill="none" stroke="#FF3B30" stroke-width="12" stroke-dasharray="0 327" transform="rotate(-90 62 62)"></circle>
+      <text id="ringTxt" x="62" y="62" text-anchor="middle" fill="#E8EEF2" font-family="Consolas,monospace" font-size="30" font-weight="700">-</text>
+      <text x="62" y="84" text-anchor="middle" fill="#8A97A3" font-family="Consolas,monospace" font-size="11">BARS LEFT</text>
+     </svg>
+     <div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
+      <div class="nowcard"><span class="lbl" style="color:#FF6B61">● NOW</span><b id="nowName" style="font-size:16px"></b><span class="sw" id="nowSw"></span></div>
+      <div class="nextcard"><span class="lbl" style="color:#2EE06A">▶ NEXT</span><b id="nextName" style="font-size:16px"></b><span class="sw" id="nextSw"></span></div>
+     </div>
+    </div>
+    <button class="b" id="goNow" style="min-height:52px;border:2px solid var(--grn);color:var(--grn);background:transparent;font-size:15px">GO NOW</button>
+    <div class="badge" id="autoBadge">AUTO DJ</div>
+    <div class="row"><span class="lbl">KICK</span><div class="meter" style="flex:1;position:relative"><i id="meter"></i><span title="kicks only count right of this line" style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></div><span id="kickLed" title="lights up on every kick" style="width:16px;height:16px;border-radius:50%;background:#1C242C"></span></div>
+   </div>
+
+   <div class="card">
+    <div class="row"><span class="lbl" id="masterLbl">MASTER</span><b class="ro" id="masterV"></b></div>
+    <input type="range" id="master" min="0" max="100">
+    <div class="pads" id="execs"></div>
+    <span class="help">BUILD starts on the next 1 and runs 8 bars into the drop. DROP lands on the next 1.</span>
+   </div>
+
+   <div class="card" id="wheelPlay"></div>
+  </div>
+ </div>
+</div>
+
+<!-- ================= SETUP ================= -->
+<div class="view hide" id="viewSetup">
+ <div class="cols">
+  <nav class="nav" id="nav" aria-label="setup sections"></nav>
+  <div class="main">
+
+   <div class="card" data-sec="LOOK">
+    <div class="row"><span class="lbl">LOOK EDITOR · <span id="presetKind"></span></span><span style="display:flex;gap:6px"><button class="b" id="lyAdd">+ LAYER</button><button class="b" id="lyDel">DELETE LAYER</button></span></div>
+    <svg id="pvSvg" viewBox="0 0 800 200" style="width:100%;height:auto;background:#0A0D10;border-radius:8px" role="img" aria-label="the look drawn over 2 bars, one line per lamp"></svg>
+    <div class="row"><span class="help" id="pvHelp"></span><span class="lbl">EACH LINE = ONE BAR</span></div>
+    <div id="layers" class="grid"></div>
+    <div id="editor" style="display:flex;flex-direction:column;gap:10px">
+      <div class="row"><span class="lbl" id="edTitle">LAYER</span><span class="lbl" id="edGridNote" style="color:var(--am)"></span></div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">
+       <div style="display:flex;flex-direction:column;gap:6px">
+        <span class="lbl">SHAPE</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edForm"></div>
+        <span class="lbl">EVERY</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edRate"></div>
+        <span class="lbl">WHICH LAMPS</span><div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edGroup"></div>
+        <div class="grid" style="grid-template-columns:repeat(3,1fr)"><button class="b" id="edChase">CHASE</button><button class="b" id="edWings">WINGS</button><button class="b" id="edOdd">ODD/EVEN</button></div>
+        <div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edDir"></div>
+        <span class="lbl">BLOCKS · LAMPS MOVING TOGETHER</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edBlocks"></div>
+        <span class="lbl">POLY LOOPS</span><div class="grid" style="grid-template-columns:repeat(6,1fr)" id="edPoly"></div>
+       </div>
+       <div style="display:flex;flex-direction:column;gap:2px">
+        <div class="row"><span>Hit → curve</span><b class="ro" id="edSoftV"></b></div><input type="range" id="edSoft" min="0" max="100" step="5">
+        <div class="row"><span>Hit length</span><b class="ro" id="edWidthV"></b></div><input type="range" id="edWidth" min="2" max="100">
+        <div class="row"><span>Spread across lamps</span><b class="ro" id="edPhaseV"></b></div><input type="range" id="edPhase" min="0" max="360" step="15">
+        <div class="row"><span>Offset (0.5 = offbeat)</span><b class="ro" id="edOffV"></b></div><input type="range" id="edOff" min="0" max="3.75" step="0.25">
+        <div class="row"><span>Kicks push it up</span><b class="ro" id="edReactV"></b></div><input type="range" id="edReact" min="0" max="100" step="5">
+        <div class="row"><span>Level</span><b class="ro" id="edLevelV"></b></div><input type="range" id="edLevel" min="0" max="100">
+        <div class="row"><span>Never darker than</span><b class="ro" id="edBaseV"></b></div><input type="range" id="edBase" min="0" max="100">
+       </div>
       </div>
-      <div style="position:relative;height:46px;border:2px solid var(--lo)" id="slBar"><span id="slHead" style="position:absolute;top:-4px;bottom:-4px;width:3px;background:#F2F6FA"></span></div>
+      <span class="lbl">COLOUR · HOW THE PALETTE IS USED · CHANGES EVERY · STARTS ON</span>
+      <div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edCMode"></div>
+      <div class="grid" style="grid-template-columns:repeat(6,1fr)" id="edCRate"></div>
+      <div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edSlot"></div>
+    </div>
+    <span class="lbl">WHOLE SHOW</span>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px">
+     <div><div class="row"><span>Lowest level</span><b class="ro" id="rFloorV"></b></div><input type="range" id="rFloor" min="0" max="80"></div>
+     <div><div class="row"><span>Highest level</span><b class="ro" id="rCeilV"></b></div><input type="range" id="rCeil" min="5" max="100"></div>
+     <div><div class="row"><span>Lamp delay</span><b class="ro" id="latV"></b></div><input type="range" id="lat" min="0" max="300" step="5"></div>
+    </div>
+    <div class="row"><span>Between hits</span><span class="grid" style="grid-template-columns:repeat(3,130px)" id="rDark"></span></div>
+   </div>
+
+   <div class="card" data-sec="COLOURS">
+    <div class="row"><span class="lbl">PALETTES · COLOURS ARE SEPARATE FROM THE LOOK</span><span class="lbl">TAP A COLOUR, THEN THE WHEEL</span></div>
+    <div class="pals" id="palettes"></div>
+    <div style="display:flex;gap:6px;align-items:stretch" id="palSlots"></div>
+    <div id="wheelSetup" style="display:flex;flex-direction:column;gap:8px"></div>
+   </div>
+
+   <div class="card" data-sec="ARRANGE">
+    <div class="row"><span class="lbl">ARRANGE · SECTIONS PLAYED IN ORDER, LIKE A SEQUENCER</span><span style="display:flex;gap:6px"><button class="b" id="arrOn">ARRANGE OFF</button><button class="b" id="arrLoop">LOOP</button></span></div>
+    <div class="lane" id="arrLane"></div>
+    <div class="row" style="flex-wrap:wrap;gap:6px"><span style="display:flex;gap:6px"><button class="b" id="arrAdd">+ SECTION</button><button class="b" id="arrFromRot">FILL FROM ROTATION</button></span>
+      <span class="help">Starts on the bar you switch it on. A section marked DROP is where a drop jumps to. Wins over ROTATION.</span></div>
+    <div id="arrEdit" style="display:flex;flex-direction:column;gap:8px"></div>
+   </div>
+
+   <div class="card" data-sec="ROTATION">
+    <div class="row"><span class="lbl" style="color:#2EE06A">AUTO DJ</span><b class="ro" id="autoState" style="font-size:13px"></b></div>
+    <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:flex-start"><button class="b" id="autoOn" style="min-width:120px">AUTO DJ</button>
+      <span class="help">ambient after no beat for</span><span class="grid" style="grid-template-columns:repeat(4,64px)" id="autoAmb"></span>
+      <span class="help">fade out over</span><span class="grid" style="grid-template-columns:repeat(3,64px)" id="autoFade"></span>
+      <button class="b" id="autoHit">FLASH ON DROP</button></div>
+    <span class="help">Breakdown → the ambient look below. Kicks back → the look from before, on the 1. Silence → slow fade to dark.</span>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr))" id="autoLook"></div>
+    <div class="row" style="margin-top:8px"><span class="lbl" style="color:#35E0FF">ROTATION</span></div>
+    <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:flex-start"><button class="b" id="rotOn" style="min-width:120px">ROTATION OFF</button>
+      <span class="grid" style="grid-template-columns:repeat(5,64px)" id="rotBars"></span>
+      <span class="grid" style="grid-template-columns:repeat(2,90px)" id="rotOrder"></span><span id="rotMode" style="display:none"></span></div>
+    <span class="help">Tap looks and colours to put them in the rotation (bright outline). <b style="color:#FF3B30">Red</b> = playing, <b style="color:#2EE06A">green</b> = next.</span>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr))" id="rotLooks"></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr))" id="rotPals"></div>
+   </div>
+
+   <div class="card" data-sec="LAMPS">
+    <div class="row"><span class="lbl">LAMPS · SPEED AND DELAY</span></div>
+    <div id="lampDelays" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px"></div>
+    <div class="row"><span class="lbl">GROUPS · ORDER = CHASE ORDER</span><button class="b" id="grpAdd">+ NEW GROUP</button></div>
+    <div id="groups" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px"></div>
+   </div>
+
+   <div class="card" data-sec="SOUND">
+    <div class="row"><span class="lbl">SOUND INPUT</span><span class="lbl" id="audioErr" style="color:var(--red)"></span></div>
+    <div class="grid" style="grid-template-columns:repeat(3,1fr)" id="src"></div>
+    <div id="inBox" style="display:flex;flex-direction:column;gap:6px">
+      <div style="display:flex;gap:6px"><select id="inDev" style="flex:1;min-width:0"></select><button class="b" id="inRefresh" aria-label="look for devices again">↻</button></div>
+      <span class="lbl">CHANNEL · A MIC ON INPUT 1 = CH 1</span><div class="grid" style="grid-template-columns:repeat(5,1fr)" id="inCh"></div>
+    </div>
+    <div class="meter" style="height:22px;position:relative"><i id="meter2"></i><span style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></div>
+    <span class="help">Kicks should reach well past the amber line.</span>
+    <div class="row"><span>Gain</span><b class="ro" id="gainV"></b></div><input type="range" id="gain" min="-20" max="40" step="1">
+    <div class="row"><span>Kick sensitivity</span><b class="ro" id="sensV"></b></div><input type="range" id="sens" min="0" max="100">
+   </div>
+
+   <div class="card" data-sec="SUNDOWN" id="moodPanel">
+      <div class="row"><span class="lbl">☾ SUNDOWN</span><span class="lbl" id="slNow"></span></div>
+      <button class="b" id="sdAuto2" style="min-height:48px">SUNDOWN ACTIVE: OFF</button>
+      <svg id="sunSetup" viewBox="0 0 800 200" style="width:100%;height:auto;background:#0A0D10;border-radius:8px" role="img" aria-label="the evening light curve"></svg>
+      <div class="mu" style="font:12px var(--mono)" id="slPlan"></div>
+      <div style="position:relative;height:40px;border-radius:6px" id="slBar"><span id="slHead" style="position:absolute;top:-4px;bottom:-4px;width:3px;background:#F2F6FA"></span></div>
       <div style="position:relative;height:30px" id="slStops"></div>
       <div class="row"><span class="lbl" id="slSelLbl">STOP</span><span style="display:flex;gap:6px"><button class="b" id="slAdd">+ STOP</button><button class="b" id="slDel">DELETE</button></span></div>
-      <div class="row"><span>Position (sunset → bedtime)</span><b class="ro" id="slAtV"></b></div><input type="range" id="slAt" min="0" max="100">
-      <div class="row"><span>Brightness at this stop</span><b class="ro" id="slIV"></b></div><input type="range" id="slI" min="0" max="100">
-      <span class="lbl">CURVE BETWEEN STOPS</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="slCurve"></div>
-      <span class="lbl">GOING TO BED NOW</span>
-      <div class="row" style="gap:8px"><label>Fade over <input type="number" id="slMin" min="1" max="120" style="width:64px;font:18px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> min</label>
-        <span style="display:flex;gap:6px"><button class="b" id="slGo" style="background:#FF6A1E;color:#050607;border-color:#FF6A1E">FADE TO SLEEP</button><button class="b" id="slStop">CANCEL</button></span></div>
-      <details><summary class="lbl" style="cursor:pointer">LOCATION FOR SUNSET (STAYS ON THIS PC)</summary>
-        <div class="row" style="gap:8px;margin-top:6px"><label>Lat <input id="slLat" type="number" step="0.01" style="width:90px"></label><label>Lon <input id="slLon" type="number" step="0.01" style="width:90px"></label></div></details>
-    </div>
-  </section>
-
-  <aside style="display:flex;flex-direction:column;gap:14px">
-    <div class="panel">
-      <div class="row"><span class="lbl">COLOUR WHEEL</span><span class="lbl" id="wTarget" style="color:var(--cy)"></span></div>
-      <canvas id="wheel" width="240" height="240" style="width:240px;height:240px;align-self:center;touch-action:none;cursor:crosshair" aria-label="colour wheel"></canvas>
-      <div class="row"><span class="ro" id="wHex">#------</span><span id="wSw" style="width:60px;height:24px;border:2px solid var(--lo)"></span></div>
-    </div>
-    <div class="panel">
-      <div class="row"><span class="lbl" id="masterLbl">MASTER</span><b class="ro" id="masterV"></b></div>
-      <input type="range" id="master" min="0" max="100">
-      <div class="ex" id="execs"></div>
-      <div class="row"><span>Snappy (faster, less exact when dim)</span><button class="b" id="snappy" style="min-height:34px;width:90px">OFF</button></div>
-      <span class="lbl">LAMP TEST · STEPS 1 → 8 CHANGES A SECOND, 4 S EACH (TAP AGAIN TO STOP)</span>
-      <div class="grid" style="grid-template-columns:1fr 1fr"><button class="b" id="testCol">RED / BLUE</button><button class="b" id="testHit">WHITE / BLACK</button></div>
-      <div class="ro" id="testNow" style="text-align:center;min-height:22px"></div>
-      <button class="b" id="testFilm" style="min-height:44px;color:#FFB000">🎥 FILM TEST · 40 S SCRIPT TO FILM AND SEND TO CLAUDE</button>
-    </div>
-
-    <div class="panel" id="editor">
-      <div class="row"><span class="lbl" id="edTitle">LAYER</span></div>
-      <span class="lbl">GROUP</span><div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edGroup"></div>
-      <span class="lbl">FORM</span><div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edForm"></div>
-      <div class="row"><span class="lbl">RATE · ONE CYCLE</span><span class="lbl" id="edGridNote" style="color:var(--am)"></span></div><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edRate"></div>
-      <div class="grid" style="grid-template-columns:repeat(3,1fr)"><button class="b" id="edChase">CHASE STEP: OFF</button><button class="b" id="edWings">WINGS: OFF</button><button class="b" id="edOdd">ODD/EVEN: OFF</button></div>
-      <span class="lbl">DIRECTION · BLOCKS (LAMPS MOVING TOGETHER)</span>
-      <div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edDir"></div>
-      <div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edBlocks"></div>
-      <div class="row"><span>Phase spread across lamps</span><b class="ro" id="edPhaseV"></b></div><input type="range" id="edPhase" min="0" max="360" step="15">
-      <div class="row"><span>Width · hit length</span><b class="ro" id="edWidthV"></b></div><input type="range" id="edWidth" min="2" max="100">
-      <div class="row"><span>Offset · 0.5 = offbeat</span><b class="ro" id="edOffV"></b></div><input type="range" id="edOff" min="0" max="3.75" step="0.25">
-      <div class="row"><span>Fade · hit → curve</span><b class="ro" id="edSoftV"></b></div><input type="range" id="edSoft" min="0" max="100" step="5">
-      <span class="lbl">POLY LOOPS · EACH LAMP ITS OWN LENGTH (× RATE)</span><div class="grid" style="grid-template-columns:repeat(6,1fr)" id="edPoly"></div>
-      <div class="row"><span>React · live kicks push it up</span><b class="ro" id="edReactV"></b></div><input type="range" id="edReact" min="0" max="100" step="5">
-      <div class="row"><span>Level</span><b class="ro" id="edLevelV"></b></div><input type="range" id="edLevel" min="0" max="100">
-      <div class="row"><span>Base (never darker than)</span><b class="ro" id="edBaseV"></b></div><input type="range" id="edBase" min="0" max="100">
-      <span class="lbl">COLOUR · HOW THE PALETTE IS USED</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edCMode"></div>
-      <span class="lbl">COLOUR CHANGES EVERY</span><div class="grid" style="grid-template-columns:repeat(6,1fr)" id="edCRate"></div>
-      <span class="lbl">STARTS ON PALETTE COLOUR</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edSlot"></div>
-    </div>
-
-    <div class="panel">
-      <div class="row"><span class="lbl">AUDIO INPUT</span><span id="kickLed" title="lights up on every detected kick" style="width:18px;height:18px;background:#1C232B;border:2px solid var(--lo)"></span></div>
-      <div class="grid" style="grid-template-columns:repeat(3,1fr)" id="src"></div>
-      <div id="inBox" style="display:flex;flex-direction:column;gap:6px">
-        <div style="display:flex;gap:6px"><select id="inDev" style="flex:1;min-width:0;font:13px var(--mono);background:var(--lo);color:var(--tx);border:1px solid var(--hi);padding:6px"></select><button class="b" id="inRefresh" title="look for devices again">↻</button></div>
-        <span class="lbl">CHANNEL · A MIC ON INPUT 1 = CH 1</span><div class="grid" style="grid-template-columns:repeat(5,1fr)" id="inCh"></div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px">
+       <div><div class="row"><span>Stop position</span><b class="ro" id="slAtV"></b></div><input type="range" id="slAt" min="0" max="100"></div>
+       <div><div class="row"><span>Stop brightness</span><b class="ro" id="slIV"></b></div><input type="range" id="slI" min="0" max="100"></div>
+       <div><div class="row"><span>Brighter / darker</span><b class="ro" id="slBrV"></b></div><input type="range" id="slBr" min="10" max="150" step="5"></div>
+       <div><div class="row"><span>Warmer / cooler</span><b class="ro" id="slWmV"></b></div><input type="range" id="slWm" min="-100" max="100" step="5"></div>
       </div>
-      <div class="row"><span>Gain</span><b class="ro" id="gainV"></b></div><input type="range" id="gain" min="-20" max="40" step="1">
-      <div class="meter" style="position:relative"><i id="meter"></i><span title="kicks are only detected right of this line" style="position:absolute;left:25%;top:-3px;bottom:-3px;width:2px;background:#FFB000"></span></div>
-      <span class="mu" style="font:11px var(--mono)">bass level · aim for kicks hitting the right half; left of the amber line is ignored</span>
-      <div class="row"><span>Kick sensitivity</span><b class="ro" id="sensV"></b></div><input type="range" id="sens" min="0" max="100">
-      <span class="lbl" id="audioErr" style="color:var(--red)"></span>
-    </div>
+      <div class="grid" style="grid-template-columns:repeat(4,1fr)" id="slCurve"></div>
+      <div class="row" style="flex-wrap:wrap;gap:10px;justify-content:flex-start">
+        <span>Sunset <b class="ro" id="slSunset">--</b></span>
+        <label>Fade in <input type="number" id="slLead" min="0" max="180" style="width:64px"> min before</label>
+        <label>Bedtime <input type="time" id="slBed"></label>
+        <label>Sleep fade <input type="number" id="slMin" min="1" max="120" style="width:64px"> min</label>
+        <button class="b" id="slGo" style="background:#FF6A1E;color:#050607;border-color:#FF6A1E">FADE TO SLEEP</button><button class="b" id="slStop">CANCEL</button>
+      </div>
+      <div id="wheelSun"></div>
+      <details><summary class="lbl" style="cursor:pointer">LOCATION FOR SUNSET (STAYS ON THIS PC)</summary>
+        <div class="row" style="gap:8px;margin-top:6px;justify-content:flex-start"><label>Lat <input id="slLat" type="number" step="0.01" style="width:100px"></label><label>Lon <input id="slLon" type="number" step="0.01" style="width:100px"></label></div></details>
+   </div>
 
-    <div class="panel">
-      <details id="grpBox"><summary class="lbl" style="cursor:pointer">LAMPS &amp; GROUPS · ORDER = CHASE ORDER</summary>
-        <span class="lbl" style="display:block;margin-top:8px">LAMP SPEED · FASTEST RATE EACH LAMP STILL SHOWS CLEAN (USE LAMP TEST) · DELAY HOLDS A QUICKER LAMP BACK</span>
-        <div id="lampDelays" style="display:flex;flex-direction:column;gap:4px;margin-top:4px"></div>
-        <div id="groups" style="display:flex;flex-direction:column;gap:10px;margin-top:8px"></div>
-        <button class="b" id="grpAdd" style="margin-top:8px">+ NEW GROUP</button>
-      </details>
-    </div>
+   <div class="card" data-sec="TESTS">
+    <span class="lbl">LAMP TEST · 1 → 8 CHANGES A SECOND, 4 S EACH (TAP AGAIN TO STOP)</span>
+    <div class="grid" style="grid-template-columns:1fr 1fr"><button class="b" id="testCol">RED / BLUE</button><button class="b" id="testHit">WHITE / BLACK</button></div>
+    <div class="ro" id="testNow" style="text-align:center;min-height:22px;font-size:14px"></div>
+    <button class="b" id="testFilm" style="color:#FFB000">FILM TEST · 40 S SCRIPT TO FILM AND SEND TO CLAUDE</button>
+    <div class="row"><span>Snappy (faster, less exact when dim)</span><button class="b" id="snappy" style="width:90px">OFF</button></div>
+    <span class="lbl">PHONE REMOTE · OPEN ON YOUR PHONE (SAME WI-FI)</span><span id="phone"></span>
+   </div>
+  </div>
+ </div>
+</div>
 
-    <div class="panel"><span class="lbl">PHONE REMOTE · OPEN ON YOUR PHONE (SAME WI-FI)</span><span id="phone"></span></div>
-  </aside>
-</main>
+<div id="wheelBox" style="display:flex;flex-direction:column;gap:8px">
+  <div class="row"><span class="lbl">COLOUR WHEEL</span><span class="lbl" id="wTarget" style="color:var(--cy)"></span></div>
+  <canvas id="wheel" width="240" height="240" style="width:220px;height:220px;align-self:center;touch-action:none;cursor:crosshair" aria-label="colour wheel"></canvas>
+  <div class="row"><span class="ro" id="wHex">#------</span><span id="wSw" style="width:60px;height:24px;border-radius:4px"></span></div>
+</div>
+
 <div id="filmOv" class="hide" style="position:fixed;inset:0;background:#050607;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px">
   <div id="filmSec" style="font:900 44px var(--mono);color:#FFB000;text-align:center"></div>
   <div id="filmBox" style="width:260px;height:260px;border:4px solid #3A4552;background:#000"></div>
   <div id="filmT" style="font:28px var(--mono);color:#8796A5"></div>
   <button class="b" id="filmStop">STOP</button>
 </div>
-
 <script>
 const $ = id => document.getElementById(id);
 let S = null, CFG = null, L = null, sel = 0, ws, lastKicks = null, kickT = null;
+let VIEW = localStorage.getItem('sc_view') || 'play', SEC = localStorage.getItem('sc_sec') || 'LOOK', tapCue = false, arrSel = 0, ARR = null, PVkey = '';
 const COLV = {cy:'#35E0FF'};
 
 function send(o){ if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
@@ -246,9 +352,12 @@ function render(){
   if (!S) return;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
   const rave = S.mode === 'rave';
-  ['ravePanel','editor'].forEach(id => $(id).classList.toggle('hide', !rave));
-  $('moodPanel').classList.toggle('hide', S.mode !== 'mood');
+  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === VIEW));
+  $('viewPlay').classList.toggle('hide', VIEW !== 'play'); $('viewSetup').classList.toggle('hide', VIEW !== 'setup');
+  $('playRave').classList.toggle('hide', !rave); $('phraseCard').classList.toggle('hide', !rave);
+  $('playMood').classList.toggle('hide', S.mode !== 'mood');
   $('directPanel').classList.toggle('hide', S.mode !== 'direct');
+  renderNav(); placeWheel();
   renderDirect();
   $('master').value = S.master; $('masterV').textContent = S.master + '%';
   // mood
@@ -257,6 +366,8 @@ function render(){
   $('bpmMode').textContent = S.rave.bpm_lock ? 'MANUAL' : 'AUTO';
   $('bpmMode').style.background = S.rave.bpm_lock ? '#FFB000' : ''; $('bpmMode').style.color = S.rave.bpm_lock ? '#050607' : '';
   renderRave();
+  renderPlay();
+  renderArrange();
   renderGroups();
   renderAudio();
   wheelSync();
@@ -313,23 +424,17 @@ function renderRotation(){
 function renderRave(){
   const r = S.rave;
   sel = Math.min(sel, Math.max(0, r.layers.length-1));
-  $('presetsDeep').innerHTML = ''; $('presetsDrive').innerHTML = '';
-  L.presets.forEach((p,i) => { const b = document.createElement('button'); b.className = 'b'; const on = p.name === r.preset, c = KIND_C[p.bank];
-    b.textContent = p.name; b.style.minHeight = '48px'; b.style.borderColor = c + '66';
-    if (on) { b.style.background = c; b.style.color = '#050607'; b.style.borderColor = c; }
-    b.onclick = () => send({op:'preset', index:i}); $(p.bank === 'DEEP' ? 'presetsDeep' : 'presetsDrive').appendChild(b); });
   const cur = L.presets.find(p => p.name === r.preset);
-  $('presetNote').textContent = cur ? cur.note : 'Your own look (edited).';
+  $('presetNote').textContent = cur ? cur.name + ': ' + cur.note : 'Your own look (edited in SETUP).';
   $('presetKind').textContent = cur ? cur.bank : 'CUSTOM';
   renderRotation();
   $('palettes').innerHTML = '';
-  r.palettes.forEach((p,i) => { const b = document.createElement('button'); b.className = 'b';
-    b.innerHTML = `<span style="display:flex;height:12px;margin-bottom:3px">${p.colours.map(c => `<i style="flex:1;background:${c}"></i>`).join('')}</span>${p.name}`;
-    if (i === r.palette % r.palettes.length) b.style.borderColor = '#F2F6FA';
+  r.palettes.forEach((p,i) => { const b = document.createElement('button'); b.className = 'pal' + (i === r.palette % r.palettes.length ? ' now' : '');
+    b.innerHTML = `<span>${p.colours.map(c => `<i style="background:${c}"></i>`).join('')}</span>${p.name}`;
     b.onclick = () => { palSel = 0; set(['rave','palette'], i); }; $('palettes').appendChild(b); });
   const P = pal(); palSel = Math.min(palSel, P.colours.length-1);
   $('palSlots').innerHTML = '';
-  P.colours.forEach((c,i) => { const b = document.createElement('button'); b.className = 'b'; b.style.cssText += `flex:1;min-height:44px;background:${c};border-color:${i===palSel?'#F2F6FA':'#050607'};color:#050607`; b.textContent = i+1;
+  P.colours.forEach((c,i) => { const b = document.createElement('button'); b.className = 'b'; b.style.cssText += `flex:1;min-height:52px;background:${c};border:3px solid ${i===palSel?'#F2F6FA':'#050607'};color:#050607`; b.textContent = i+1;
     b.onclick = () => { palSel = i; render(); }; $('palSlots').appendChild(b); });
   const pi = r.palette % r.palettes.length;
   const addB = document.createElement('button'); addB.className = 'b'; addB.textContent = '+'; addB.title = 'add a colour';
@@ -375,7 +480,7 @@ function renderRave(){
   $('edSlot').innerHTML = '';
   P.colours.forEach((c,i) => { const b = document.createElement('button'); b.className = 'b'; b.style.background = c; b.style.borderColor = i === (ly.colour_slot||0) % P.colours.length ? '#F2F6FA' : '#050607'; b.onclick = () => Q('colour_slot', i); $('edSlot').appendChild(b); });
 }
-function setLy(i, k, v){ set(['rave','layers',i,k], v); if (S.rave.preset) { S.rave.preset = ''; send({op:'set', path:['rave','preset'], value:''}); render(); } }
+function setLy(i, k, v){ PVkey = ''; set(['rave','layers',i,k], v); if (S.rave.preset) { S.rave.preset = ''; send({op:'set', path:['rave','preset'], value:''}); render(); } }
 
 /* ---------- groups ---------- */
 function sendGroups(){ send({op:'groups', groups: CFG.groups}); render(); }
@@ -456,10 +561,11 @@ function renderSleep(){
   if (document.activeElement !== $('slBr')) $('slBr').value = sl.bright ?? 100; $('slBrV').textContent = (sl.bright ?? 100) + '%';
   const wm = sl.warm ?? 0; if (document.activeElement !== $('slWm')) $('slWm').value = wm; $('slWmV').textContent = wm === 0 ? 'AS SET' : (wm > 0 ? '+' + wm + ' WARMER' : (-wm) + ' COOLER');
   for (const id of ['sdAuto','sdAuto2']) { const b = $(id); b.style.background = sl.auto ? '#FF6A1E' : ''; b.style.color = sl.auto ? '#050607' : ''; b.style.borderColor = sl.auto ? '#FF6A1E' : ''; }
-  $('sdAuto').textContent = sl.auto ? '☾ SUNDOWN ON' : '☾ SUNDOWN OFF';
+  $('sdAuto').textContent = sl.auto ? '☾ AUTO ON' : '☾ AUTO OFF';
   $('sdAuto2').textContent = sl.auto ? 'SUNDOWN ACTIVE: ON · TAKES OVER EVERY EVENING' : 'SUNDOWN ACTIVE: OFF · TAP TO TURN ON';
   if (document.activeElement !== $('slMin')) $('slMin').value = sl.fade_min;
   $('slLat').value = sl.lat; $('slLon').value = sl.lon;
+  drawSun($('sunSetup')); drawSun($('sunPlay'));
   wheelSync();
 }
 
@@ -497,14 +603,17 @@ function drawMarker(hex){
   ctx.beginPath(); ctx.arc(r + Math.cos(a)*s*r, r + Math.sin(a)*s*r, 9, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#050607'; ctx.stroke();
   ctx.beginPath(); ctx.arc(r + Math.cos(a)*s*r, r + Math.sin(a)*s*r, 6, 0, 7); ctx.strokeStyle = '#F2F6FA'; ctx.lineWidth = 2; ctx.stroke();
 }
+function wheelCtx(){ return VIEW === 'setup' ? (SEC === 'SUNDOWN' ? 'mood' : SEC === 'COLOURS' ? 'rave' : S.mode) : S.mode; }
 function wheelInfo(){
-  if (S.mode === 'direct') { const t = dCur(), d = dGet(); return {label: '→ ' + t.name, hex: d.type === 'colour' ? d.colour : null}; }
-  if (S.mode === 'mood') { const st = S.sleep.stops[slSel]; return {label: '→ STOP ' + (slSel+1), hex: st.colour}; }
+  const md = wheelCtx();
+  if (md === 'direct') { const t = dCur(), d = dGet(); return {label: '→ ' + t.name, hex: d.type === 'colour' ? d.colour : null}; }
+  if (md === 'mood') { const st = S.sleep.stops[slSel]; return {label: '→ STOP ' + (slSel+1), hex: st.colour}; }
   return {label: '→ ' + pal().name + ' COLOUR ' + (palSel+1), hex: pal().colours[palSel]};
 }
 function wheelApply(hex){
-  if (S.mode === 'direct') dApply({type:'colour', colour:hex});
-  else if (S.mode === 'mood') setStop(slSel, {colour:hex});
+  const md = wheelCtx();
+  if (md === 'direct') dApply({type:'colour', colour:hex});
+  else if (md === 'mood') setStop(slSel, {colour:hex});
   else { const pi = S.rave.palette % S.rave.palettes.length, c = pal().colours.slice(); c[palSel] = hex; set(['rave','palettes',pi,'colours'], c); }
 }
 function wheelSync(){ if (!S || !L) return; const w = wheelInfo(); $('wTarget').textContent = w.label; drawMarker(w.hex || '#------'); }
@@ -556,11 +665,21 @@ function renderDirect(){
 }
 
 function buildStatic(){
-  $('stage').innerHTML = CFG.fixtures.map(f => `<div class="fx"><i id="fx_${f.id}" style="background:#1C232B"></i><span>${f.name}</span><span id="st_${f.id}" style="font-size:11px"></span></div>`).join('');
+  $('stage').innerHTML = CFG.fixtures.map(f => `<div class="fx"><i id="fx_${f.id}"></i><span style="color:#E8EEF2">${f.name}</span><span id="st_${f.id}" style="font-size:10px"></span></div>`).join('');
   const ex = [['STAB','#FF2E88','1-beat hit'],['STROBE','#F2F6FA','on/off: 1/16 strobe'],['BUILD','#FFB000','on/off: 8-bar riser, then DROP'],['DROP','#FF2E88','big hit + next colour'],
     ['NEXT COLOUR','#35E0FF','move every layer one palette colour on'],['FREEZE','#7A5CFF','on/off: hold the picture'],['WHITE HIT','#F2F6FA','short white flash'],['BLACKOUT','#FF4A3D','on/off: all dark']];
   $('execs').innerHTML = '';
-  ex.forEach(([n,c,t]) => { const b = document.createElement('button'); b.textContent = n; b.title = t; b.dataset.ex = n; b.style.color = c; b.onclick = () => send({op:'hit', name:n}); $('execs').appendChild(b); });
+  ex.forEach(([n,c,t]) => { const b = document.createElement('button'); b.textContent = n; b.title = t; b.dataset.ex = n; b.style.setProperty('--c', c); b.onclick = () => send({op:'hit', name:n}); $('execs').appendChild(b); });
+  document.querySelectorAll('#views button').forEach(b => b.onclick = () => { VIEW = b.dataset.view; localStorage.setItem('sc_view', VIEW); PVkey = ''; render(); });
+  document.querySelectorAll('#tapModes button').forEach(b => b.onclick = () => { tapCue = b.dataset.tap === '1'; render(); });
+  $('goNow').onclick = () => send({op: (S.rave.arrange && S.rave.arrange.on) ? 'arr_go' : 'rot_go'});
+  $('slGo2').onclick = () => send({op:'bed_now', minutes: S.sleep.fade_min});
+  $('slStop2').onclick = () => send({op:'cancel_fade'});
+  $('arrOn').onclick = () => arrSet('on', !arrGet().on);
+  $('arrLoop').onclick = () => arrSet('loop', !arrGet().loop);
+  $('arrAdd').onclick = () => { const st = arrGet().steps.slice(), last = st[st.length-1]; st.push({look: last ? last.look : S.rave.preset || L.presets[0].name, palette: last ? last.palette : S.rave.palette, bars: 16}); arrSel = st.length-1; arrSet('steps', st); };
+  $('arrFromRot').onclick = () => { const ro = S.rave.rotate || {}, looks = (ro.looks||[]).length ? ro.looks : [S.rave.preset || L.presets[0].name], pals = (ro.palettes||[]).length ? ro.palettes : [S.rave.palette];
+    arrSel = 0; arrSet('steps', looks.map((lk,i) => ({look: lk, palette: pals[i % pals.length], bars: ro.bars || 16}))); };
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => set(['mode'], b.dataset.mode));
   $('master').oninput = e => set(['master'], +e.target.value);
   $('dK').oninput = e => dApply({type:'white', kelvin:+e.target.value});
@@ -601,11 +720,176 @@ function buildStatic(){
   $('lat').oninput = e => set(['rave','latency'], +e.target.value);
   $('rFloor').oninput = e => set(['rave','floor'], Math.min(+e.target.value, S.rave.ceiling - 5));
   $('rCeil').oninput = e => set(['rave','ceiling'], Math.max(+e.target.value, S.rave.floor + 5));
-  $('grpAdd').onclick = () => { let k = 'G1', n = 1; while (CFG.groups[k]) k = 'G' + (++n); CFG.groups[k] = {name:'GROUP ' + n, fixtures:[]}; $('grpBox').open = true; sendGroups(); };
+  $('grpAdd').onclick = () => { let k = 'G1', n = 1; while (CFG.groups[k]) k = 'G' + (++n); CFG.groups[k] = {name:'GROUP ' + n, fixtures:[]}; sendGroups(); };
   $('inDev').onchange = e => send({op:'source', value:'INPUT', device: e.target.value || null, channel: null});
   $('inRefresh').onclick = () => send({op:'inputs'});
   $('gain').oninput = e => { S.audio.gain = +e.target.value; $('gainV').textContent = (e.target.value > 0 ? '+' : '') + e.target.value + ' dB'; send({op:'gain', value:+e.target.value}); };
   $('sens').oninput = e => { S.audio.sensitivity = +e.target.value; $('sensV').textContent = e.target.value + '%'; send({op:'sensitivity', value:+e.target.value}); };
+}
+
+
+/* ---------- views, sections ---------- */
+let SUN_U = 0;
+const SECS = [['LOOK','LOOK EDITOR','#FF2E88'],['COLOURS','COLOURS','#35E0FF'],['ARRANGE','ARRANGE','#FFB000'],['ROTATION','ROTATION & AUTO DJ','#2EE06A'],
+  ['LAMPS','LAMPS & GROUPS','#9C86FF'],['SOUND','SOUND INPUT','#2EE06A'],['SUNDOWN','☾ SUNDOWN','#FF8A2A'],['TESTS','TESTS & PHONE','#8A97A3']];
+function renderNav(){
+  const nav = $('nav'); nav.innerHTML = '';
+  SECS.forEach(([k, name, c]) => { const b = document.createElement('button'); b.textContent = name; b.style.setProperty('--c', c); b.classList.toggle('on', k === SEC);
+    b.onclick = () => { SEC = k; localStorage.setItem('sc_sec', k); PVkey = ''; render(); }; nav.appendChild(b); });
+  document.querySelectorAll('[data-sec]').forEach(el => el.classList.toggle('hide', el.dataset.sec !== SEC));
+  if (VIEW === 'setup' && SEC === 'LOOK') askPreview();
+}
+function placeWheel(){
+  const w = $('wheelBox');
+  const host = VIEW === 'play' ? (S.mode === 'direct' ? $('wheelPlay') : null) : (SEC === 'COLOURS' ? $('wheelSetup') : SEC === 'SUNDOWN' ? $('wheelSun') : null);
+  $('wheelPlay').classList.toggle('hide', !(VIEW === 'play' && S.mode === 'direct'));
+  if (host) { if (w.parentElement !== host) host.appendChild(w); w.classList.remove('hide'); } else w.classList.add('hide');
+}
+
+/* ---------- PLAY: look tiles with a moving preview, colours, now / next ---------- */
+function tileDots(p){
+  const ly = p.layers[p.layers.length - 1], n = Math.max(1, Math.min(5, CFG.fixtures.length));
+  const spb = 60 / (S.rave.bpm || 128), cols = pal().colours;
+  const soft = (ly.soft || 0) >= 40, f = ly.form;
+  const anim = f === 'HOLD' ? '' : f === 'RANDOM' ? 'kFlick' : (f === 'SINE' || f === 'SWING' || f === 'RAMP UP' || soft) ? 'kWave' : f === 'PULSE' ? 'kGate' : 'kHit';
+  const polys = {'2:3':[2,3],'3:4':[3,4],'3:4:5':[3,4,5],'4:5:7':[4,5,7],'3:5:8':[3,5,8]}[ly.poly];
+  let html = '';
+  for (let i = 0; i < n; i++) {
+    let dur = (+ly.rate || 1) * spb * (polys ? polys[i % polys.length] : 1);
+    let delay = (+ly.offset || 0) * spb;
+    if (ly.per_lamp) { dur *= n; delay += i * dur / n; }
+    else if (ly.wings) delay += Math.abs(i - (n - 1) / 2) / Math.max(1, (n - 1) / 2) * (ly.phase || 0) / 360 * dur;
+    else if (ly.odd_even) delay += (i % 2) * dur / 2;
+    else if (n > 1) delay += i / (n - 1) * (ly.phase || 0) / 360 * dur;
+    if (f === 'RANDOM') delay += ((i * 7919) % 13) / 13 * dur;
+    const c = ly.colour_mode === 'SPREAD' ? cols[i % cols.length] : cols[(ly.colour_slot || 0) % cols.length];
+    const a = anim ? `animation:${anim} ${Math.max(0.12, dur).toFixed(2)}s ${anim === 'kWave' ? 'ease-in-out' : 'linear'} ${(-delay).toFixed(2)}s infinite;` : 'opacity:.6;';
+    html += `<i style="background:${c};${a}"></i>`;
+  }
+  return html;
+}
+function nextInfo(){
+  const r = S.rave, ar = r.arrange || {}, ro = r.rotate || {};
+  if (ar.on && (ar.steps || []).length && ARR) { const st = ar.steps[(ARR.i + 1) % ar.steps.length]; return {look: st.look, palette: st.palette, src: 'ARRANGE'}; }
+  if (ro.cue) return {look: ro.cue.look, palette: ro.cue.palette, src: ro.on ? 'ROTATION' : 'CUED'};
+  return {look: null, palette: null, src: ''};
+}
+function swatch(el, i){ const p = S.rave.palettes[i]; el.innerHTML = p ? p.colours.map(c => `<i style="background:${c}"></i>`).join('') : ''; }
+function renderPlay(){
+  const r = S.rave, nx = nextInfo(), pi = r.palette % r.palettes.length;
+  document.querySelectorAll('#tapModes button').forEach(b => b.classList.toggle('on', (b.dataset.tap === '1') === tapCue));
+  $('tapHint').textContent = tapCue ? 'TAP = CUE AS NEXT (GREEN)' : 'TAP = PLAY NOW';
+  $('presetsDeep').innerHTML = ''; $('presetsDrive').innerHTML = '';
+  L.presets.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.className = 'tile' + (p.name === r.preset ? ' now' : (p.name === nx.look ? ' next' : ''));
+    b.title = p.note; b.innerHTML = `<span class="dots">${tileDots(p)}</span><span>${p.name}</span>`;
+    b.onclick = () => tapCue ? send({op:'rot_cue', look:p.name}) : send({op:'preset', index:i});
+    $(p.bank === 'DEEP' ? 'presetsDeep' : 'presetsDrive').appendChild(b);
+  });
+  $('playPals').innerHTML = '';
+  r.palettes.forEach((p, i) => { const b = document.createElement('button');
+    b.className = 'pal' + (i === pi ? ' now' : (i === nx.palette ? ' next' : ''));
+    b.innerHTML = `<span>${p.colours.map(c => `<i style="background:${c}"></i>`).join('')}</span>${p.name}`;
+    b.onclick = () => tapCue ? send({op:'rot_cue', palette:i}) : set(['rave','palette'], i);
+    $('playPals').appendChild(b); });
+  $('nowName').textContent = (r.preset || 'OWN LOOK') + ' · ' + r.palettes[pi].name; swatch($('nowSw'), pi);
+  $('nextName').textContent = nx.look || nx.palette != null ? (nx.look || r.preset) + ' · ' + (r.palettes[nx.palette ?? pi] || {}).name : 'nothing cued · tap CUE NEXT';
+  nx.palette != null ? swatch($('nextSw'), nx.palette) : ($('nextSw').innerHTML = '');
+  $('phraseLbl').textContent = nx.src ? 'PHRASE · ' + nx.src : 'PHRASE · 16 BARS';
+  const a = r.auto || {}; $('autoBadge').classList.toggle('hide', !a.on);
+}
+function onFrame(m){
+  const b = m.beat || 0, inBar = Math.floor(((b % 4) + 4) % 4);
+  [...$('beatPips').children].forEach((el, i) => el.style.cssText = `width:12px;height:12px;border-radius:50%;background:${i === inBar ? (i ? '#FFB000' : '#FF3B30') : '#1C242C'}`);
+  if (S && S.mode === 'rave') {
+    const ar = S.rave.arrange || {}, ro = S.rave.rotate || {};
+    let left, span;
+    if (m.arr) { left = m.arr.left; span = 4 * ((ar.steps[m.arr.i] || {}).bars || 16); }
+    else if (m.rot_left != null) { left = m.rot_left; span = 4 * (ro.bars || 16); }
+    else { span = 64; left = span - (((b % span) + span) % span); }
+    const prog = Math.max(0, Math.min(1, 1 - left / span));
+    $('ringArc').setAttribute('stroke-dasharray', (prog * 327).toFixed(1) + ' 327');
+    $('ringTxt').textContent = Math.max(1, Math.ceil(left / 4));
+    $('rotLeft').textContent = 'BAR ' + (Math.floor((((b % span) + span) % span) / 4) + 1) + ' / ' + span / 4;
+    $('autoBadge').textContent = 'AUTO DJ · ' + (m.auto || 'FOLLOWING THE MUSIC') + (m.auto_g < 0.999 ? ' · ' + Math.round(m.auto_g * 100) + '%' : '');
+    $('autoBadge').style.color = m.auto ? '#FFB000' : '#2EE06A';
+    const ai = m.arr ? m.arr.i : null;
+    if ((ARR ? ARR.i : null) !== ai) { ARR = m.arr; renderPlay(); renderArrange(); } else ARR = m.arr;
+  }
+}
+
+/* ---------- ARRANGE ---------- */
+function arrGet(){ return Object.assign({on:false, loop:true, steps:[]}, S.rave.arrange || {}); }
+function arrSet(k, v){ const a = arrGet(); a[k] = v; set(['rave','arrange'], a); }
+function renderArrange(){
+  const a = arrGet(), lane = $('arrLane');
+  const tg = (id, on, txt, c) => { const b = $(id); b.textContent = txt; b.style.background = on ? c : ''; b.style.color = on ? '#050607' : ''; };
+  tg('arrOn', a.on, a.on ? 'ARRANGE ON' : 'ARRANGE OFF', '#FFB000'); tg('arrLoop', a.loop, a.loop ? 'LOOP ON' : 'LOOP OFF', '#35E0FF');
+  lane.innerHTML = '';
+  if (!a.steps.length) lane.innerHTML = '<span class="help">No sections yet. Add one, or fill from your rotation.</span>';
+  const playing = a.on && ARR ? ARR.i : -1;
+  a.steps.forEach((st, i) => {
+    const p = L.presets.find(x => x.name === st.look) || {bank:'DEEP'}, pl = S.rave.palettes[st.palette] || S.rave.palettes[0];
+    const b = document.createElement('button');
+    b.className = 'blk' + (i === arrSel ? ' sel' : '') + (i === playing ? ' now' : (playing >= 0 && i === (playing + 1) % a.steps.length ? ' next' : ''));
+    b.style.width = Math.max(90, st.bars * 9) + 'px'; b.style.borderTop = '5px solid ' + KIND_C[p.bank];
+    b.innerHTML = `<span>${i + 1}. ${st.look}${st.drop ? ' <b style="color:#FF2E88">DROP</b>' : ''}</span><span class="sw">${pl.colours.map(c => `<i style="background:${c}"></i>`).join('')}</span><span class="mu">${st.bars} BARS</span>`;
+    b.onclick = () => { arrSel = i; renderArrange(); }; lane.appendChild(b); });
+  const ed = $('arrEdit'); ed.innerHTML = '';
+  const st = a.steps[arrSel]; if (!st) return;
+  const upd = patch => { const s2 = a.steps.map((x, j) => j === arrSel ? Object.assign({}, x, patch) : x); arrSet('steps', s2); };
+  const row = (label, el) => { const d = document.createElement('div'); d.className = 'row'; d.style.flexWrap = 'wrap'; d.style.justifyContent = 'flex-start'; const s = document.createElement('span'); s.className = 'lbl'; s.style.width = '90px'; s.textContent = label; d.append(s, el); ed.appendChild(d); };
+  const g = (cols) => { const d = document.createElement('div'); d.className = 'grid'; d.style.flex = '1'; d.style.gridTemplateColumns = cols; return d; };
+  const looks = g('repeat(auto-fill,minmax(104px,1fr))');
+  L.presets.forEach(p => looks.appendChild(pill(p.name, p.name === st.look, KIND_C[p.bank], () => upd({look: p.name})))); row('SECTION ' + (arrSel + 1), looks);
+  const pals = g('repeat(auto-fill,minmax(104px,1fr))');
+  S.rave.palettes.forEach((p, i) => pals.appendChild(pill(p.name, i === st.palette, '#35E0FF', () => upd({palette: i})))); row('COLOURS', pals);
+  const bars = g('repeat(6,72px)'); [2,4,8,16,32,64].forEach(n => bars.appendChild(pill(n + ' BARS', st.bars === n, '#FFB000', () => upd({bars: n})))); row('LENGTH', bars);
+  const tools = g('repeat(4,auto)');
+  tools.appendChild(pill('DROP SECTION', !!st.drop, '#FF2E88', () => upd({drop: !st.drop})));
+  tools.appendChild(pill('◀ MOVE', false, '#8A97A3', () => { if (!arrSel) return; const s2 = a.steps.slice(); s2.splice(arrSel - 1, 0, s2.splice(arrSel, 1)[0]); arrSel--; arrSet('steps', s2); }));
+  tools.appendChild(pill('MOVE ▶', false, '#8A97A3', () => { if (arrSel >= a.steps.length - 1) return; const s2 = a.steps.slice(); s2.splice(arrSel + 1, 0, s2.splice(arrSel, 1)[0]); arrSel++; arrSet('steps', s2); }));
+  tools.appendChild(pill('DELETE', false, '#FF3B30', () => { const s2 = a.steps.slice(); s2.splice(arrSel, 1); arrSel = Math.max(0, arrSel - 1); arrSet('steps', s2); }));
+  row('', tools);
+}
+
+/* ---------- pictures: look preview, sundown curve ---------- */
+let pvT = null;
+function askPreview(){
+  const key = JSON.stringify([S.rave.layers, S.rave.palette, S.rave.palettes[S.rave.palette % S.rave.palettes.length]]);
+  if (key === PVkey) return; PVkey = key;
+  const n = Math.max(1, CFG.fixtures.length);
+  const beats = Math.min(32, Math.max(8, ...S.rave.layers.map(l => (+l.rate || 1) * (l.per_lamp ? n : 1) * 2)));
+  $('pvHelp').textContent = 'What each lamp does over ' + beats / 4 + ' bars. Changes show here straight away.';
+  clearTimeout(pvT); pvT = setTimeout(() => send({op:'preview', beats}), 120);
+}
+function drawPreview(m){
+  const svg = $('pvSvg'), ids = Object.keys(m.lamps), n = ids.length || 1, H = 200, lh = H / n;
+  let s = '';
+  const bars = Math.max(1, Math.round(m.beats / 4));
+  for (let k = 1; k < bars; k++) s += `<line x1="${(k*800/bars).toFixed(1)}" y1="0" x2="${(k*800/bars).toFixed(1)}" y2="${H}" stroke="#3A444D"/>`;
+  ids.forEach((id, j) => {
+    const v = m.lamps[id], cs = m.colours[id], y0 = (j + 1) * lh - 6, h = lh - 14;
+    const pts = v.map((x, i) => `${(i / (v.length - 1) * 800).toFixed(1)},${(y0 - x * h).toFixed(1)}`).join(' ');
+    const mid = cs.find((c, i) => v[i] > 0.2) || cs[0] || '#ffffff';
+    s += `<polygon points="0,${y0} ${pts} 800,${y0}" fill="${mid}" opacity=".18"/><polyline points="${pts}" fill="none" stroke="${mid}" stroke-width="2.5"/>`;
+    const f = CFG.fixtures.find(x => x.id === id); s += `<text x="6" y="${y0 - h + 12}" fill="#8A97A3" font-family="Consolas,monospace" font-size="12">${f ? f.name : id}</text>`;
+  });
+  svg.innerHTML = s;
+}
+function drawSun(svg){
+  if (!svg || !S.sleep) return;
+  const ss = sortedStops(), W = 800, H = 200, x = u => 30 + u * (W - 60), y = v => H - 30 - v / 100 * (H - 60);
+  const stops = ss.map(s => `<stop offset="${s.at}" stop-color="${s.colour}"/>`).join('');
+  const pts = ss.map(s => `${x(s.at).toFixed(1)},${y(s.intensity).toFixed(1)}`);
+  const id = svg.id + 'G';
+  svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" x2="1">${stops}</linearGradient></defs>
+    <polygon points="${x(0)},${H-30} ${pts.join(' ')} ${x(1)},${H-30}" fill="url(#${id})" opacity=".85"/>
+    <polyline points="${pts.join(' ')}" fill="none" stroke="#F2F6FA" stroke-width="2"/>
+    <line x1="${x(Math.max(0, Math.min(1, SUN_U)))}" y1="10" x2="${x(Math.max(0, Math.min(1, SUN_U)))}" y2="${H-24}" stroke="#FFB000" stroke-width="2"/>
+    <text x="${x(0)}" y="${H-8}" fill="#8A97A3" font-family="Consolas,monospace" font-size="13">SUNSET</text>
+    <text x="${x(1)}" y="${H-8}" text-anchor="end" fill="#8A97A3" font-family="Consolas,monospace" font-size="13">BEDTIME ${S.sleep.bedtime}</text>`;
 }
 
 function connect(){
@@ -617,8 +901,9 @@ function connect(){
     else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }
     else if (m.type === 'source') { AUDIO.source = m.source; S.audio = m.audio; render(); }
     else if (m.type === 'state') { S = m.state; render(); }
+    else if (m.type === 'preview') drawPreview(m);
     else if (m.type === 'frame') {
-      for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = c; el.style.boxShadow = `0 0 40px 10px ${c}`; } }
+      for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = `radial-gradient(circle, ${c} 0%, ${c}99 30%, ${c}00 70%)`; } }
       for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) el.textContent = s; }
       if (document.activeElement !== $('bpm')) $('bpm').value = (+m.bpm).toFixed(1);
       $('autoState').textContent = m.auto ? m.auto + (m.auto_g < 0.999 ? ' · ' + Math.round(m.auto_g * 100) + '%' : '') : '';
@@ -632,18 +917,21 @@ function connect(){
           : sp.phase === 'FADING IN' ? 'FADING IN · ' + Math.round(sp.weight*100) + '%'
           : sp.phase === 'RUNNING' ? 'RUNNING · ' + Math.round(Math.max(0, sp.u)*100) + '% TO BEDTIME'
           : 'AFTER BEDTIME';
-        $('slNow').textContent = st; $('sdState').textContent = (live || sp.auto) ? st : '';
+        $('slNow').textContent = $('slNow2').textContent = st; $('sdState').textContent = (live || sp.auto) ? st : '';
+        SUN_U = sp.u;
+        $('slPlan2').textContent = 'fade in ' + sp.start + ' · sunset ' + sp.sunset + ' · dark ' + sp.dark + ' · bed ' + sp.bedtime;
         $('slPlan').textContent = 'TONIGHT: fade in ' + sp.start + ' · sunset ' + sp.sunset + ' · fully on by dark ' + sp.dark + ' · warm → dark red · off at ' + sp.bedtime; }
       $('drv').textContent = m.blackout ? 'BLACKOUT · TAP BLACKOUT TO TURN ON' : (CFG.driver === 'sim' ? 'SIMULATOR' : 'LIVE LAMPS');
       $('stepLbl').textContent = S && S.mode === 'rave' ? 'STEP ' + String(m.step+1).padStart(2,'0') + '/16' : '';
-      $('meter').style.width = Math.round((m.level||0)*100) + '%';
+      $('meter').style.width = $('meter2').style.width = Math.round((m.level||0)*100) + '%';
+      onFrame(m);
       $('audioErr').textContent = m.audio_error || '';
       if ((m.source || null) !== (AUDIO.source || null)) { AUDIO.source = m.source; renderAudio(); }
       const on = Object.values(m.status||{}).filter(s => s.startsWith('online') || s==='sim').length;
       if (m.kicks !== lastKicks) { lastKicks = m.kicks; $('kickLed').style.background = '#FF2E88'; clearTimeout(kickT); kickT = setTimeout(() => $('kickLed').style.background = '#1C232B', 90); }
       const own = !!m.sundown_owns; $('master').disabled = own; $('master').style.opacity = own ? .35 : 1;
       $('masterLbl').textContent = own ? 'MASTER · OFF WHILE SUNDOWN SETS THE BRIGHTNESS' : 'MASTER';
-      document.querySelectorAll('[data-ex]').forEach(b => { const a = (m.execs||[]).includes(b.dataset.ex) || (b.dataset.ex === 'BLACKOUT' && m.blackout); b.style.background = a ? b.style.color : ''; b.style.outline = a ? '3px solid #F2F6FA' : ''; });
+      document.querySelectorAll('[data-ex]').forEach(b => b.classList.toggle('act', (m.execs||[]).includes(b.dataset.ex) || (b.dataset.ex === 'BLACKOUT' && m.blackout)));
       const film = m.test && m.test.kind === 'FILM';
       $('filmOv').classList.toggle('hide', !film);
       if (film) { $('filmSec').textContent = m.test.section; $('filmT').textContent = 'T = ' + m.test.t.toFixed(1) + ' S';
@@ -651,6 +939,7 @@ function connect(){
       $('testNow').textContent = film ? '' : m.test ? `NOW ${m.test.rate} CHANGES/S · ${m.test.left} S LEFT · ${m.test.kind === 'HIT' ? 'clean = full white and real black' : 'clean = pure red and pure blue, no purple'}` : '';
       for (const [id,ms] of Object.entries(m.lag || {})) { const el = $('st_'+id); if (el) el.textContent += ' · ' + ms + ' ms'; }
       $('link').textContent = on + '/' + Object.keys(m.status||{}).length;
+      $('link').style.color = on === Object.keys(m.status||{}).length ? '#2EE06A' : '#FF3B30';
     }
   };
   ws.onopen = () => { $('drv').style.color = ''; };

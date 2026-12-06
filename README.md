@@ -90,3 +90,18 @@ In RAVE, ROTATION plays a set of looks and colours in turn. Tick the looks and t
 ## Auto DJ
 
 On by default in RAVE when a sound input is running. No steady beat for 2 bars (breakdown) → the ambient look (TIDE unless you pick another DEEP look). Kicks back (two in a row, the drop) → the look from before, at once, with an optional white flash. Silence → the lights fade to dark over 16 bars in one smooth curve, and fade back in over 4 bars when sound returns. The rotation waits while the ambient look holds.
+
+## Screens (0.11)
+
+PLAY is for during a set: the stage with the lamps glowing live, look tiles with a small moving preview of each look,
+colours, the phrase ring with NOW (red) and NEXT (green), AUTO DJ status and the pads. Tiles: PLAY NOW switches at once,
+CUE NEXT turns a look green and it plays on the next phrase (GO NOW: right away). BUILD and DROP land on the next 1.
+
+SETUP is for before the set: LOOK EDITOR (the look drawn as one line per lamp), COLOURS, ARRANGE, ROTATION & AUTO DJ,
+LAMPS & GROUPS, SOUND INPUT, SUNDOWN (the evening light curve) and TESTS.
+
+## Arrange
+
+A sequence of sections (look + colours + 2-64 bars) played in order, like a sequencer. It starts on the bar you switch it on
+and loops. Mark a section DROP and every drop (DROP pad, or AUTO DJ hearing the kicks come back) jumps there on the 1.
+ARRANGE wins over ROTATION. 24 preset looks: 12 DEEP, 12 DRIVE.

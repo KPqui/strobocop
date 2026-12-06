@@ -234,6 +234,29 @@ async def ws_handler(request):
                 ro["cue"] = cue
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "preview":                     # SETUP: the current look drawn as one curve per lamp
+                rv = ENGINE.state["rave"]
+                span = float(m.get("beats") or 8)
+                pal = ENGINE.palette()
+                lamps = {f["id"]: [] for f in ENGINE.fixtures}
+                cols = {f["id"]: [] for f in ENGINE.fixtures}
+                for k in range(97):
+                    bt = span * k / 96
+                    best = {fid: (0.0, (0, 0, 0)) for fid in lamps}
+                    for ly in rv["layers"]:
+                        if not ly.get("on", True):
+                            continue
+                        for fid, (lvl, rgb) in FXE.layer_values(ly, ENGINE.group_ids(ly.get("group")), bt, pal, 0.0).items():
+                            if fid in best and lvl >= best[fid][0]:
+                                best[fid] = (lvl, rgb)
+                    for fid, (lvl, rgb) in best.items():
+                        lamps[fid].append(round(lvl, 3))
+                        cols[fid].append("#%02x%02x%02x" % tuple(int(max(0, min(255, c))) for c in rgb))
+                await ws.send_json({"type": "preview", "beats": span, "lamps": lamps, "colours": cols})
+            elif op == "arr_go":                      # ARRANGE: jump to the next section now
+                if getattr(ENGINE, "arr_pos", None) is not None:
+                    st = ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos]
+                    ENGINE.arr_start = ENGINE.beat_now() - 4 * max(1, int(st.get("bars", 16)))
             elif op == "rot_go":                      # ROTATION: play the cued look now, don't wait for the phrase
                 ENGINE.rot_go = True
             elif op == "preset":
@@ -360,8 +383,12 @@ async def show_loop(app):
                              "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(), "test": ENGINE.test_info(),
                              "auto": getattr(ENGINE, "auto_state", "") if ENGINE.state["mode"] == "rave" else "",
                              "auto_g": round(getattr(ENGINE, "auto_g", 1.0), 3),
-                             "rot_left": (ENGINE.rot_next - ENGINE.beat_now()) if getattr(ENGINE, "rot_next", None) is not None else None,
-                             "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else [])})
+                             "rot_left": (ENGINE.rot_next - ENGINE.beat_now()) if getattr(ENGINE, "rot_next", None) is not None
+                                         else (ENGINE.cue_at - ENGINE.beat_now()) if getattr(ENGINE, "cue_at", None) is not None else None,
+                             "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else []) + (["DROP"] if getattr(ENGINE, "drop_at", None) is not None else []),
+                             "beat": round(ENGINE.beat_now(), 3),
+                             "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}
+                                     if getattr(ENGINE, "arr_pos", None) is not None and ENGINE.arr_pos < len(ENGINE.state["rave"].get("arrange", {}).get("steps", [])) else None)})
         if _dirty["t"] and time.monotonic() - _dirty["t"] > 1:
             (DATA / "state.json").write_text(json.dumps(ENGINE.state, indent=1), encoding="utf-8")
             _dirty["t"] = 0

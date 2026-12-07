@@ -171,6 +171,39 @@ async def icon(request):
     return web.Response(text=ICON, content_type="image/svg+xml")
 
 
+async def manifest(request):
+    """Phone: "Add to Home Screen" turns the page into an app icon that opens full screen.
+    It always loads the page from this PC, so the phone is updated whenever STROBOCOP is."""
+    if not allowed(request):
+        return web.Response(status=403)
+    return web.json_response({
+        "name": "STROBOCOP", "short_name": "STROBOCOP", "start_url": f"/?k={KEY}", "scope": "/",
+        "display": "standalone", "background_color": "#07090B", "theme_color": "#07090B", "orientation": "any",
+        "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                  {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                  {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}]},
+        content_type="application/manifest+json", headers={"Cache-Control": "no-store"})
+
+
+async def png_icon(request):
+    return web.FileResponse(APP / "static" / f"icon-{request.match_info['size']}.png")
+
+
+async def qr(request):
+    """QR code of the phone link, shown on the PC only."""
+    if (request.remote or "") not in ("127.0.0.1", "::1"):
+        return web.Response(status=403)
+    try:
+        import io
+        import segno
+        buf = io.BytesIO()
+        segno.make(f"http://{lan_ip()}:{PORT}/?k={KEY}", error="m").save(buf, kind="svg", scale=6, border=2,
+                                                                          dark="#07090B", light="#E8EEF2")
+        return web.Response(body=buf.getvalue(), content_type="image/svg+xml")
+    except Exception:
+        return web.Response(status=404)
+
+
 async def quit_handler(request):
     if (request.remote or "") not in ("127.0.0.1", "::1"):
         raise web.HTTPForbidden()
@@ -547,6 +580,9 @@ def main():
     app.on_startup.append(on_start)
     app.on_cleanup.append(on_stop)
     app.router.add_get("/icon.svg", icon)
+    app.router.add_get("/icon-{size:(192|512)}.png", png_icon)
+    app.router.add_get("/manifest.webmanifest", manifest)
+    app.router.add_get("/qr.svg", qr)
     print(f"STROBOCOP {VERSION} on port {PORT}, driver={DRIVER.name}")
     web.run_app(app, host="0.0.0.0", port=PORT, print=None)
 

@@ -6,6 +6,12 @@
 <meta name="theme-color" content="#07090B">
 <title>STROBOCOP</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="STROBOCOP">
 <style>
 /* No web fonts on purpose: the app works with no internet. */
 :root{--bg:#07090B;--p1:#0D1115;--p2:#11161B;--p3:#16202A;--line:#1C242C;--hi:#3A444D;--lo:#050607;--tx:#E8EEF2;--mu:#8A97A3;
@@ -352,7 +358,9 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <div class="ro" id="testNow" style="text-align:center;min-height:22px;font-size:14px"></div>
     <button class="b" id="testFilm" style="color:#FFB000">FILM TEST · 40 S SCRIPT TO FILM AND SEND TO CLAUDE</button>
     <div class="row"><span>Snappy (faster, less exact when dim)</span><button class="b" id="snappy" style="width:90px">OFF</button></div>
-    <span class="lbl">PHONE REMOTE · OPEN ON YOUR PHONE (SAME WI-FI)</span><span id="phone"></span>
+    <span class="lbl">PHONE REMOTE · SCAN WITH YOUR PHONE (SAME WI-FI)</span>
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><img id="qr" alt="QR code of the phone link" style="width:150px;height:150px;border-radius:8px;image-rendering:pixelated" onerror="this.style.display='none'">
+     <span class="help">Scan, then in the browser menu choose <b>Add to Home Screen</b> (iPhone: Share › Add to Home Screen). It opens like an app, full screen, and always shows the newest STROBOCOP because the PC serves it. The PC must be on with STROBOCOP running.<br><span id="phone"></span></span></div>
    </div>
   </div>
  </div>
@@ -1010,7 +1018,7 @@ function connect(){
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + location.search);
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
-    if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; buildStatic(); render(); }
+    if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; if (['localhost','127.0.0.1'].includes(location.hostname)) $('qr').src = '/qr.svg?' + Date.now(); else $('qr').style.display = 'none'; buildStatic(); render(); }
     else if (m.type === 'config') { CFG = m.config; render(); }
     else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }
     else if (m.type === 'source') { AUDIO.source = m.source; S.audio = m.audio; render(); }

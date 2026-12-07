@@ -57,8 +57,10 @@ def default_state():
             "auto": False,                          # SUNDOWN ACTIVE: takes over the lamps every evening
             "bright": 100,                          # overall brightness of the whole curve, as the eye sees it (10..150 %)
             "warm": 0,                              # warmth shift of the whole curve: -100 cooler .. +100 warmer
-            "lead_min": 30, "out_min": 20,          # out_min: after bedtime the last colour fades away over this long
-                                                    # lead_min: lamps start fading in this long before sunset; full by dark
+            "lead_min": 30, "out_min": 20, "start_elev": 10,
+            # start_elev: lamps start fading in when the sun is this low (degrees), full by dark
+            # (lead_min: old setting, minutes before sunset, used only if start_elev is None)
+            # out_min: after bedtime the last colour fades away over this long
             "bedtime": "00:00",                     # lights are off from here
             "lat": 52.52, "lon": 13.40,             # for the sunset time; change in the page
             "curve": "SMOOTH",                      # how stops blend: SMOOTH | LINEAR | EASE IN | EASE OUT
@@ -232,7 +234,14 @@ def sundown_times(sl, lt=None):
     if dark < ss:
         dark += 24
     dark = min(dark, ss + 1.5)
-    start = ss - sl.get("lead_min", 30) / 60
+    el = sl.get("start_elev")
+    if el is not None:
+        # start when the sun sinks below this height: the room starts losing daylight long before sunset
+        # (in Berlin's winter that's early afternoon). Never later than 30 min before, never over 4 h before.
+        st = sunset_hour(sl["lat"], sl["lon"], lt, 90 - float(el))
+        start = min(ss - 0.5, max(ss - 4.0, st if st < ss else ss - 2.0))
+    else:
+        start = ss - sl.get("lead_min", 30) / 60
     bt = hhmm(sl["bedtime"])
     if bt <= ss:
         bt += 24

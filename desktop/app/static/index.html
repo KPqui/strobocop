@@ -336,7 +336,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
       <div class="grid" style="grid-template-columns:repeat(4,1fr)" id="slCurve"></div>
       <div class="row" style="flex-wrap:wrap;gap:10px;justify-content:flex-start">
         <span>Sunset <b class="ro" id="slSunset">--</b></span>
-        <label>Fade in <input type="number" id="slLead" min="0" max="180" style="width:64px"> min before</label>
+        <label title="the room loses daylight long before sunset: lamps start rising when the sun is this low, and are full by dark">Fade in from sun at <input type="number" id="slElev" min="0" max="30" style="width:56px">° <b class="ro" id="slStart"></b></label>
         <label>Bedtime <input type="time" id="slBed"></label>
         <label>Sleep fade <input type="number" id="slMin" min="1" max="120" style="width:64px"> min</label>
         <button class="b" id="slGo" style="background:#FF6A1E;color:#050607;border-color:#FF6A1E">FADE TO SLEEP</button><button class="b" id="slStop">CANCEL</button>
@@ -621,7 +621,7 @@ function renderSleep(){
   $('slI').value = cur.intensity; $('slIV').textContent = cur.intensity + '%';
   buttons($('slCurve'), ['SMOOTH','LINEAR','EASE IN','EASE OUT'], ['SMOOTH','LINEAR','EASE IN','EASE OUT'].indexOf(sl.curve), i => set(['sleep','curve'], ['SMOOTH','LINEAR','EASE IN','EASE OUT'][i]), '#FFB000');
   if (document.activeElement !== $('slBed')) $('slBed').value = sl.bedtime;
-  if (document.activeElement !== $('slLead')) $('slLead').value = sl.lead_min ?? 30;
+  if (document.activeElement !== $('slElev')) $('slElev').value = sl.start_elev ?? 10;
   if (document.activeElement !== $('slBr')) $('slBr').value = sl.bright ?? 100; $('slBrV').textContent = (sl.bright ?? 100) + '%';
   const wm = sl.warm ?? 0; if (document.activeElement !== $('slWm')) $('slWm').value = wm; $('slWmV').textContent = wm === 0 ? 'AS SET' : (wm > 0 ? '+' + wm + ' WARMER' : (-wm) + ' COOLER');
   for (const id of ['sdAuto','sdAuto2']) { const b = $(id); b.style.background = sl.auto ? '#FF6A1E' : ''; b.style.color = sl.auto ? '#050607' : ''; b.style.borderColor = sl.auto ? '#FF6A1E' : ''; }
@@ -774,7 +774,7 @@ function buildStatic(){
   $('sdAuto').onclick = $('sdAuto2').onclick = () => set(['sleep','auto'], !S.sleep.auto);
   $('slBr').oninput = e => set(['sleep','bright'], +e.target.value);
   $('slWm').oninput = e => set(['sleep','warm'], +e.target.value);
-  $('slLead').onchange = e => set(['sleep','lead_min'], Math.max(0, Math.min(180, +e.target.value || 0)));
+  $('slElev').onchange = e => set(['sleep','start_elev'], Math.max(0, Math.min(30, +e.target.value || 0)));
   $('slBed').onchange = e => { if (e.target.value) set(['sleep','bedtime'], e.target.value); };
   $('slAt').oninput = e => { const st = S.sleep.stops[slSel]; if (st) setStop(slSel, {at: +e.target.value / 100}); };
   $('slI').oninput = e => setStop(slSel, {intensity: +e.target.value});
@@ -1023,7 +1023,7 @@ function connect(){
       if (document.activeElement !== $('bpm')) $('bpm').value = (+m.bpm).toFixed(1);
       $('autoState').textContent = m.auto ? m.auto + (m.auto_g < 0.999 ? ' · ' + Math.round(m.auto_g * 100) + '%' : '') : '';
       $('rotLeft').textContent = m.rot_left == null ? '' : 'NEXT IN ' + Math.max(1, Math.ceil(m.rot_left / 4)) + ' BAR' + (Math.ceil(m.rot_left / 4) > 1 ? 'S' : '');
-      if (m.sleep) { $('slSunset').textContent = m.sleep.sunset; $('slHead').style.left = 'calc(' + Math.max(0, Math.min(1, m.sleep.u))*100 + '% - 1px)';
+      if (m.sleep) { $('slSunset').textContent = m.sleep.sunset; $('slStart').textContent = '· from ' + m.sleep.start; $('slHead').style.left = 'calc(' + Math.max(0, Math.min(1, m.sleep.u))*100 + '% - 1px)';
         const sp = m.sleep, live = (sp.auto && !(S && S.mode === 'rave')) || (S && S.mode === 'mood');
         const st = sp.fade_left ? 'FADING TO SLEEP · ' + Math.ceil(sp.fade_left/60) + ' MIN LEFT'
           : sp.asleep ? 'ASLEEP · TOUCH ANY CONTROL = LIGHTS BACK'

@@ -41,6 +41,27 @@ PALETTES = [                       # dark club: few colours, deep and cold, lots
     {"name": "ROSE", "colours": ["#FF2E88", "#FF9AB8"]},
     {"name": "EMERALD", "colours": ["#00FF6A", "#00704A"]},
     {"name": "MONO RED", "colours": ["#FF0000"]},
+    # story palettes (SET MODE storylines): each one a feeling, not just a colour pair
+    {"name": "STREETLIGHT", "colours": ["#FF7A10", "#FF4A00", "#401000"]},
+    {"name": "TUNNEL", "colours": ["#0030FF", "#00B8FF", "#000A40"]},
+    {"name": "TAIL LIGHTS", "colours": ["#FF0010", "#FF0050", "#300000"]},
+    {"name": "DAWN ROAD", "colours": ["#FF6A80", "#FFB070", "#6A2AFF"]},
+    {"name": "CANDLE", "colours": ["#FF9A30", "#FF6A10"]},
+    {"name": "BLAZE", "colours": ["#FF2000", "#FF7000", "#FFC000"]},
+    {"name": "WHITE HEAT", "colours": ["#FFFFFF", "#FFD8A0", "#FF3000"]},
+    {"name": "ASH", "colours": ["#6A7A9A", "#2A3550", "#FF3A10"]},
+    {"name": "SHALLOWS", "colours": ["#00D8C0", "#0090FF"]},
+    {"name": "ABYSS", "colours": ["#0010C0", "#00004A", "#3000FF"]},
+    {"name": "BIOLUME", "colours": ["#00FFB0", "#8000FF", "#00E0FF"]},
+    {"name": "SURFACING", "colours": ["#40C0FF", "#FFB0D0"]},
+    {"name": "VIGIL", "colours": ["#FFB040", "#FF7020", "#400800"]},
+    {"name": "SACRAMENT", "colours": ["#C00010", "#600000", "#FFB040"]},
+    {"name": "INCENSE", "colours": ["#6000C0", "#C00060", "#200040"]},
+    {"name": "REVELATION", "colours": ["#FFFFFF", "#C00010"]},
+    {"name": "POLAR NIGHT", "colours": ["#2050FF", "#A0D0FF", "#000820"]},
+    {"name": "AURORA", "colours": ["#00FF80", "#00C0A0", "#4000FF"]},
+    {"name": "MAGNETIC", "colours": ["#FF00A0", "#00FF80", "#4000FF"]},
+    {"name": "FIRST LIGHT", "colours": ["#FF90A0", "#FFD090", "#80A0FF"]},
 ]
 
 

@@ -580,6 +580,8 @@ class Engine:
         self.filling = True
         rv = self.state["rave"]
         style = (rv.get("fills") or {}).get("style", "AUTO")
+        if self.set_playing() and self.set.get("fill_style"):
+            style = self.set["fill_style"]
         if style not in self.FILL_STYLES[1:]:
             pr = next((p for p in FXE.PRESETS if p["name"] == rv.get("preset")), {})
             if pr.get("soft"):
@@ -1075,6 +1077,12 @@ class Engine:
                 self.flash_until = now + 0.12
             elif kind == "FILL":
                 self.fill_end = ch.beat_at(ct + ln)[0]
+                st["fill_style"] = "ROLL" if sz >= 1 else None   # big drops roll in, the rest use the look's own fill
+            elif kind == "STROBE":
+                self.exec["STROBE"] = b
+                st["strobe_until"] = ct + ln
+        if "STROBE" in self.exec and tl >= st.get("strobe_until", 0):
+            self.exec.pop("STROBE", None)
         st["cue_t"] = tl
         return b, ch.level_at(tl)
 
@@ -1157,8 +1165,12 @@ class Engine:
                     on = int(math.floor(bq[fid] / half + 1e-6)) % 2 == 0 and u <= 31   # last beat: blackout
                     best[fid] = (lvl if on else 0.0, c)
         if "STROBE" in self.exec:                    # as fast as each lamp can really flash
-            c = FXE.hex_rgb(pal[-1])
+            sp = self.set_playing()
+            c = (255, 255, 255) if sp else FXE.hex_rgb(pal[-1])   # SET peaks: pure white strobe
             for fid in all_ids:
+                if sp and grid.get(fid, 0.25) >= 0.5:
+                    best[fid] = (1.0, FXE.hex_rgb(pal[-1]))   # slow lamps can't strobe: they burn the peak colour
+                    continue
                 on = int(math.floor(bq[fid] / grid[fid] + 1e-6)) % 2 == 0
                 best[fid] = (1.0 if on else 0.0, c)
         for name, length in (("STAB", 1.0), ("DROP", 4.0)):

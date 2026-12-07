@@ -403,7 +403,8 @@ async def ws_handler(request):
             elif op == "set_load":
                 try:
                     night = next(x for x in set_nights() if x["id"] == m.get("id"))
-                    ch = choreo.Choreo(choreo.load(set_root() / "OUT" / night["map"]))
+                    ch = choreo.Choreo(choreo.load(set_root() / "OUT" / night["map"]),
+                                       story=ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
                     ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night}
                     ENGINE.state["mode"] = "rave"
                     ENGINE.state.setdefault("set", {})["night"] = night["id"]
@@ -413,6 +414,22 @@ async def ws_handler(request):
                     await broadcast({"type": "state", "state": ENGINE.state})
                 except Exception as ex:
                     await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
+            elif op == "set_story":                   # pick one of the storylines: rebuild, keep the position
+                name = m.get("story")
+                if name in choreo.STORY_NAMES:
+                    ENGINE.state.setdefault("set", {})["story"] = name
+                    _dirty["t"] = time.monotonic()
+                    st = getattr(ENGINE, "set", None)
+                    if st:
+                        try:
+                            ch = choreo.Choreo(st["choreo"].n, story=name)
+                            st["choreo"], st["step"] = ch, None
+                            ENGINE.exec.pop("STROBE", None)
+                            night = st["night"]
+                            await broadcast({"type": "set_loaded", "night": night, "summary": ch.summary(), "keep": True,
+                                             "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
+                        except Exception as ex:
+                            await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
             elif op == "set_pos":                     # the page's player: where it is and whether it plays
                 if getattr(ENGINE, "set", None):
                     now, t, playing = time.monotonic(), float(m.get("t", 0)), bool(m.get("playing"))

@@ -84,7 +84,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 <body>
 <header>
   <h1>STROBOCOP</h1>
-  <div class="seg" id="views"><button data-view="play" style="--c:#FFB000">PLAY</button><button data-view="setup" style="--c:#FFB000">SETUP</button></div>
+  <div class="seg" id="views"><button data-view="play" style="--c:#FFB000">PLAY</button><button data-view="setup" style="--c:#FFB000">SETUP</button><button data-view="set" style="--c:#FF2E88">SET</button></div>
   <div class="seg tabs"><button data-mode="direct" style="--c:#35E0FF">DIRECT</button><button data-mode="mood" style="--c:#FF8A2A">☾ SUNDOWN</button><button data-mode="rave" style="--c:#FF2E88">RAVE</button></div>
   <button class="b" id="sdAuto" title="SUNDOWN takes over the lamps every evening, whatever mode you are in">☾ AUTO OFF</button>
   <span class="mu" id="sdState" style="font:11px var(--mono)"></span>
@@ -217,6 +217,32 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 
    <div class="card" id="wheelPlay"></div>
   </div>
+ </div>
+</div>
+
+<!-- ================= SET MODE ================= -->
+<div class="view hide" id="viewSet">
+ <div class="card">
+  <div class="row"><span class="lbl" style="color:#FF2E88">SET MODE · A RECORDED SET WITH ITS OWN LIGHT SHOW</span><b class="ro" id="setInfo" style="font-size:12px"></b></div>
+  <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:flex-start">
+   <select id="setPick" style="flex:1;min-width:260px;background:var(--p2);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:10px;font:14px var(--mono)"></select>
+   <button class="b" id="setLoad" style="background:#FF2E88;color:#050607;border-color:#FF2E88">LOAD</button>
+   <button class="b" id="setRefresh">↻</button></div>
+  <span class="help" id="setRootInfo"></span>
+ </div>
+ <div class="card" id="setDeck" style="display:none">
+  <div class="row" style="gap:12px;align-items:center">
+   <button class="b" id="setPlay" style="min-width:110px;min-height:56px;font:900 20px var(--mono);background:#2EE06A;color:#050607;border-color:#2EE06A">▶ PLAY</button>
+   <div style="flex:1;min-width:0">
+    <div style="font:700 18px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="setTrack">-</div>
+    <div class="lbl" id="setNow" style="margin-top:4px">-</div></div>
+   <b class="ro" id="setTime" style="font-size:20px">0:00</b></div>
+  <canvas id="setBar" height="90" style="width:100%;height:90px;margin-top:10px;border-radius:8px;cursor:pointer;background:#0A0D10"></canvas>
+  <span class="help">Colours: <b style="color:#FF2E88">drop</b> · <b style="color:#FFB000">build</b> · <b style="color:#7A5CFF">break</b> · <b style="color:#6B5CFF">intro / outro</b> · grey = groove. Height = energy. White ticks = your bass swaps. Click to jump.</span>
+  <div class="row" style="margin-top:8px"><span class="lbl">LAMPS</span><span id="setLamps" style="display:flex;gap:10px"></span>
+   <span style="display:flex;gap:6px;align-items:center"><span class="lbl">LIGHT DELAY</span><button class="b" id="setNudgeM">−10 MS</button><b class="ro" id="setLat" style="width:64px;text-align:center"></b><button class="b" id="setNudgeP">+10 MS</button></span></div>
+  <span class="help">Lights late on the kick: press +. Early: press −. This delay is kept for SET MODE only.</span>
+  <audio id="setAudio" preload="auto"></audio>
  </div>
 </div>
 
@@ -402,6 +428,9 @@ function render(){
   const rave = S.mode === 'rave';
   document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === VIEW));
   $('viewPlay').classList.toggle('hide', VIEW !== 'play'); $('viewSetup').classList.toggle('hide', VIEW !== 'setup');
+  $('viewSet').classList.toggle('hide', VIEW !== 'set');
+  if (VIEW === 'set' && !SETUI.listed) { SETUI.listed = true; send({op:'set_list'}); }
+  $('setLat').textContent = (S.rave.latency_set ?? 120) + ' MS';
   $('playRave').classList.toggle('hide', !rave); $('phraseCard').classList.toggle('hide', !rave);
   $('playMood').classList.toggle('hide', S.mode !== 'mood');
   $('directPanel').classList.toggle('hide', S.mode !== 'direct');
@@ -1018,6 +1047,8 @@ function connect(){
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + location.search);
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
+    if (m.type && m.type.startsWith('set_')) { setMsg(m); return; }
+    if (m.type === 'frame') setFrame(m);
     if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; if (['localhost','127.0.0.1'].includes(location.hostname)) $('qr').src = '/qr.svg?' + Date.now(); else $('qr').style.display = 'none'; buildStatic(); render(); }
     else if (m.type === 'config') { CFG = m.config; render(); }
     else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }
@@ -1072,6 +1103,56 @@ function connect(){
   ws.onclose = () => { $('drv').textContent = 'NOT CONNECTED: START STROBOCOP.BAT'; $('drv').style.color = '#FF4A3D'; setTimeout(connect, 1500); };
 }
 connect();
+
+// ================= SET MODE =================
+const SETUI = {listed:false, sum:null, night:null};
+function fmtT(t){ t = Math.max(0, t|0); const h = (t/3600)|0, m = ((t%3600)/60)|0, s2 = t%60; return (h ? h + ':' + String(m).padStart(2,'0') : m) + ':' + String(s2).padStart(2,'0'); }
+function setMsg(m){
+  if (m.type === 'set_list') {
+    $('setRootInfo').textContent = m.nights.length ? 'From ' + m.root : 'No analysed nights found in ' + m.root + ' (Track-ID writes strobocop.json per night).';
+    $('setPick').innerHTML = m.nights.map(n => `<option value="${n.id}" ${n.audio ? '' : 'disabled'}>${n.kind.toUpperCase()} · ${n.name}${n.audio ? '' : ' (no audio)'}</option>`).join('');
+    const cur = (S.set || {}).night; if (cur) $('setPick').value = cur;
+  } else if (m.type === 'set_loaded') {
+    if (m.error) { $('setInfo').textContent = 'Could not load: ' + m.error; return; }
+    SETUI.sum = m.summary; SETUI.night = m.night; $('setDeck').style.display = '';
+    $('setInfo').textContent = m.summary.tracks.length + ' TRACKS · ' + m.summary.sections.length + ' SECTIONS · ' + fmtT(m.summary.duration);
+    const a = $('setAudio'); a.src = m.audio || ''; drawSetBar();
+  }
+}
+function drawSetBar(){
+  const c = $('setBar'), sm = SETUI.sum; if (!sm) return;
+  const w = c.clientWidth || 800; c.width = w * 2; const H = c.height = 180, g = c.getContext('2d'), D = sm.duration || 1, X = t => t / D * c.width;
+  g.clearRect(0, 0, c.width, H);
+  for (const se of sm.sections) { const h = 30 + 140 * Math.max(0, Math.min(1, se.e)); g.fillStyle = se.c; g.fillRect(X(se.start), H - h, Math.max(1, X(se.end) - X(se.start) - 1), h); }
+  g.fillStyle = '#E8EEF2'; for (const cu of sm.cues) if (cu.k === 'HIT') g.fillRect(X(cu.t), 0, 2, 22);
+  g.fillStyle = '#FFB000'; for (const tr of sm.tracks) g.fillRect(X(tr.start), 0, 2, H);
+  const t = $('setAudio').currentTime || 0; g.fillStyle = '#2EE06A'; g.fillRect(X(t) - 2, 0, 4, H);
+}
+function setFrame(m){
+  if (VIEW !== 'set' || !SETUI.sum) return;
+  $('setLamps').innerHTML = Object.entries(m.rgb || {}).map(([id,col]) => `<i title="${id}" style="width:26px;height:26px;border-radius:50%;background:${col};box-shadow:0 0 14px ${col}"></i>`).join('');
+  const a = $('setAudio'), t = a.currentTime || 0, sm = SETUI.sum;
+  $('setTime').textContent = fmtT(t) + ' / ' + fmtT(sm.duration);
+  const tr = [...sm.tracks].reverse().find(x => x.start <= t) || sm.tracks[0];
+  const se = sm.sections.find(x => x.start <= t && t < x.end);
+  $('setTrack').textContent = tr ? tr.n + '. ' + tr.name : '-';
+  $('setNow').textContent = (se ? se.label.toUpperCase() + ' · ' : '') + (S.rave.preset || '') + ' · ' + ((S.rave.palettes[S.rave.palette] || {}).name || '');
+  drawSetBar();
+}
+function setReport(){ const a = $('setAudio'); send({op:'set_pos', t: a.currentTime || 0, playing: !a.paused && !a.ended}); }
+(function(){
+  const a = $('setAudio');
+  $('setRefresh').onclick = () => send({op:'set_list'});
+  $('setLoad').onclick = () => { a.pause(); send({op:'set_load', id: $('setPick').value}); };
+  $('setPlay').onclick = () => { if (a.paused) a.play(); else a.pause(); };
+  a.onplay = () => { $('setPlay').textContent = '❚❚ PAUSE'; setReport(); };
+  a.onpause = () => { $('setPlay').textContent = '▶ PLAY'; setReport(); };
+  a.onseeked = setReport;
+  setInterval(() => { if (SETUI.sum && !a.paused) setReport(); }, 250);
+  $('setBar').onclick = e => { if (!SETUI.sum) return; const r = e.target.getBoundingClientRect(); a.currentTime = (e.clientX - r.left) / r.width * SETUI.sum.duration; setReport(); };
+  $('setNudgeM').onclick = () => send({op:'nudge', ms:-10});
+  $('setNudgeP').onclick = () => send({op:'nudge', ms:10});
+})();
 </script>
 </body>
 </html>

@@ -352,6 +352,8 @@ class Engine:
         """Audio analysis calls this on each detected kick. The clock is nudged towards it gently
         (like a DJ riding the pitch), so one late or false kick can't throw the show off."""
         self.kicks += 1
+        if self.set_playing():
+            return                                    # SET MODE: the recording's beat grid is the clock
         prev = getattr(self, "kick_t", None)
         self.kick_t = when or time.monotonic()
         if prev and self.kick_t - prev < 2.2 * 60 / max(60.0, float(self.state["rave"]["bpm"])):
@@ -379,7 +381,7 @@ class Engine:
     def on_phase(self, when):
         """Automatic beat phase from the tempo finder: where the beats sit over the last 8 s.
         Pulls the clock onto the beat by itself, so nobody has to press TAP during a set."""
-        if self.state["rave"].get("bpm_lock"):
+        if self.state["rave"].get("bpm_lock") or self.set_playing():
             return
         b = self.beat_now(when)
         err = b - round(b)
@@ -1029,12 +1031,64 @@ class Engine:
                 self._arr_apply(i)
                 return
 
+    def set_playing(self):
+        st = getattr(self, "set", None)
+        return st is not None and st.get("playing")
+
+    def set_pos(self, now):
+        st = self.set
+        return st["t"] + (now - st["t_at"]) if st.get("playing") else st["t"]
+
+    def _set_mode(self, now):
+        """SET MODE: the recorded set plays in the page; the night's choreography sets the clock, the looks,
+        colours, range and cues. Returns (beat to render at, overall level)."""
+        st, rv, ch = self.set, self.state["rave"], self.set["choreo"]
+        lat = rv.get("latency_set", 120) / 1000
+        t = self.set_pos(now)
+        bt, bpm, last = ch.beat_at(t)
+        self.beat, self.beat_t = bt, now                      # the clock IS the recording's beat grid
+        rv["bpm"] = round(bpm, 2)
+        tl = t + lat                                          # run ahead of the lamps' lag
+        b, _, lastl = ch.beat_at(tl)
+        if last is not None:
+            self.kick_t = now - (t - last)                    # REACT follows the recorded kicks
+        step = ch.step_at(tl)
+        if step and step is not st.get("step"):
+            st["step"] = step
+            names = [p["name"] for p in FXE.PRESETS]
+            if step[1] in names:
+                rv["preset"] = step[1]
+                rv["layers"] = [dict(x) for x in FXE.PRESETS[names.index(step[1])]["layers"]]
+            pn = [p.get("name") for p in rv.get("palettes", [])]
+            if step[2] in pn:
+                rv["palette"] = pn.index(step[2])
+            st["range"] = (step[3], step[4])
+            self.rot_changed = True
+        prev = st.get("cue_t", tl)
+        if tl < prev - 1 or tl - prev > 5:                    # jumped (seek): don't fire everything in between
+            prev = tl
+        for ct, kind, ln, sz in ch.hits_between(prev, tl):
+            if kind == "DROP":
+                self.exec["DROP"] = b
+                self.next_colour()
+            elif kind == "HIT":
+                self.flash_until = now + 0.12
+            elif kind == "FILL":
+                self.fill_end = ch.beat_at(ct + ln)[0]
+        st["cue_t"] = tl
+        return b, ch.level_at(tl)
+
     def _rave(self):
         rv = self.state["rave"]
         now = time.monotonic()
-        b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60   # run ahead of the lamps' lag
-        ag = self._auto(now)
-        if getattr(self, "ambient_from", None) is None:
+        if self.set_playing():
+            b, ag = self._set_mode(now)
+        else:
+            b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60   # run ahead of the lamps' lag
+            ag = self._auto(now)
+        if self.set_playing():
+            pass                                              # the choreography picks looks and colours
+        elif getattr(self, "ambient_from", None) is None:
             # ARRANGE (sequencer) wins over ROTATION; both wait while AUTO DJ holds the ambient look
             if not self._arrange(b):
                 self._rotate(b)
@@ -1133,6 +1187,8 @@ class Engine:
                 # would otherwise catch the fade at random points and look uneven
                 best[fid] = (1.0 if quick and fr < on_len else 0.0, (255, 255, 255))
         rg = (rv.get("ranges") or {}).get(rv.get("preset"))    # this look's own RANGE (PLAY), else the general one
+        if self.set_playing() and self.set.get("range"):
+            rg = self.set["range"]                             # SET MODE: the choreography's range for this part
         lo, hi = (rg[0] / 100, rg[1] / 100) if rg else (rv.get("floor", 0) / 100, rv.get("ceiling", 100) / 100)
         out = {}
         for fid, (lvl, rgb) in best.items():

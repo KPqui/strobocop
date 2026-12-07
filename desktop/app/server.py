@@ -13,6 +13,7 @@ import collections
 import copy
 import socket
 import subprocess
+import urllib.parse
 import sys
 import threading
 import time
@@ -37,6 +38,7 @@ sys.path.insert(0, str(APP))
 import effects as FXE  # noqa: E402
 import engine as E  # noqa: E402
 import phrase  # noqa: E402
+import choreo  # noqa: E402
 from audio import AudioInput, BeatDetector, list_inputs  # noqa: E402
 from drivers import make_driver  # noqa: E402
 
@@ -171,6 +173,44 @@ async def icon(request):
     return web.Response(text=ICON, content_type="image/svg+xml")
 
 
+def set_root():
+    """SO808 Track-ID folder (has IN and OUT). Setting in SET MODE; default = the usual install."""
+    r = (ENGINE.state.get("set") or {}).get("root")
+    return Path(r) if r else Path.home() / "Desktop" / "Claudia" / "Track ID Tool" / "SO808"
+
+
+def set_nights():
+    """Every night with a strobocop.json: OUT/<type>/<stem>_trackid/strobocop.json, audio in IN/<type>/<stem>.*
+    Only single night folders are read (never Track-ID's own settings or login files)."""
+    out = []
+    root = set_root()
+    try:
+        for kind_dir in sorted((root / "OUT").iterdir()):
+            if not kind_dir.is_dir() or kind_dir.name.startswith("."):
+                continue
+            for nd in sorted(kind_dir.iterdir()):
+                f = nd / "strobocop.json"
+                if nd.is_dir() and nd.name.endswith("_trackid") and f.exists():
+                    stem = nd.name[:-len("_trackid")]
+                    audio = next((p for ext in (".mp3", ".m4a", ".wav", ".flac")
+                                  for p in [root / "IN" / kind_dir.name / (stem + ext)] if p.exists()), None)
+                    out.append({"id": f"{kind_dir.name}/{stem}", "name": stem, "kind": kind_dir.name,
+                                "map": f"{kind_dir.name}/{nd.name}/strobocop.json",
+                                "audio": str(audio.relative_to(root)) if audio else None})
+    except OSError:
+        pass
+    return out
+
+
+async def set_audio(request):
+    if not allowed(request):
+        return web.Response(status=403)
+    night = next((x for x in set_nights() if x["id"] == request.query.get("id")), None)
+    if not night or not night.get("audio"):
+        return web.Response(status=404)
+    return web.FileResponse(set_root() / night["audio"])     # supports seeking (range requests)
+
+
 async def manifest(request):
     """Phone: "Add to Home Screen" turns the page into an app icon that opens full screen.
     It always loads the page from this PC, so the phone is updated whenever STROBOCOP is."""
@@ -302,7 +342,8 @@ async def ws_handler(request):
                 ENGINE.mark_one(time.monotonic() - float(m.get("ms_ago", 0)) / 1000)
             elif op == "nudge":                       # PLAY: lamp delay -/+ while playing
                 rv = ENGINE.state["rave"]
-                rv["latency"] = max(0, min(300, int(rv.get("latency", 60)) + int(m.get("ms", 0))))
+                k = "latency_set" if getattr(ENGINE, "set", None) else "latency"   # SET MODE keeps its own delay
+                rv[k] = max(0, min(400, int(rv.get(k, 120 if k == "latency_set" else 60)) + int(m.get("ms", 0))))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "rec_save":                    # SOUND: save the last 30 s heard, for checking the tempo finder
@@ -311,6 +352,35 @@ async def ws_handler(request):
             elif op == "sync":                        # SYNC TOOL on / off
                 ENGINE.sync_on = bool(m.get("on"))
                 ENGINE.sync_step, ENGINE.sync_dir = 40, 0
+            elif op == "set_list":                    # SET MODE: nights Track-ID has mapped
+                await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
+            elif op == "set_root":
+                ENGINE.state.setdefault("set", {})["root"] = str(m.get("root") or "").strip() or None
+                _dirty["t"] = time.monotonic()
+                await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
+            elif op == "set_load":
+                try:
+                    night = next(x for x in set_nights() if x["id"] == m.get("id"))
+                    ch = choreo.Choreo(choreo.load(set_root() / "OUT" / night["map"]))
+                    ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night}
+                    ENGINE.state["mode"] = "rave"
+                    ENGINE.state.setdefault("set", {})["night"] = night["id"]
+                    _dirty["t"] = time.monotonic()
+                    await ws.send_json({"type": "set_loaded", "night": night, "summary": ch.summary(),
+                                        "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
+                    await broadcast({"type": "state", "state": ENGINE.state})
+                except Exception as ex:
+                    await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
+            elif op == "set_pos":                     # the page's player: where it is and whether it plays
+                if getattr(ENGINE, "set", None):
+                    now, t, playing = time.monotonic(), float(m.get("t", 0)), bool(m.get("playing"))
+                    st = ENGINE.set
+                    exp = ENGINE.set_pos(now)
+                    if playing and st.get("playing") and abs(t - exp) < 0.06:
+                        t = exp + 0.15 * (t - exp)             # small report jitter: glide, don't jump
+                    st["t"], st["t_at"], st["playing"] = t, now, playing
+            elif op == "set_close":
+                ENGINE.set = None
             elif op == "sync_div":                    # SYNC TOOL: flash every 1/8, beat, 2 beats or bar
                 ENGINE.sync_div = float(m.get("div", 1)) if float(m.get("div", 1)) in (0.5, 1, 2, 4) else 1.0
             elif op == "sync_answer":                 # early / late: move the delay, halve the step when the answer flips
@@ -449,12 +519,12 @@ async def show_loop(app):
             ENGINE.on_beat(bpm, when=t)
         while PHASES:
             ENGINE.on_phase(PHASES.popleft())
-        if DET.bpm and not ENGINE.state["rave"].get("bpm_lock"):
+        if DET.bpm and not ENGINE.state["rave"].get("bpm_lock") and not ENGINE.set_playing():
             ENGINE.state["rave"]["bpm"] = float(DET.bpm)     # follow the finder even between kicks
         if ENGINE.realigned:                                   # a "1", a drop...: the phrase finder moves along
             PHRASE.shift(ENGINE.realigned)
             ENGINE.realigned = 0.0
-        if DET.bpm and AUDIO.source and ENGINE.state["rave"].get("auto_one", True) and n % 5 == 0:
+        if DET.bpm and AUDIO.source and ENGINE.state["rave"].get("auto_one", True) and n % 5 == 0 and not ENGINE.set_playing():
             if DET.bpm != PHRASE.bpm:                          # new tempo: start listening again
                 PHRASE.reset()
                 PHRASE.bpm = DET.bpm
@@ -570,6 +640,7 @@ def main():
     app.router.add_get("/icon-{size:(192|512)}.png", png_icon)
     app.router.add_get("/manifest.webmanifest", manifest)
     app.router.add_get("/qr.svg", qr)
+    app.router.add_get("/set/audio", set_audio)
     print(f"STROBOCOP {VERSION} on port {PORT}, driver={DRIVER.name}")
     web.run_app(app, host="0.0.0.0", port=PORT, print=None)
 

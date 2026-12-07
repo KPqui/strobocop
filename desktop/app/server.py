@@ -26,7 +26,7 @@ APP = Path(__file__).resolve().parent
 BASE = APP.parent
 DATA = BASE / "DATA"
 DATA.mkdir(parents=True, exist_ok=True)
-PORT = int(os.environ.get("STROBOCOP_PORT", 8818))   # 8808 belongs to the SO808 Track-ID tool
+PORT = 8848   # chosen at start (choose_port): never a port another app holds (SO808 = 8808, Crate Boy...)
 VERSION = (APP / "VERSION").read_text().strip() if (APP / "VERSION").exists() else "dev"
 FPS = 40
 
@@ -261,10 +261,52 @@ def _is_strobocop(port):
         return False
 
 
+def _saved_port():
+    try:
+        return int((DATA / "port.txt").read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _free(port):
+    c = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    c.settimeout(0.3)
+    try:
+        if c.connect_ex(("127.0.0.1", port)) == 0:
+            return False                        # some other app answers there
+    finally:
+        c.close()
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("0.0.0.0", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def choose_port():
+    """Keep the same port every start (the phone icon remembers it), but never take one another app uses."""
+    global PORT
+    env = os.environ.get("STROBOCOP_PORT")
+    if env:
+        PORT = int(env)
+        return
+    for p in [_saved_port(), 8848] + list(range(8849, 8900)):
+        if p and _free(p):
+            PORT = p
+            try:
+                (DATA / "port.txt").write_text(str(p))
+            except OSError:
+                pass
+            return
+
+
 def stop_old_instance():
-    """A second start replaces the running one (also an older copy still on the old port 8808)."""
+    """A second start replaces the running one (also older copies on the old ports 8808 / 8818)."""
     import urllib.request
-    for port in {PORT, 8808}:
+    for port in {p for p in (_saved_port(), 8848, 8818, 8808) if p}:
         if _is_strobocop(port):
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{port}/api/quit", timeout=2).read()
@@ -630,6 +672,7 @@ async def on_stop(app):
 
 def main():
     stop_old_instance()
+    choose_port()
     app = web.Application()
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)

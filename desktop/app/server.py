@@ -25,7 +25,7 @@ APP = Path(__file__).resolve().parent
 BASE = APP.parent
 DATA = BASE / "DATA"
 DATA.mkdir(parents=True, exist_ok=True)
-PORT = 8808
+PORT = int(os.environ.get("STROBOCOP_PORT", 8818))   # 8808 belongs to the SO808 Track-ID tool
 VERSION = (APP / "VERSION").read_text().strip() if (APP / "VERSION").exists() else "dev"
 FPS = 40
 
@@ -211,40 +211,27 @@ async def quit_handler(request):
     return web.Response(text="bye")
 
 
-def _port_busy():
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+def _is_strobocop(port):
+    """Only ever stop a STROBOCOP: other apps (like SO808 on 8808) are left alone."""
+    import urllib.request
     try:
-        return s.connect_ex(("127.0.0.1", PORT)) == 0
-    finally:
-        s.close()
+        page = urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2).read(4000).decode("utf-8", "ignore")
+        return "<title>STROBOCOP</title>" in page
+    except Exception:
+        return False
 
 
 def stop_old_instance():
-    """A second start replaces the running one (e.g. after setting up the lamps)."""
-    import subprocess
+    """A second start replaces the running one (also an older copy still on the old port 8808)."""
     import urllib.request
-    if not _port_busy():
-        return
-    try:
-        urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/quit", timeout=2).read()
-        time.sleep(1.5)
-    except Exception:
-        pass
-    if not _port_busy() or os.name != "nt":
-        return
-    # an older STROBOCOP without /api/quit: end the Python process that holds our port, nothing else
-    try:
-        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=10).stdout
-        pids = {ln.split()[-1] for ln in out.splitlines() if f":{PORT} " in ln and "LISTENING" in ln}
-        for pid in pids:
-            info = subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/fo", "csv", "/nh"],
-                                  capture_output=True, text=True, timeout=10).stdout.lower()
-            if "python" in info:
-                subprocess.run(["taskkill", "/pid", pid, "/f"], capture_output=True, timeout=10)
-                print(f"stopped old STROBOCOP (pid {pid})")
-        time.sleep(1.5)
-    except Exception as ex:
-        print("could not stop the old copy:", ex)
+    for port in {PORT, 8808}:
+        if _is_strobocop(port):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/api/quit", timeout=2).read()
+                print(f"stopped old STROBOCOP on port {port}")
+                time.sleep(1.5)
+            except Exception:
+                pass
 
 
 async def ws_handler(request):

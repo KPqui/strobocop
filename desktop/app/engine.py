@@ -754,7 +754,9 @@ class Engine:
         self.sundown_w = 0.0
         # SUNDOWN runs by itself every evening (AUTO on): it takes over every mode except a RAVE that is really
         # playing; a RAVE that is only waiting (app just started, nothing picked) is taken over too
-        if (s["mode"] == "mood" and not waiting) or (s["sleep"].get("auto") and (s["mode"] != "rave" or waiting)):
+        set_loaded = getattr(self, "set", None) is not None and s["mode"] == "rave"   # SET MODE is never taken over
+        if (s["mode"] == "mood" and not waiting) or (s["sleep"].get("auto") and not set_loaded
+                                                     and (s["mode"] != "rave" or waiting)):
             w, sd = self._sleep(now_clock)
             self.sundown_w = w if s["mode"] != "mood" or waiting else 1.0
             if w > 0:   # SUNDOWN sets its own brightness: MASTER only dims the mode it is taking over from

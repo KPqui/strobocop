@@ -488,6 +488,12 @@ async def ws_handler(request):
                 if getattr(ENGINE, "set", None):
                     now, t, playing = time.monotonic(), float(m.get("t", 0)), bool(m.get("playing"))
                     st = ENGINE.set
+                    # only the window that plays the set steers it: a second window (or the phone) on the
+                    # SET page must not pause or move it
+                    if st.get("owner") not in (None, id(ws)) and not playing and any(c is not None and id(c) == st["owner"] and not c.closed for c in CLIENTS):
+                        continue
+                    if playing:
+                        st["owner"] = id(ws)
                     exp = ENGINE.set_pos(now)
                     if playing and st.get("playing") and abs(t - exp) < 0.06:
                         t = exp + 0.15 * (t - exp)             # small report jitter: glide, don't jump

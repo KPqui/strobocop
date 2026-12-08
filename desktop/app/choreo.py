@@ -295,7 +295,7 @@ class Choreo:
     def summary(self):
         lab_col = {"intro": "#6B5CFF", "groove": "#2A3540", "break": "#7A5CFF", "build": "#FFB000", "drop": "#FF2E88", "outro": "#6B5CFF"}
         return {"duration": self.dur, "recording": self.n.get("recording"), "story": self.story_name,
-                "stories": [{"name": k, "note": v["note"], "pals": list(dict.fromkeys([p for k2 in ("open", "rise", "peak", "release", "close") for p in v["acts"].get(k2, [])]
+                "stories": [{"name": k, "note": __import__("directors").DIRECTORS.get(k, {}).get("idea", "") + " " + v["note"], "pals": list(dict.fromkeys([p for k2 in ("open", "rise", "peak", "release", "close") for p in v["acts"].get(k2, [])]
                                                      + list(v.get("cloud", []))))} for k, v in STORIES.items()],
                 "acts": [{"start": t["start"], "act": a} for t, a in zip(self.tracks, self.acts)],
                 "tracks": [{"n": t["n"], "start": t["start"], "name": f'{t.get("artist", "")} - {t.get("title", "")}'.strip(" -")}

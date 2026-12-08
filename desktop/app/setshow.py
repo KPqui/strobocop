@@ -18,6 +18,7 @@ import bisect
 import colorsys
 import math
 
+import directors as DIR
 import effects as FXE
 
 
@@ -90,7 +91,7 @@ class Score:
         # the night's ceiling: ~60 % while the night is young/cool, full at its hottest stretch
         arc = [ch.arc_at(self.t0 + i) for i in range(N)]
         amin, amax = min(arc), max(arc)
-        self.ceil = [0.6 + 0.4 * (a - amin) / max(1e-6, amax - amin) for a in arc]
+        self.ceil = [0.72 + 0.28 * (a - amin) / max(1e-6, amax - amin) for a in arc]
         self.ride = [0.04 + 0.96 * (r ** 2) for r in ride]
         self.pos = _smooth(pos, 6)
         # --- 20 Hz onset trace for sparkle; per-track threshold ---
@@ -269,6 +270,8 @@ class Score:
     def render(self, t, b, bpm, lamps, flicker=False):
         """t: playback time (already ahead by the light delay); b: beat number at t (0 = a downbeat);
         lamps: [(id, fast, place)] with place -1 left, 0 middle, 1 right.
+        The story's director (directors.py) picks a motif per section and per 8-bar block; shared drama on top:
+        build -> drains to white + one beat of black, drop -> white hit + colour flip, peaks -> strobe.
         Returns {id: (level 0..1, (r, g, b))} before the mixer-cue level."""
         spb = 60 / max(60.0, bpm)
         ceil = self._lerp(self.ceil, t)
@@ -278,68 +281,79 @@ class Score:
         s0, s1 = (float(sec["start"]), float(sec["end"])) if sec else (t, t + 1)
         u = (t - s0) / max(0.1, s1 - s0)
         fr = b - math.floor(b)
-        kick = math.exp(-fr * spb / 0.16)                     # the recorded kick, as a short pump
-        base_col = self.field(t)
-        acc_col = self.field(t, 0.35)                         # the middle lamp leans to the lighter colour
-        out = {}
-        # peak strobe window
+        kick = math.exp(-fr * spb / 0.16)
+        cols = self._pal_cols(t)
+        b0 = self.ch.beat_at(s0 + 1e-3)[0] if sec else b
+        block = int(max(0.0, b - b0) // 32)                   # 8-bar blocks inside the section
+        story = self.ch.story_name
+        motif = DIR.motif_for(story, lab, block, max(0, k))
+        pol = (DIR.DIRECTORS.get(story) or {}).get("fast_kick")
+        order = sorted(range(len(lamps)), key=lambda i: lamps[i][2])
+        n = len(lamps)
+        c = {"t": t, "b": b, "spb": spb, "ride": ride, "u": u, "s0": s0, "n": n, "onset": self.onset_at(t),
+             "allfast": all(x[1] for x in lamps)}
+        # peaks, drop flip (opposite of the held break colour), shared by all directors
         j = bisect.bisect_right(self.peak_t, t) - 1
         strobe = j >= 0 and t < self.peaks[j][0] + self.peaks[j][2]
-        # drop after a break: flip to the colour opposite the held break colour, for the first 8 bars
         flip = None
-        if lab == "drop" and k > 0:
+        if lab == "drop" and k > 0 and t - s0 < 32 * spb:
             pk = next((i for i in range(k - 1, max(-1, k - 4), -1) if self.secs[i]["label"] == "break"), None)
-            if pk is not None and t - s0 < 32 * spb:
+            if pk is not None:
                 h = _hue(self.hold[pk])
-                cols = self._pal_cols(t)
-                flip = max(cols, key=lambda c: min(abs(_hue(c) - h), 1 - abs(_hue(c) - h)) + _lum(c) / 2000)
-        for fid, fast, place in lamps:
-            if lab == "break" or (lab in ("intro", "outro") and ride < 0.5):
-                # CLOUD: everything one deep held colour, dark, breathing slowly, no pulse
-                col = self.hold.get(k) or _mix(base_col, (0, 0, 0), 0.3)
-                br = 0.5 + 0.5 * math.sin(2 * math.pi * (b / 32 + 0.15 * place))
-                lvl = (0.06 + 0.22 * ride) * (0.55 + 0.45 * br) * ceil
-            elif lab == "build":
-                # rises with the music, drains toward white, pulse every beat then every 8th; last beat black
-                col = _mix(base_col, (255, 255, 255), 0.75 * u ** 1.5)
-                lift = max(ride, 0.15 + 0.7 * u)
-                beats_left = (s1 - t) / spb
-                if beats_left <= 1.0:
-                    lvl = 0.0
-                elif fast:
-                    sub = 0.5 if u > 0.6 else 1.0
-                    ph = (b / sub) - math.floor(b / sub)
-                    lvl = lift * ceil * (0.35 + 0.65 * math.exp(-ph * sub * spb / 0.12))
-                else:
-                    lvl = lift * ceil * 0.8
+                flip = max(cols, key=lambda cc: min(abs(_hue(cc) - h), 1 - abs(_hue(cc) - h)) + _lum(cc) / 2000)
+        # darkness before every drop: the room falls away over the last bar, black for the last 2 beats
+        # (slow lamps need ~0.7 s to really go dark, so they start a beat earlier); a peak drop gets 2 bars
+        nxt = self.secs[k + 1] if 0 <= k < len(self.secs) - 1 else None
+        to_drop = (float(nxt["start"]) - t) / spb if nxt and nxt["label"] == "drop" else None
+        big_next = to_drop is not None and any(abs(pt - float(nxt["start"])) < 1 for pt in self.peak_t)
+        quiet = lab in ("break", "intro", "outro")
+        master = ceil * ((0.6 + 0.4 * ride) if quiet else (0.32 + 0.68 * ride))
+        out = {}
+        for rank, i in enumerate(order):
+            fid, fast, place = lamps[i]
+            pos = (place + 1) / 2
+            m, cp = motif(c, (rank, place, pos, fast))
+            if isinstance(cp, tuple):
+                col = cp
             else:
-                # groove / drop: field colour, fader ride, pulse on fast lamps
-                col = flip if (flip and place != 0) else (acc_col if place == 0 else base_col)
-                lvl = ride * ceil
-                if lab == "drop":
-                    lvl = max(lvl, 0.75 * ceil)
-                    if t - s0 < spb:                          # the 1 of the drop: a white hit
-                        col = _mix(col, (255, 255, 255), 1 - (t - s0) / spb)
-                        lvl = 1.0
-                if fast:
-                    depth = 0.25 + 0.5 * ride                 # harder music, deeper pump
-                    lvl *= (1 - depth) + depth * kick
-                    sp = self.onset_at(t) if 0.2 < fr < 0.85 else 0.0
-                    if sp > 0:                                # hats / claps between kicks
-                        lvl = max(lvl, (0.35 + 0.5 * sp) * ceil)
-                        col = _mix(col, self._pal_cols(t)[-1], 0.5)
-                else:
-                    lvl *= 0.85 + 0.15 * kick ** 0.3          # slow lamps: a gentle breath, they can't pump
+                p = max(0.0, min(1.0, cp)) * (len(cols) - 1)
+                q = min(len(cols) - 2, int(p)) if len(cols) > 1 else 0
+                col = _mix(cols[q], cols[q + 1], p - q) if len(cols) > 1 else cols[0]
+            if lab == "break" and self.hold.get(k):
+                col = _mix(col, self.hold[k], 0.6)               # the cloud's held colour (for the drop's flip)
+            lvl = m * master
+            if lab == "build":
+                col = _mix(col, (255, 255, 255), 0.7 * u ** 1.6)
+                lvl = max(lvl, (0.25 + 0.75 * u) * ceil * (0.4 + 0.6 * m))
+                if (s1 - t) / spb <= 1.0:
+                    lvl = 0.0                                  # one beat of black before the drop
+            if to_drop is not None:
+                fall = (8.0 if big_next else 4.0) + (1.0 if not fast else 0.0)
+                black = 2.0 + (1.0 if not fast else 0.0)
+                if to_drop <= black:
+                    lvl = 0.0
+                elif to_drop <= fall:
+                    lvl *= ((to_drop - black) / (fall - black)) ** 1.5
+            if lab == "drop":
+                if flip and place != 0:
+                    col = _mix(col, flip, 0.6)
+                if t - s0 < spb:                               # the 1 of the drop: white hit
+                    col = _mix(col, (255, 255, 255), 1 - (t - s0) / spb)
+                    lvl = 1.0
+            if fast and pol and pol == lab:
+                lvl *= 0.55 + 0.45 * kick
             if strobe:
                 if fast:
-                    if flicker:                               # red/black alternation near 8 Hz (opt-in)
+                    if flicker:
                         on = int(t * 16) % 2 == 0
                         col, lvl = (255, 0, 0), (1.0 if on else 0.0)
                     else:
-                        on = int(math.floor(b * 4)) % 2 == 0  # 1/8-note white strobe
+                        on = int(math.floor(b * 4)) % 2 == 0
                         col, lvl = (255, 255, 255), (1.0 if on else 0.0)
                 else:
-                    lvl = 1.0
-                    col = self._pal_cols(t)[-1]
-            out[fid] = (max(0.0, min(1.0, lvl)), tuple(int(max(0, min(255, c))) for c in col))
+                    # slow lamps: half-time strobe (on one beat, off the next), left and right in turn
+                    side = 0 if place <= 0 else 1
+                    on = (int(math.floor(b)) + side) % 2 == 0
+                    col, lvl = ((255, 255, 255) if not flicker else cols[-1]), (1.0 if on else 0.0)
+            out[fid] = (max(0.0, min(1.0, lvl)), tuple(int(max(0, min(255, x))) for x in col))
         return out

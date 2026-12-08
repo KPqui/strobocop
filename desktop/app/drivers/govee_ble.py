@@ -123,6 +123,7 @@ class _Bulb:
                     sent_col, sent_bri, sent_fast, is_on = None, None, None, None
                     last = 0.0
                     batch_t = 0.0
+                    big_t = 0.0
                     sent_last = None
                     loop = asyncio.get_running_loop()
                     while c.is_connected:
@@ -137,14 +138,25 @@ class _Bulb:
                         # never more updates than this bulb can show (LAMP SPEED); whatever is newest after the wait is sent
                         hz = float(self.fx.get("max_hz") or {"H600C": 8, "H6008": 0.5}.get(self.fx.get("model"), 4))
                         step = 0.8 / max(0.5, hz)
+                        if hz < 2:
+                            # slow bulbs crossfade on their own (~0.5-0.8 s): a new target every ~0.45 s makes them
+                            # glide along a moving look instead of sitting on one value for 1.6 s. Hard hits can't
+                            # get faster than the bulb anyway, they just glide more.
+                            step = min(step, 0.45)
                         # small steps of a slow curve may go out more often: the bulb's own ~1 s crossfade
                         # glides between them, so slow looks move smoothly even on lamps that can't do hits
                         w = self.want
-                        if w is not None and sent_last is not None and max(abs(a - b) for a, b in zip(w, sent_last)) <= 40:
+                        small_step = 0.07 if self.fx.get("model") == "H600C" else 0.25
+                        big = not (w is not None and sent_last is not None and max(abs(a - b) for a, b in zip(w, sent_last)) <= 40)
+                        if not big:
                             # the E14 has no crossfade of its own: small steps go out as fast as it takes them,
                             # so slow curves look smooth instead of blocky
-                            step = min(step, 0.07 if self.fx.get("model") == "H600C" else 0.25)
-                        gap = step - (loop.time() - batch_t)
+                            gap = min(step, small_step) - (loop.time() - batch_t)
+                        else:
+                            # a hit: it only has to wait for the last HIT (small curve steps in between don't use up
+                            # the hit budget), and just a moment after the last small step. Without this a hit that
+                            # comes during a moving look went out up to a whole step late (E27: 1.6 s).
+                            gap = max(step - (loop.time() - big_t), min(step, small_step) - (loop.time() - batch_t))
                         if gap > 0 and batch_t and not self.unlimited:
                             await asyncio.sleep(gap)
                             self.changed.clear()
@@ -197,6 +209,8 @@ class _Bulb:
                                 await asyncio.sleep(lag)
                         if pkts and pkts[-1][1] != 0x01 or (pkts and pkts[0][0] == 0x33):
                             batch_t = loop.time()        # a real change went out (not just a keepalive)
+                            if big:
+                                big_t = batch_t
                             sent_last = tuple(self.want) if self.want is not None else None
                         for p in pkts:
                             t0 = time.perf_counter()

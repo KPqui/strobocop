@@ -1163,11 +1163,37 @@ class Engine:
             lamps.append((f["id"], self.lamp_grid(f, rv["bpm"]) <= 0.25, place))
         return lamps
 
+    def set_punch(self):
+        """PUNCH <-> FLOW of the current story (SET page), 0 = flow, 1 = punch."""
+        se = self.state.get("set", {})
+        ch = (getattr(self, "set", None) or {}).get("choreo")
+        return float((se.get("punch") or {}).get(ch.story_name if ch else "", 0.5))
+
     def _set_show(self, b, ag):
         """SET MODE with the light score (setshow.Score): looks and rotation are bypassed."""
         st, rv = self.set, self.state["rave"]
         lamps = self.set_lamps()
-        res = st["show"].render(st["t_light"], b, rv["bpm"], lamps, flicker=bool(self.state.get("set", {}).get("flicker")))
+        punch = self.set_punch()
+        res = st["show"].render(st["t_light"], b, rv["bpm"], lamps, flicker=bool(self.state.get("set", {}).get("flicker")), punch=punch)
+        # FLOW: every lamp glides (one-pole smoothing, up to ~0.35 s); full PUNCH: no smoothing at all
+        tau = 0.35 * (1 - punch) ** 1.5
+        now = time.monotonic()
+        fl = st.setdefault("flow", {})
+        dt = now - st.get("flow_t", now)
+        st["flow_t"] = now
+        if tau > 0.01 and 0 < dt < 0.5:
+            a = 1 - math.exp(-dt / tau)
+            for fid, (lvl, col) in list(res.items()):
+                pl, pc = fl.get(fid, (lvl, col))
+                if lvl >= 0.95 and pl < 0.5:                   # hits from the dark still land at once
+                    nl, nc = lvl, col
+                else:
+                    nl = pl + (lvl - pl) * a
+                    nc = tuple(x + (y - x) * a for x, y in zip(pc, col))
+                fl[fid] = (nl, nc)
+                res[fid] = (nl, tuple(int(x) for x in nc))
+        else:
+            fl.update(res)
         if getattr(self, "sync_on", False):                    # SYNC CHECK: quick lamps flash white on the recorded beats
             dv = float(getattr(self, "sync_div", 1.0))
             fr = b / dv - math.floor(b / dv)

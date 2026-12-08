@@ -477,9 +477,16 @@ async def ws_handler(request):
                 if st and st.get("show"):
                     t0, t1 = float(m.get("t0", 0)), float(m.get("t1", 60))
                     pl = st["show"].plan(t0, t1, int(m.get("n", 600)), ENGINE.set_lamps(),
-                                         flicker=bool(ENGINE.state.get("set", {}).get("flicker")))
+                                         flicker=bool(ENGINE.state.get("set", {}).get("flicker")), punch=ENGINE.set_punch())
                     pl["lamps"] = [f.get("name", f["id"]) for f in ENGINE.fixtures]
                     await ws.send_json({"type": "set_plan", "req": m.get("req"), **pl})
+            elif op == "set_punch":                   # PUNCH <-> FLOW per story
+                st = getattr(ENGINE, "set", None)
+                name = m.get("story") or (st["choreo"].story_name if st else None)
+                if name:
+                    ENGINE.state.setdefault("set", {}).setdefault("punch", {})[name] = max(0.0, min(1.0, float(m.get("v", 0.5))))
+                    _dirty["t"] = time.monotonic()
+                    await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "set_flicker":                 # opt-in red/black flicker on the peaks (seizure risk: off by default)
                 ENGINE.state.setdefault("set", {})["flicker"] = bool(m.get("on"))
                 _dirty["t"] = time.monotonic()

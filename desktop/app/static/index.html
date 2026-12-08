@@ -234,6 +234,8 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
  <div class="card" id="setStories" style="display:none">
   <div class="row"><span class="lbl" style="color:#FF2E88">STORYLINE · HOW THE NIGHT IS TOLD</span><span class="help" id="setStoryNote"></span></div>
   <div id="setStoryPick" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px"></div>
+  <div class="row" style="margin-top:10px;gap:10px"><span class="lbl">FLOW</span><input type="range" id="setPunch" min="0" max="100" style="flex:1"><span class="lbl">PUNCH</span><b class="ro" id="setPunchV" style="width:48px;text-align:right"></b></div>
+  <span class="help">FLOW: lamps glide, soft shapes, fuller light. PUNCH: hard edges, deep gaps between hits, the fast lamp pumps on the kick in grooves too. Kept per storyline.</span>
  </div>
  <div class="card" id="setDeck" style="display:none">
   <div class="row" style="gap:12px;align-items:center">
@@ -1248,6 +1250,7 @@ function setFrame(m){
   $('scStep').textContent = sy ? 'STEP ' + sy.step + ' MS' : '';
   document.querySelectorAll('[data-scdiv]').forEach(b => b.style.background = (sy && +b.dataset.scdiv === sy.div) ? '#35E0FF33' : '');
   SETUI.sync = sy;
+  if (document.activeElement !== $('setPunch')) { const pv = Math.round(100 * (((S.set || {}).punch || {})[sm.story] ?? 0.5)); $('setPunch').value = pv; $('setPunchV').textContent = pv + '%'; }
   const fl = !!(S.set || {}).flicker; $('setFlicker').textContent = fl ? 'ON' : 'OFF'; $('setFlicker').style.background = fl ? '#FF2E2E' : '';
   drawSetBar();
 }
@@ -1285,6 +1288,7 @@ function setReport(){ const a = $('setAudio'); send({op:'set_pos', t: a.currentT
     for (const [bt, one] of P.beats) { if (bt > t) break; if (t - bt < 0.09 && (dv < 4 || one)) on = true; }
     d.style.background = on ? '#FFFFFF' : '#222'; })();
   $('setNudgeM').onclick = () => send({op:'nudge', ms:-10});
+  $('setPunch').oninput = e => { $('setPunchV').textContent = e.target.value + '%'; send({op:'set_punch', v: e.target.value / 100}); if (ZV.plan) { ZV.plan = null; zPlan(); } };
   $('setFlicker').onclick = () => send({op:'set_flicker', on: !((S.set || {}).flicker)});
   $('setNudgeP').onclick = () => send({op:'nudge', ms:10});
 })();

@@ -234,14 +234,14 @@ class Score:
         return {"offset_ms": round(ph * per * 1000), "on_beat": abs(ph) < 0.25,
                 "clarity": round(max(0.0, 1 - half / max(1e-6, h[pk])), 2)}
 
-    def plan(self, t0, t1, n, lamps, flicker=False):
+    def plan(self, t0, t1, n, lamps, flicker=False, punch=0.5):
         """What every lamp will show from t0 to t1 (n samples): for the zoomed SET timeline."""
         n = max(2, min(2000, int(n)))
         rows = []
         for i in range(n):
             t = t0 + (t1 - t0) * i / (n - 1)
             b, bpm, _ = self.ch.beat_at(t)
-            r = self.render(t, b, bpm, lamps, flicker)
+            r = self.render(t, b, bpm, lamps, flicker, punch)
             lv = self.ch.level_at(t)
             rows.append(["#%02x%02x%02x" % tuple(int(c * lvl * lv) for c in col) for _, (lvl, col) in
                          ((fid, r[fid]) for fid, _, _ in lamps)])
@@ -267,7 +267,7 @@ class Score:
                 for i, s in enumerate(self.segs)]
 
     # ---------- the show ----------
-    def render(self, t, b, bpm, lamps, flicker=False):
+    def render(self, t, b, bpm, lamps, flicker=False, punch=0.5):
         """t: playback time (already ahead by the light delay); b: beat number at t (0 = a downbeat);
         lamps: [(id, fast, place)] with place -1 left, 0 middle, 1 right.
         The story's director (directors.py) picks a motif per section and per 8-bar block; shared drama on top:
@@ -313,6 +313,7 @@ class Score:
             fid, fast, place = lamps[i]
             pos = (place + 1) / 2
             m, cp = motif(c, (rank, place, pos, fast))
+            m = max(0.0, m) ** (0.55 + 1.6 * punch)            # PUNCH: deeper gaps, harder shapes; FLOW: softer, fuller
             if isinstance(cp, tuple):
                 col = cp
             else:
@@ -340,7 +341,7 @@ class Score:
                 if t - s0 < spb:                               # the 1 of the drop: white hit
                     col = _mix(col, (255, 255, 255), 1 - (t - s0) / spb)
                     lvl = 1.0
-            if fast and pol and pol == lab:
+            if fast and ((pol and pol == lab) or (punch > 0.7 and lab in ("groove", "drop"))):
                 lvl *= 0.55 + 0.45 * kick
             if strobe:
                 if fast:

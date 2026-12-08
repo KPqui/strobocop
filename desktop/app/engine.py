@@ -6,6 +6,7 @@ import math
 import random
 import time
 
+import directors as DIR
 import effects as FXE
 
 COLOURS = ["#35E0FF", "#FF2E88", "#FFB000", "#9DFF3A", "#7A5CFF", "#F2F6FA"]
@@ -1044,6 +1045,7 @@ class Engine:
             name, layers = self.ambient_from
             rv["preset"], rv["layers"] = name, layers
             self.ambient_from = None
+            self.live_drop_b = self.beat_now()                # live SHOW: the next 16 bars are a drop
         self.rot_changed = True
 
     def _arr_apply(self, i):
@@ -1162,6 +1164,60 @@ class Engine:
                 else (2 * i / (n - 1) - 1 if n > 1 else 0)
             lamps.append((f["id"], self.lamp_grid(f, rv["bpm"]) <= 0.25, place))
         return lamps
+
+    def _live_show(self, b, now, pal, best):
+        """Live RAVE with one of the five SET MODE directors: sections from AUTO DJ (no beat = break,
+        16 bars after the kicks return = drop), motif changes every 8 bars, fader ride from the input level,
+        colours from the current palette (so rotation / colour changes still work)."""
+        rv = self.state["rave"]
+        story = rv["show"]
+        lab = "break" if getattr(self, "ambient_from", None) is not None else \
+              "drop" if b - getattr(self, "live_drop_b", -1e9) < 64 else "groove"
+        if lab != getattr(self, "live_lab", None):
+            self.live_lab = lab
+            self.live_sec = getattr(self, "live_sec", 0) + 1
+            self.live_s0 = now
+            self.live_b0 = b
+        # fader ride: the input level against its own recent range (slow envelopes), stretched
+        lv = float(getattr(self, "live_level", 0.0) or 0.0)
+        dt = min(0.2, max(0.0, now - getattr(self, "live_t", now)))
+        self.live_t = now
+        hi = getattr(self, "live_hi", lv)
+        lo = getattr(self, "live_lo", lv)
+        hi = lv if lv > hi else hi - (hi - lv) * dt / 20
+        lo = lv if lv < lo else lo + (lv - lo) * dt / 20
+        self.live_hi, self.live_lo = hi, lo
+        r = max(0.0, min(1.0, (lv - lo) / max(0.05, hi - lo)))
+        y = getattr(self, "live_ride", r)
+        y = r if r > y else y + (r - y) * (1 - math.exp(-dt / 2.5))
+        self.live_ride = y
+        ride = 0.25 + 0.75 * y * y if (getattr(self, "audio", None) or {}).get("active") else 0.8
+        punch = float((rv.get("show_punch") or {}).get(story, 0.5))
+        cols = sorted([FXE.hex_rgb(c) for c in pal if max(FXE.hex_rgb(c)) > 8] or [FXE.hex_rgb(pal[0])],
+                      key=lambda c: 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
+        spb = 60 / max(60.0, float(rv["bpm"]) * float(rv.get("speed", 1) or 1))
+        lamps = self.set_lamps()
+        bb = b * float(rv.get("speed", 1) or 1)
+        c = {"t": now, "b": bb, "spb": spb, "ride": y, "u": 0.0, "s0": self.live_s0, "n": len(lamps), "onset": 0.0,
+             "allfast": all(x[1] for x in lamps)}
+        block = int(max(0.0, b - self.live_b0) // 32)
+        motif = DIR.motif_for(story, lab, block, self.live_sec)
+        pol = DIR.DIRECTORS[story].get("fast_kick")
+        kt = getattr(self, "kick_t", None)
+        kick = math.exp(-max(0.0, now - kt) / 0.16) if kt and now >= kt else 0.0
+        for rank, (fid, fast, place) in enumerate(sorted(lamps, key=lambda x: x[2])):
+            m, cp = motif(c, (rank, place, (place + 1) / 2, fast))
+            m = max(0.0, m) ** (0.55 + 1.6 * punch)
+            if isinstance(cp, tuple):
+                col = cp
+            else:
+                p = max(0.0, min(1.0, cp)) * (len(cols) - 1)
+                q = min(len(cols) - 2, int(p)) if len(cols) > 1 else 0
+                col = tuple(cols[q][k] + (cols[q + 1][k] - cols[q][k]) * (p - q) for k in range(3)) if len(cols) > 1 else cols[0]
+            lvl = m * (0.6 + 0.4 * ride if lab == "break" else ride)
+            if fast and ((pol and pol == lab) or (punch > 0.7 and lab in ("groove", "drop"))):
+                lvl *= 0.55 + 0.45 * kick
+            best[fid] = (max(0.0, min(1.0, lvl)), tuple(int(max(0, min(255, x))) for x in col))
 
     def set_punch(self):
         """PUNCH <-> FLOW of the current story (SET page), 0 = flow, 1 = punch."""
@@ -1286,6 +1342,8 @@ class Engine:
                     half = max(grid[fid], rate / 2)             # never faster than the lamp can follow
                     on = int(math.floor(bq[fid] / half + 1e-6)) % 2 == 0 and u <= 31   # last beat: blackout
                     best[fid] = (lvl if on else 0.0, c)
+        if rv.get("show") in DIR.DIRECTORS and not self.set_playing():
+            self._live_show(b, now, pal, best)               # a SHOW (director) instead of the look's layers
         if "STROBE" in self.exec:                    # as fast as each lamp can really flash
             sp = self.set_playing()
             c = (255, 255, 255) if sp else FXE.hex_rgb(pal[-1])   # SET peaks: pure white strobe

@@ -365,6 +365,8 @@ async def ws_handler(request):
                     ENGINE.arm("mood")
                 elif pth[:2] in (["rave", "auto"], ["rave", "rotate"]) and isinstance(val, dict) and val.get("on"):
                     ENGINE.arm("rave")                                       # or switch an auto mode on
+                elif pth[:2] == ["rave", "show"] and val:
+                    ENGINE.arm("rave")                                       # or start a SHOW
                 elif pth[:2] == ["rave", "arrange"] and isinstance(val, dict) and val.get("on"):
                     ENGINE.arm("rave")
                 set_path(ENGINE.state, m["path"], m["value"])
@@ -534,6 +536,7 @@ async def ws_handler(request):
                 ENGINE.rot_go = True
             elif op == "preset":
                 ENGINE.arm("rave")
+                ENGINE.state["rave"]["show"] = None           # picking a look ends a SHOW
                 pr = FXE.PRESETS[int(m["index"]) % len(FXE.PRESETS)]
                 ENGINE.state["rave"]["layers"] = copy.deepcopy(pr["layers"])
                 ENGINE.state["rave"]["preset"] = pr["name"]
@@ -681,6 +684,7 @@ async def show_loop(app):
                 ENGINE.auto_one(d)
         ENGINE.audio = {"active": AUDIO.source in ("PC SOUND", "INPUT") and not AUDIO.error,
                         "sound_t": DET.sound_t, "beat_t": DET.beat_t}
+        ENGINE.live_level = DET.level
         frame = ENGINE.frame()
         if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
             ENGINE.rot_changed = False

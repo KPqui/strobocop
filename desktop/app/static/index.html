@@ -113,6 +113,12 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <div class="stage" id="stage"></div>
    </div>
 
+   <div class="card" id="playShows">
+    <div class="row"><span class="lbl" style="color:#FF2E88">SHOWS · A WHOLE LIGHT DIRECTOR, NOT ONE LOOK</span><span class="help" id="showNow"></span></div>
+    <div id="showPick" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px"></div>
+    <div class="row" style="gap:10px"><span class="lbl">FLOW</span><input type="range" id="showPunch" min="0" max="100" style="flex:1"><span class="lbl">PUNCH</span><b class="ro" id="showPunchV" style="width:48px;text-align:right"></b></div>
+    <span class="help">The same five directors as SET MODE, live: they change their movement every 8 bars, follow how loud the music is, use the colours you pick below, go into their break mode when AUTO DJ hears no beat, and into drop mode for 16 bars when the kicks come back. Tapping a LOOK ends the show.</span>
+   </div>
    <div class="card" id="playRave">
     <div class="row"><span class="lbl">LOOKS · <span id="tapHint">TAP = PLAY NOW</span></span>
       <span class="seg" id="tapModes"><button data-tap="0" style="--c:#FF3B30">PLAY NOW</button><button data-tap="1" style="--c:#2EE06A">CUE NEXT</button></span></div>
@@ -458,7 +464,7 @@ function render(){
   $('viewSet').classList.toggle('hide', VIEW !== 'set');
   if (VIEW === 'set' && !SETUI.listed) { SETUI.listed = true; send({op:'set_list'}); }
   $('setLat').textContent = (S.rave.latency_set ?? 120) + ' MS';
-  $('playRave').classList.toggle('hide', !rave); $('phraseCard').classList.toggle('hide', !rave);
+  $('playRave').classList.toggle('hide', !rave); $('playShows').classList.toggle('hide', !rave); $('phraseCard').classList.toggle('hide', !rave);
   $('playMood').classList.toggle('hide', S.mode !== 'mood');
   $('directPanel').classList.toggle('hide', S.mode !== 'direct');
   renderNav(); placeWheel();
@@ -818,6 +824,7 @@ function buildStatic(){
   document.querySelectorAll('.tabs button[data-mode]').forEach(b => b.onclick = () => { if (VIEW === 'set') { VIEW = 'play'; localStorage.setItem('sc_view', VIEW); } set(['mode'], b.dataset.mode); render(); });
   $('autoStart').onclick = () => send({op:'autostart', on: !((S.app || {}).autostart !== false)});
   $('quitApp').onclick = () => { fetch('/api/quit').catch(() => {}); document.body.innerHTML = '<p style="padding:40px;font:16px monospace">STROBOCOP stopped. Start it again with Strobocop.bat.</p>'; };
+  $('showPunch').oninput = e => { const r = S.rave; if (!r.show) return; $('showPunchV').textContent = e.target.value + '%'; set(['rave','show_punch'], Object.assign({}, r.show_punch || {}, {[r.show]: e.target.value / 100})); };
   $('setViewBtn').onclick = () => { VIEW = 'set'; localStorage.setItem('sc_view', VIEW); if (S.mode !== 'rave') set(['mode'], 'rave'); render(); };
   $('master').oninput = e => set(['master'], +e.target.value);
   const lrSet = (lo, hi) => { const rg = Object.assign({}, S.rave.ranges || {}); rg[S.rave.preset] = [lo, hi]; set(['rave','ranges'], rg); };
@@ -950,6 +957,12 @@ function renderPlay(){
     b.onclick = () => tapCue ? send({op:'rot_cue', look:p.name}) : send({op:'preset', index:i});
     $(p.soft ? 'presetsSoft' : p.bank === 'DEEP' ? 'presetsDeep' : 'presetsDrive').appendChild(b);
   });
+  { const SH = [['NIGHT DRIVE','Lights pass left to right like streetlights; wipers, indicators, tunnels.'],['EMBERS','Fire: every lamp its own flame, heat wanders, drops flare.'],['DEEP SEA','Waves roll across the room, ripples from the middle, glowing creatures.'],['CATHEDRAL','Call and response, symmetry, processions; drops open white.'],['POLAR NIGHT','Aurora curtains in different colours; drops are magnetic storms.']];
+    $('showPick').innerHTML = SH.map(([nm, note]) => `<button class="b" data-show="${nm}" style="display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:10px;text-align:left;${r.show === nm ? 'border-color:#FF2E88;box-shadow:0 0 0 2px #FF2E88 inset' : ''}"><b style="font:900 14px var(--mono)">${nm}</b><span style="font:11px var(--mono);opacity:.75;white-space:normal">${note}</span></button>`).join('') + `<button class="b" data-show="" style="${!r.show ? 'border-color:#8A97A3' : ''}">NO SHOW · LOOKS ONLY</button>`;
+    $('showPick').querySelectorAll('[data-show]').forEach(b => b.onclick = () => set(['rave','show'], b.dataset.show || null));
+    $('showNow').textContent = r.show ? 'PLAYING: ' + r.show : '';
+    if (document.activeElement !== $('showPunch')) { const pv = Math.round(100 * ((r.show_punch || {})[r.show] ?? 0.5)); $('showPunch').value = pv; $('showPunchV').textContent = pv + '%'; }
+    $('showPunch').disabled = !r.show; }
   $('playPals').innerHTML = '';
   r.palettes.forEach((p, i) => { const b = document.createElement('button');
     b.className = 'pal' + (i === pi ? ' now' : (i === nx.palette ? ' next' : ''));

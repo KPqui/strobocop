@@ -1069,6 +1069,14 @@ class Engine:
         prev = st.get("cue_t", tl)
         if tl < prev - 1 or tl - prev > 5:                    # jumped (seek): don't fire everything in between
             prev = tl
+        st["t_light"], st["b_light"] = tl, b
+        if st.get("show"):                                    # the light score draws drops, peaks and clouds itself
+            seg = st["show"].seg_at(tl)[1]
+            pn = [p.get("name") for p in rv.get("palettes", [])]
+            if seg in pn:
+                rv["palette"] = pn.index(seg)
+            st["cue_t"] = tl
+            return b, ch.level_at(tl)
         for ct, kind, ln, sz in ch.hits_between(prev, tl):
             if kind == "DROP":
                 self.exec["DROP"] = b
@@ -1086,11 +1094,31 @@ class Engine:
         st["cue_t"] = tl
         return b, ch.level_at(tl)
 
+    def _set_show(self, b, ag):
+        """SET MODE with the light score (setshow.Score): looks and rotation are bypassed."""
+        st, rv = self.set, self.state["rave"]
+        n = len(self.fixtures)
+        lamps = []
+        for i, f in enumerate(self.fixtures):
+            nm = (f.get("name", "") + " " + f.get("id", "")).lower()
+            place = -1 if "left" in nm else 1 if "right" in nm else 0 if any(w in nm for w in ("middle", "centre", "center", "mid")) \
+                else (2 * i / (n - 1) - 1 if n > 1 else 0)
+            lamps.append((f["id"], self.lamp_grid(f, rv["bpm"]) <= 0.25, place))
+        res = st["show"].render(st["t_light"], b, rv["bpm"], lamps, flicker=bool(self.state.get("set", {}).get("flicker")))
+        self.step = int(math.floor(b * 4)) % 16
+        out = {}
+        for fid, (lvl, rgb) in res.items():
+            lvl *= ag
+            out[fid] = tuple(c * lvl for c in rgb) if lvl >= 0.015 else (0.0, 0.0, 0.0)
+        return out
+
     def _rave(self):
         rv = self.state["rave"]
         now = time.monotonic()
         if self.set_playing():
             b, ag = self._set_mode(now)
+            if self.set.get("show"):
+                return self._set_show(b, ag)
         else:
             b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60   # run ahead of the lamps' lag
             ag = self._auto(now)

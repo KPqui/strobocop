@@ -38,7 +38,8 @@ sys.path.insert(0, str(APP))
 import effects as FXE  # noqa: E402
 import engine as E  # noqa: E402
 import phrase  # noqa: E402
-import choreo  # noqa: E402
+import choreo
+import setshow  # noqa: E402
 from audio import AudioInput, BeatDetector, list_inputs  # noqa: E402
 from drivers import make_driver  # noqa: E402
 
@@ -405,11 +406,12 @@ async def ws_handler(request):
                     night = next(x for x in set_nights() if x["id"] == m.get("id"))
                     ch = choreo.Choreo(choreo.load(set_root() / "OUT" / night["map"]),
                                        story=ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
-                    ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night}
+                    ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night,
+                                  "show": setshow.Score(ch, ENGINE.state["rave"].get("palettes", []))}
                     ENGINE.state["mode"] = "rave"
                     ENGINE.state.setdefault("set", {})["night"] = night["id"]
                     _dirty["t"] = time.monotonic()
-                    await ws.send_json({"type": "set_loaded", "night": night, "summary": ch.summary(),
+                    await ws.send_json({"type": "set_loaded", "night": night, "summary": set_summary(),
                                         "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
                     await broadcast({"type": "state", "state": ENGINE.state})
                 except Exception as ex:
@@ -424,12 +426,17 @@ async def ws_handler(request):
                         try:
                             ch = choreo.Choreo(st["choreo"].n, story=name)
                             st["choreo"], st["step"] = ch, None
+                            st["show"] = setshow.Score(ch, ENGINE.state["rave"].get("palettes", []))
                             ENGINE.exec.pop("STROBE", None)
                             night = st["night"]
-                            await broadcast({"type": "set_loaded", "night": night, "summary": ch.summary(), "keep": True,
+                            await broadcast({"type": "set_loaded", "night": night, "summary": set_summary(), "keep": True,
                                              "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
                         except Exception as ex:
                             await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
+            elif op == "set_flicker":                 # opt-in red/black flicker on the peaks (seizure risk: off by default)
+                ENGINE.state.setdefault("set", {})["flicker"] = bool(m.get("on"))
+                _dirty["t"] = time.monotonic()
+                await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "set_pos":                     # the page's player: where it is and whether it plays
                 if getattr(ENGINE, "set", None):
                     now, t, playing = time.monotonic(), float(m.get("t", 0)), bool(m.get("playing"))
@@ -543,6 +550,15 @@ def save_groups(groups):
     disk = json.loads(f.read_text(encoding="utf-8"))
     disk["groups"] = clean
     f.write_text(json.dumps(disk, indent=2), encoding="utf-8")
+
+
+def set_summary():
+    st = ENGINE.set
+    sm = st["choreo"].summary()
+    if st.get("show"):
+        sm["light"] = st["show"].curve()
+        sm["pal_strip"] = st["show"].strip()
+    return sm
 
 
 async def broadcast(obj, skip=None):

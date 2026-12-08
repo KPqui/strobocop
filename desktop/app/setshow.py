@@ -1,0 +1,287 @@
+"""SET MODE light score: the show for one analysed night, drawn straight from the recording.
+
+Design (see the "Light design theory for SET MODE" doc): three layers under a strict change budget.
+- FIELD: the story's colour on all lamps. The palette changes only with the story's acts (at KP's bass swap);
+  inside an act the colour slides between the palette's darker and lighter colours with the sound's brightness.
+- FADER RIDE: master intensity follows the recording's energy compared with the current track's own range,
+  stretched so quiet parts go really dark. The ceiling rises with the night (the peak comes late).
+- PULSE + SPARKLE: fast lamps (E14) pump on the recorded beats and catch the hats/claps between kicks from the
+  20 Hz onset trace. Slow lamps (E27) carry the field and only breathe.
+Section grammar: break = cloud (one deep colour, dark, breathing, no pulse), build = rises and drains to white,
+one beat of black before the drop, drop = flip to the opposite colour + white hit, peak drops = strobe
+(or opt-in red/black flicker near 8 Hz on fast lamps).
+Everything is a function of the playback time, so seeking just works.
+"""
+
+import base64
+import bisect
+import colorsys
+import math
+
+import effects as FXE
+
+
+def _pct(xs, q):
+    if not xs:
+        return 0.0
+    s = sorted(xs)
+    return s[min(len(s) - 1, max(0, int(q * (len(s) - 1))))]
+
+
+def _smooth(xs, n):
+    """Moving average over +-n samples (prefix sums)."""
+    if not xs:
+        return []
+    ps = [0.0]
+    for x in xs:
+        ps.append(ps[-1] + x)
+    out = []
+    for i in range(len(xs)):
+        lo, hi = max(0, i - n), min(len(xs), i + n + 1)
+        out.append((ps[hi] - ps[lo]) / (hi - lo))
+    return out
+
+
+def _lum(c):
+    r, g, b = c
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _mix(a, b, u):
+    return tuple(a[i] + (b[i] - a[i]) * u for i in range(3))
+
+
+def _hue(c):
+    return colorsys.rgb_to_hsv(*(x / 255 for x in c))[0]
+
+
+class Score:
+    ACT_ORDER = ("open", "rise", "peak", "release", "close")
+
+    def __init__(self, ch, palettes):
+        """ch: choreo.Choreo (night, story, acts, sections, cues). palettes: list of {name, colours}."""
+        self.ch = ch
+        n = ch.n
+        self.pals = {p.get("name"): [FXE.hex_rgb(c) for c in p.get("colours", [])] for p in palettes}
+        en = n.get("energy") or {}
+        self.t0 = float(en.get("t0", 0))
+        lv, lo = en.get("level") or [0.5], en.get("low") or [0.5]
+        br = en.get("bright") or [0.5] * len(lv)
+        N = len(lv)
+        raw = [0.6 * a + 0.4 * b for a, b in zip(lv, lo)]
+        # --- fader ride: each track against its own range, stretched (quiet = dark) ---
+        rel, pos = [0.0] * N, [0.5] * N
+        for tr in ch.tracks:
+            a, b = int(max(0, tr["start"] - self.t0)), int(min(N, tr["end"] - self.t0))
+            if b - a < 5:
+                continue
+            seg, bs = raw[a:b], br[a:b]
+            p10, p95 = _pct(seg, 0.10), _pct(seg, 0.95)
+            q10, q90 = _pct(bs, 0.10), _pct(bs, 0.90)
+            for i in range(a, b):
+                rel[i] = max(0.0, min(1.0, (raw[i] - p10) / max(0.04, p95 - p10)))
+                pos[i] = max(0.0, min(1.0, (br[i] - q10) / max(0.03, q90 - q10)))
+        rel = _smooth(rel, 1)
+        # slow release (a hand on the fader): rises at once, lets go over ~3 s
+        ride, y = [], 0.0
+        for x in rel:
+            y = x if x > y else y + (x - y) * (1 - math.exp(-1 / 3.0))
+            ride.append(y)
+        # the night's ceiling: ~60 % while the night is young/cool, full at its hottest stretch
+        arc = [ch.arc_at(self.t0 + i) for i in range(N)]
+        amin, amax = min(arc), max(arc)
+        self.ceil = [0.6 + 0.4 * (a - amin) / max(1e-6, amax - amin) for a in arc]
+        self.ride = [0.04 + 0.96 * (r ** 2) for r in ride]
+        self.pos = _smooth(pos, 6)
+        # --- 20 Hz onset trace for sparkle; per-track threshold ---
+        sy = n.get("sync") or {}
+        self.on_rate = float(sy.get("rate_hz", 20))
+        try:
+            self.onset = base64.b64decode(sy.get("onset", "")) if sy.get("onset") else b""
+        except Exception:
+            self.onset = b""
+        self.on_thr = []
+        for tr in ch.tracks:
+            a, b = int(tr["start"] * self.on_rate), int(tr["end"] * self.on_rate)
+            seg = list(self.onset[a:b:3])
+            self.on_thr.append((tr["start"], max(40, _pct(seg, 0.85))))
+        self.on_thr_t = [x[0] for x in self.on_thr]
+        # --- palettes: one per act segment, switching at the bass swap into its first track ---
+        swaps = {}
+        for m in n.get("mixes", []):
+            ev = [e for e in m.get("events", []) if e["kind"].startswith("bass handover")]
+            at = float(m["at"])
+            if ev:
+                at = min(ev, key=lambda e: abs(e["t"] - at))["t"]
+            swaps[round(float(m["at"]), 1)] = at
+        # acts as runs of tracks; a run shorter than 6 minutes joins the one before (change budget: few palettes)
+        runs = []
+        for i, (tr, act) in enumerate(zip(ch.tracks, ch.acts)):
+            t = swaps.get(round(float(tr["start"]), 1), float(tr["start"])) if i else 0.0
+            if runs and runs[-1][1] == act:
+                continue
+            runs.append([t, act])
+        ends = [r[0] for r in runs[1:]] + [ch.dur]
+        merged = []
+        for (t, act), e in zip(runs, ends):
+            if merged and (e - t < 240 and act not in ("close",) or merged[-1][1] == act):
+                continue
+            merged.append([t, act])
+        # a long act moves on to its next colour about every 15 minutes, at a bass swap
+        sw = sorted(swaps.values())
+        split = []
+        for (t, act), e in zip(merged, [m[0] for m in merged[1:]] + [ch.dur]):
+            split.append([t, act])
+            k = 1
+            while e - t > 1500 * k:
+                want = t + (e - t) * k / (int((e - t) // 900) or 1)
+                c = min(sw, key=lambda x: abs(x - want)) if sw else want
+                if split[-1][0] + 400 < c < e - 400:
+                    split.append([c, act])
+                k += 1
+        S, used, segs = ch.story, {}, []
+        for t, act in split:
+            fam = S["acts"][act]
+            k = used.get(act, 0)
+            used[act] = k + 1
+            segs.append((t, fam[k % len(fam)], act))
+        self.segs = sorted(segs) or [(0.0, "DEEP SEA", "rise")]
+        self.seg_t = [s[0] for s in self.segs]
+        # --- sections and peaks ---
+        self.secs = ch.secs
+        self.sec_t = [float(s["start"]) for s in self.secs]
+        self.peaks = [c for c in ch.cues if c[1] == "STROBE"]
+        self.peak_t = [c[0] for c in self.peaks]
+        # break colour per break (held: the eye adapts), the drop after it flips to its opposite
+        self.hold = {}
+        for i, s in enumerate(self.secs):
+            if s["label"] == "break":
+                pal = self._pal_cols(float(s["start"]))
+                self.hold[i] = min(pal, key=_lum) if pal else (0, 0, 80)
+
+    # ---------- lookups ----------
+    def _i(self, t):
+        return int(max(0, min(len(self.ride) - 1, t - self.t0)))
+
+    def _lerp(self, arr, t):
+        x = max(0.0, min(len(arr) - 1.001, t - self.t0))
+        i = int(x)
+        return arr[i] + (arr[i + 1] - arr[i]) * (x - i) if len(arr) > 1 else arr[0]
+
+    def seg_at(self, t):
+        k = bisect.bisect_right(self.seg_t, t) - 1
+        return self.segs[max(0, k)]
+
+    def _pal_cols(self, t):
+        cols = self.pals.get(self.seg_at(t)[1]) or [(0, 60, 255), (255, 0, 80)]
+        cols = [c for c in cols if _lum(c) > 8] or cols          # no black in a field
+        return sorted(cols, key=_lum)
+
+    def sec_at(self, t):
+        k = bisect.bisect_right(self.sec_t, t) - 1
+        return (k, self.secs[k]) if 0 <= k < len(self.secs) else (-1, None)
+
+    def field(self, t, shift=0.0):
+        cols = self._pal_cols(t)
+        if len(cols) == 1:
+            return cols[0]
+        p = max(0.0, min(1.0, self._lerp(self.pos, t) * 0.8 + 0.1 + shift)) * (len(cols) - 1)
+        i = min(len(cols) - 2, int(p))
+        return _mix(cols[i], cols[i + 1], p - i)
+
+    def onset_at(self, t):
+        k = int(t * self.on_rate)
+        if not self.onset or not 0 <= k < len(self.onset):
+            return 0.0
+        j = bisect.bisect_right(self.on_thr_t, t) - 1
+        thr = self.on_thr[max(0, j)][1] if self.on_thr else 128
+        v = max(self.onset[k], self.onset[k - 1] if k else 0)
+        return max(0.0, min(1.0, (v - thr) / max(1, 255 - thr)))
+
+    def curve(self, n=600):
+        """Intensity over the night (for the SET timeline)."""
+        D = max(1.0, self.ch.dur)
+        return [round(self._lerp(self.ride, D * i / n) * self._lerp(self.ceil, D * i / n), 3) for i in range(n)]
+
+    def strip(self):
+        return [{"t": s[0], "e": (self.segs[i + 1][0] if i + 1 < len(self.segs) else self.ch.dur), "p": s[1], "act": s[2]}
+                for i, s in enumerate(self.segs)]
+
+    # ---------- the show ----------
+    def render(self, t, b, bpm, lamps, flicker=False):
+        """t: playback time (already ahead by the light delay); b: beat number at t (0 = a downbeat);
+        lamps: [(id, fast, place)] with place -1 left, 0 middle, 1 right.
+        Returns {id: (level 0..1, (r, g, b))} before the mixer-cue level."""
+        spb = 60 / max(60.0, bpm)
+        ceil = self._lerp(self.ceil, t)
+        ride = self._lerp(self.ride, t)
+        k, sec = self.sec_at(t)
+        lab = sec["label"] if sec else "groove"
+        s0, s1 = (float(sec["start"]), float(sec["end"])) if sec else (t, t + 1)
+        u = (t - s0) / max(0.1, s1 - s0)
+        fr = b - math.floor(b)
+        kick = math.exp(-fr * spb / 0.16)                     # the recorded kick, as a short pump
+        base_col = self.field(t)
+        acc_col = self.field(t, 0.35)                         # the middle lamp leans to the lighter colour
+        out = {}
+        # peak strobe window
+        j = bisect.bisect_right(self.peak_t, t) - 1
+        strobe = j >= 0 and t < self.peaks[j][0] + self.peaks[j][2]
+        # drop after a break: flip to the colour opposite the held break colour, for the first 8 bars
+        flip = None
+        if lab == "drop" and k > 0:
+            pk = next((i for i in range(k - 1, max(-1, k - 4), -1) if self.secs[i]["label"] == "break"), None)
+            if pk is not None and t - s0 < 32 * spb:
+                h = _hue(self.hold[pk])
+                cols = self._pal_cols(t)
+                flip = max(cols, key=lambda c: min(abs(_hue(c) - h), 1 - abs(_hue(c) - h)) + _lum(c) / 2000)
+        for fid, fast, place in lamps:
+            if lab == "break" or (lab in ("intro", "outro") and ride < 0.5):
+                # CLOUD: everything one deep held colour, dark, breathing slowly, no pulse
+                col = self.hold.get(k) or _mix(base_col, (0, 0, 0), 0.3)
+                br = 0.5 + 0.5 * math.sin(2 * math.pi * (b / 32 + 0.15 * place))
+                lvl = (0.06 + 0.22 * ride) * (0.55 + 0.45 * br) * ceil
+            elif lab == "build":
+                # rises with the music, drains toward white, pulse every beat then every 8th; last beat black
+                col = _mix(base_col, (255, 255, 255), 0.75 * u ** 1.5)
+                lift = max(ride, 0.15 + 0.7 * u)
+                beats_left = (s1 - t) / spb
+                if beats_left <= 1.0:
+                    lvl = 0.0
+                elif fast:
+                    sub = 0.5 if u > 0.6 else 1.0
+                    ph = (b / sub) - math.floor(b / sub)
+                    lvl = lift * ceil * (0.35 + 0.65 * math.exp(-ph * sub * spb / 0.12))
+                else:
+                    lvl = lift * ceil * 0.8
+            else:
+                # groove / drop: field colour, fader ride, pulse on fast lamps
+                col = flip if (flip and place != 0) else (acc_col if place == 0 else base_col)
+                lvl = ride * ceil
+                if lab == "drop":
+                    lvl = max(lvl, 0.75 * ceil)
+                    if t - s0 < spb:                          # the 1 of the drop: a white hit
+                        col = _mix(col, (255, 255, 255), 1 - (t - s0) / spb)
+                        lvl = 1.0
+                if fast:
+                    depth = 0.25 + 0.5 * ride                 # harder music, deeper pump
+                    lvl *= (1 - depth) + depth * kick
+                    sp = self.onset_at(t) if 0.2 < fr < 0.85 else 0.0
+                    if sp > 0:                                # hats / claps between kicks
+                        lvl = max(lvl, (0.35 + 0.5 * sp) * ceil)
+                        col = _mix(col, self._pal_cols(t)[-1], 0.5)
+                else:
+                    lvl *= 0.85 + 0.15 * kick ** 0.3          # slow lamps: a gentle breath, they can't pump
+            if strobe:
+                if fast:
+                    if flicker:                               # red/black alternation near 8 Hz (opt-in)
+                        on = int(t * 16) % 2 == 0
+                        col, lvl = (255, 0, 0), (1.0 if on else 0.0)
+                    else:
+                        on = int(math.floor(b * 4)) % 2 == 0  # 1/8-note white strobe
+                        col, lvl = (255, 255, 255), (1.0 if on else 0.0)
+                else:
+                    lvl = 1.0
+                    col = self._pal_cols(t)[-1]
+            out[fid] = (max(0.0, min(1.0, lvl)), tuple(int(max(0, min(255, c))) for c in col))
+        return out

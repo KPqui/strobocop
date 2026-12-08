@@ -242,9 +242,11 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <div class="lbl" id="setNow" style="margin-top:4px">-</div></div>
    <b class="ro" id="setTime" style="font-size:20px">0:00</b></div>
   <canvas id="setBar" height="90" style="width:100%;height:90px;margin-top:10px;border-radius:8px;cursor:pointer;background:#0A0D10"></canvas>
-  <span class="help">Colours: <b style="color:#FF2E88">drop</b> · <b style="color:#FFB000">build</b> · <b style="color:#7A5CFF">break</b> · <b style="color:#6B5CFF">intro / outro</b> · grey = groove. Height = energy. Yellow = track starts, white ticks = hits, red marks on top = STROBE peaks, thin strip at the bottom = the story's colours. Click to jump.</span>
+  <span class="help">Colours: <b style="color:#FF2E88">drop</b> · <b style="color:#FFB000">build</b> · <b style="color:#7A5CFF">break</b> · <b style="color:#6B5CFF">intro / outro</b> · grey = groove. Height = energy. Yellow = track starts, white ticks = hits, red marks on top = STROBE peaks, white line = how bright the room gets, thin strip at the bottom = the story's colours. Click to jump.</span>
   <div class="row" style="margin-top:8px"><span class="lbl">LAMPS</span><span id="setLamps" style="display:flex;gap:10px"></span>
    <span style="display:flex;gap:6px;align-items:center"><span class="lbl">LIGHT DELAY</span><button class="b" id="setNudgeM">−10 MS</button><b class="ro" id="setLat" style="width:64px;text-align:center"></b><button class="b" id="setNudgeP">+10 MS</button></span></div>
+  <div class="row" style="margin-top:8px"><span class="lbl">PEAK FLICKER</span><button class="b" id="setFlicker">OFF</button>
+   <span class="help" style="flex:1">On the peak drops, the fast lamp flickers red/black at about 8 per second instead of a white strobe. Can feel hallucinatory. Do not use if anyone in the room is sensitive to flashing light (epilepsy).</span></div>
   <span class="help">Lights late on the kick: press +. Early: press −. This delay is kept for SET MODE only.</span>
   <audio id="setAudio" preload="auto"></audio>
  </div>
@@ -1144,6 +1146,7 @@ function drawSetBar(){
   for (const se of sm.sections) { const h = 30 + 140 * Math.max(0, Math.min(1, se.e)); g.fillStyle = se.c; g.fillRect(X(se.start), H - h, Math.max(1, X(se.end) - X(se.start) - 1), h); }
   g.fillStyle = '#E8EEF2'; for (const cu of sm.cues) if (cu.k === 'HIT') g.fillRect(X(cu.t), 0, 2, 22);
   g.fillStyle = '#FF2E2E'; for (const cu of sm.cues) if (cu.k === 'STROBE') { g.fillRect(X(cu.t) - 3, 0, 8, 12); }
+  if (sm.light) { g.strokeStyle = '#E8EEF2'; g.lineWidth = 3; g.beginPath(); sm.light.forEach((v, i) => { const x = i / sm.light.length * c.width, y = H - 10 - v * (H - 30); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); }
   if (sm.acts && sm.pal_strip) for (const ps of sm.pal_strip) { g.fillStyle = (palCols(ps.p)[1] || palCols(ps.p)[0] || '#333'); g.fillRect(X(ps.t), H - 8, Math.max(1, X(ps.e) - X(ps.t)), 8); }
   g.fillStyle = '#FFB000'; for (const tr of sm.tracks) g.fillRect(X(tr.start), 0, 2, H);
   const t = $('setAudio').currentTime || 0; g.fillStyle = '#2EE06A'; g.fillRect(X(t) - 2, 0, 4, H);
@@ -1156,7 +1159,9 @@ function setFrame(m){
   const tr = [...sm.tracks].reverse().find(x => x.start <= t) || sm.tracks[0];
   const se = sm.sections.find(x => x.start <= t && t < x.end);
   $('setTrack').textContent = tr ? tr.n + '. ' + tr.name : '-';
-  $('setNow').textContent = (se ? se.label.toUpperCase() + ' · ' : '') + (S.rave.preset || '') + ' · ' + ((S.rave.palettes[S.rave.palette] || {}).name || '');
+  const act = (sm.pal_strip || []).filter(x => x.start === undefined && x.t <= t).pop();
+  $('setNow').textContent = (se ? se.label.toUpperCase() + ' · ' : '') + (act && act.act ? act.act.toUpperCase() + ' · ' + act.p : (S.rave.preset || '') + ' · ' + ((S.rave.palettes[S.rave.palette] || {}).name || ''));
+  const fl = !!(S.set || {}).flicker; $('setFlicker').textContent = fl ? 'ON' : 'OFF'; $('setFlicker').style.background = fl ? '#FF2E2E' : '';
   drawSetBar();
 }
 function setReport(){ const a = $('setAudio'); send({op:'set_pos', t: a.currentTime || 0, playing: !a.paused && !a.ended}); }
@@ -1171,6 +1176,7 @@ function setReport(){ const a = $('setAudio'); send({op:'set_pos', t: a.currentT
   setInterval(() => { if (SETUI.sum && !a.paused) setReport(); }, 250);
   $('setBar').onclick = e => { if (!SETUI.sum) return; const r = e.target.getBoundingClientRect(); a.currentTime = (e.clientX - r.left) / r.width * SETUI.sum.duration; setReport(); };
   $('setNudgeM').onclick = () => send({op:'nudge', ms:-10});
+  $('setFlicker').onclick = () => send({op:'set_flicker', on: !((S.set || {}).flicker)});
   $('setNudgeP').onclick = () => send({op:'nudge', ms:10});
 })();
 </script>

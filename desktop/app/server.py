@@ -247,6 +247,10 @@ async def qr(request):
         return web.Response(status=404)
 
 
+async def version_handler(request):
+    return web.Response(text=VERSION)
+
+
 async def quit_handler(request):
     if (request.remote or "") not in ("127.0.0.1", "::1"):
         raise web.HTTPForbidden()
@@ -307,10 +311,22 @@ def choose_port():
 
 
 def stop_old_instance():
-    """A second start replaces the running one (also older copies on the old ports 8808 / 8818)."""
+    """STROBOCOP already running (in the background) with this version: just open its window (or, started at
+    login, do nothing). An older version is replaced (also old copies on the old ports 8808 / 8818)."""
+    global PORT
     import urllib.request
     for port in {p for p in (_saved_port(), 8848, 8818, 8808) if p}:
         if _is_strobocop(port):
+            try:
+                v = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/version", timeout=2).read().decode().strip()
+            except Exception:
+                v = ""
+            if v == VERSION:
+                if "--background" not in sys.argv and "--no-browser" not in sys.argv:
+                    PORT = port
+                    open_window()
+                print(f"STROBOCOP {VERSION} already running on port {port}")
+                sys.exit(0)
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{port}/api/quit", timeout=2).read()
                 print(f"stopped old STROBOCOP on port {port}")
@@ -449,6 +465,13 @@ async def ws_handler(request):
                                              "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
                         except Exception as ex:
                             await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
+            elif op == "autostart":                   # START WITH WINDOWS on / off
+                ENGINE.state.setdefault("app", {})["autostart"] = bool(m.get("on"))
+                _dirty["t"] = time.monotonic()
+                sync_autostart()
+                await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "sun_curve":                   # SUNDOWN graph: tonight's real curve, fade-in included
+                await ws.send_json({"type": "sun_curve", **E.sundown_curve(ENGINE.state["sleep"])})
             elif op == "set_plan":                    # zoomed SET timeline: what every lamp shows, and the beat grid
                 st = getattr(ENGINE, "set", None)
                 if st and st.get("show"):
@@ -699,32 +722,72 @@ def find_window_browser():
 
 
 def open_window():
-    """Own window, like an installed program: no tabs, no address bar. Closing it quits STROBOCOP."""
+    """Own window, like an installed program: no tabs, no address bar. Closing it only closes the window:
+    STROBOCOP keeps running in the background (SUNDOWN), the tray icon opens it again or quits."""
     url = f"http://127.0.0.1:{PORT}/"
     exe = find_window_browser()
     if not exe:
         webbrowser.open(url)
         return
     prof = DATA / "window"
-    proc = subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={prof}", "--window-size=1440,960",
-                             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
-                             "--autoplay-policy=no-user-gesture-required"])
-    t0 = time.monotonic()
+    subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={prof}", "--window-size=1440,960",
+                      "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
+                      "--autoplay-policy=no-user-gesture-required"])
 
-    def watch():
-        proc.wait()
-        if time.monotonic() - t0 > 8:          # the window was really open and got closed
-            print("window closed, quitting")
-            os._exit(0)
-    threading.Thread(target=watch, daemon=True).start()
+
+def start_tray():
+    """Icon next to the clock: OPEN brings the window back, QUIT stops STROBOCOP (lamps stay as they are)."""
+    if sys.platform != "win32":
+        return
+    try:
+        import pystray
+        from PIL import Image
+    except Exception as ex:
+        print("no tray icon:", ex)
+        return
+
+    def quit_all(icon, _item):
+        icon.stop()
+        os._exit(0)
+    try:
+        img = Image.open(APP / "static" / "icon-192.png")
+        icon = pystray.Icon("STROBOCOP", img, "STROBOCOP",
+                            menu=pystray.Menu(pystray.MenuItem("Open STROBOCOP", lambda i, it: open_window(), default=True),
+                                              pystray.MenuItem("Quit", quit_all)))
+        threading.Thread(target=icon.run, daemon=True).start()
+    except Exception as ex:
+        print("no tray icon:", ex)
+
+
+STARTUP_FILE = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs/Startup/STROBOCOP.vbs"
+
+
+def sync_autostart():
+    """START WITH WINDOWS (default on): STROBOCOP starts hidden at login, so SUNDOWN runs every evening
+    without opening anything. Off: the startup entry is removed."""
+    if sys.platform != "win32" or not os.environ.get("APPDATA"):
+        return
+    on = ENGINE.state.setdefault("app", {}).get("autostart", True)
+    bat = (APP.parent / "Strobocop.bat").resolve()
+    try:
+        if on and bat.exists():
+            body = f'CreateObject("WScript.Shell").Run """{bat}"" --background", 0, False\r\n'
+            if not STARTUP_FILE.exists() or STARTUP_FILE.read_text(encoding="utf-8", errors="ignore") != body:
+                STARTUP_FILE.write_text(body, encoding="utf-8")
+        elif not on and STARTUP_FILE.exists():
+            STARTUP_FILE.unlink()
+    except Exception as ex:
+        print("autostart:", ex)
 
 
 async def on_start(app):
     await DRIVER.start()
     DET.sensitivity = ENGINE.state.get("audio", {}).get("sensitivity", 50)
     DET.gain_db = float(ENGINE.state.get("audio", {}).get("gain", 0))
-    if "--no-browser" not in sys.argv:
+    if "--no-browser" not in sys.argv and "--background" not in sys.argv:
         asyncio.get_running_loop().call_later(0.5, open_window)
+    sync_autostart()
+    start_tray()
     app["loop"] = asyncio.create_task(show_loop(app))
 
 
@@ -741,6 +804,7 @@ def main():
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/api/quit", quit_handler)
+    app.router.add_get("/api/version", version_handler)
     app.on_startup.append(on_start)
     app.on_cleanup.append(on_stop)
     app.router.add_get("/icon.svg", icon)

@@ -49,7 +49,7 @@ if errorlevel 1 (
 copy /y "requirements.txt" "%VENV%\.req" >nul
 
 :run
-start "" "%VENV%\Scripts\pythonw.exe" server.py
+start "" "%VENV%\Scripts\pythonw.exe" server.py %*
 cd /d "%~dp0"
 if exist "Strobocop.new.bat" (
   fc /b "Strobocop.new.bat" "Strobocop.bat" >nul 2>nul && del "Strobocop.new.bat"

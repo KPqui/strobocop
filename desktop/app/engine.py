@@ -267,6 +267,46 @@ def sundown_phase(sl, lt=None):
     return "BEDTIME", 1.0, u
 
 
+def sundown_level(sl, lt):
+    """What SUNDOWN shows at local time lt, starting from a dark room: (rgb, intensity %, phase). Same maths as
+    Engine._sleep (fade-in, the stops curve, offsets, lights-out), without touching any state."""
+    phase, w, u = sundown_phase(sl, lt)
+    if phase in ("WAITING", "BEDTIME"):
+        return (0, 0, 0), 0.0, phase
+    rgb, inten = sleep_colour(sl, min(1.0, max(0.0, u)))
+    rgb, inten = sundown_shift(sl, rgb, inten)
+    if phase == "LIGHTS OUT":
+        _, i1 = sleep_colour(sl, 1.0)
+        _, i0 = sleep_colour(sl, 0.99)
+        s1, s0 = (i1 / 100) ** (1 / GAMMA), (i0 / 100) ** (1 / GAMMA)
+        t = sundown_times(sl, lt)
+        per_out = (s0 - s1) / 0.01 / (t["bed"] - t["sunset"]) * sl.get("out_min", 20) / 60
+        m0 = -min(3.0, per_out / max(1e-6, s1))
+        x = 1.0 - w
+        f = (2 * x ** 3 - 3 * x * x + 1) + (x ** 3 - 2 * x * x + x) * m0
+        inten *= max(0.0, f) ** GAMMA
+    elif phase == "FADING IN":
+        inten *= w ** GAMMA
+    return rgb, inten, phase
+
+
+def sundown_curve(sl, n=240):
+    """Tonight's whole SUNDOWN as the lamps will show it: from a bit before the fade-in to after lights out."""
+    lt = time.localtime()
+    t = sundown_times(sl, lt)
+    mid = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    if lt.tm_hour + lt.tm_min / 60 < t["sunset"] - 6:     # after midnight: tonight started yesterday
+        mid -= 86400
+    h0, h1 = t["start"] - 0.4, t["bed"] + sl.get("out_min", 20) / 60 + 0.25
+    pts = []
+    for i in range(n):
+        h = h0 + (h1 - h0) * i / (n - 1)
+        rgb, inten, ph = sundown_level(sl, time.localtime(mid + h * 3600))
+        pts.append([round(h, 4), "#%02x%02x%02x" % tuple(int(max(0, min(255, c))) for c in rgb), round(inten, 2)])
+    return {"h0": h0, "h1": h1, "start": t["start"], "sunset": t["sunset"], "dark": t["dark"], "bed": t["bed"],
+            "out": t["bed"] + sl.get("out_min", 20) / 60, "now": t["now"], "pts": pts, "gamma": GAMMA}
+
+
 def rgb_hsv(rgb):
     r, g, b = (c / 255 for c in rgb)
     mx, mn = max(r, g, b), min(r, g, b)
@@ -697,23 +737,26 @@ class Engine:
                 mix = tuple(a + (b - a) * min(1, k * 1.6) for a, b in zip(c, tgt))
                 out[fid] = tuple(int(x * (1 - k)) for x in mix)
             return out
-        if getattr(self, "hold", None) is not None and s["mode"] == getattr(self, "hold_mode", None):
-            self.last = dict(self.hold)            # just switched tabs: nothing changes until you choose something
-            return dict(self.hold)
-        if self.frozen and s["mode"] == "rave":
+        waiting = self.waiting
+        if waiting:
+            out = dict(self.hold)                 # just switched tabs: nothing changes until you choose something
+        elif self.frozen and s["mode"] == "rave":
             return dict(self.frozen)
-        if s["mode"] == "rave":
+        elif s["mode"] == "rave":
             out = self._rave()
         elif s["mode"] == "mood":
             out = {f["id"]: (0, 0, 0) for f in self.fixtures}   # SUNDOWN tab: lamps only come on with the program
         else:
             out = self._direct()
-        m = s["master"] / 100
-        out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
+        if not waiting:
+            m = s["master"] / 100
+            out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
         self.sundown_w = 0.0
-        if s["mode"] == "mood" or (s["sleep"].get("auto") and s["mode"] != "rave"):   # RAVE is never taken over
+        # SUNDOWN runs by itself every evening (AUTO on): it takes over every mode except a RAVE that is really
+        # playing; a RAVE that is only waiting (app just started, nothing picked) is taken over too
+        if (s["mode"] == "mood" and not waiting) or (s["sleep"].get("auto") and (s["mode"] != "rave" or waiting)):
             w, sd = self._sleep(now_clock)
-            self.sundown_w = w if s["mode"] != "mood" else 1.0
+            self.sundown_w = w if s["mode"] != "mood" or waiting else 1.0
             if w > 0:   # SUNDOWN sets its own brightness: MASTER only dims the mode it is taking over from
                 out = {k: tuple(a + (b - a) * w for a, b in zip(out.get(k, (0, 0, 0)), sd[k])) for k in sd}
         self.last = out

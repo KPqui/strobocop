@@ -3,3 +3,5 @@ bleak>=0.22
 numpy>=1.26
 soundcard>=0.4.3
 segno>=1.6
+pystray>=0.19; sys_platform == "win32"
+Pillow>=10; sys_platform == "win32"

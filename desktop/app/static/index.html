@@ -85,8 +85,8 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 <div id="waitBanner" style="display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;background:#FFB000;color:#050607;font:800 13px var(--mono);letter-spacing:.08em;padding:10px 16px;border-radius:8px;box-shadow:0 4px 20px #0008"></div>
 <header>
   <h1>STROBOCOP</h1>
-  <div class="seg" id="views"><button data-view="play" style="--c:#FFB000">PLAY</button><button data-view="setup" style="--c:#FFB000">SETUP</button><button data-view="set" style="--c:#FF2E88">SET</button></div>
-  <div class="seg tabs"><button data-mode="direct" style="--c:#35E0FF">DIRECT</button><button data-mode="mood" style="--c:#FF8A2A">☾ SUNDOWN</button><button data-mode="rave" style="--c:#FF2E88">RAVE</button></div>
+  <div class="seg" id="views"><button data-view="play" style="--c:#FFB000">PLAY</button><button data-view="setup" style="--c:#FFB000">SETUP</button></div>
+  <div class="seg tabs"><button data-mode="direct" style="--c:#35E0FF">DIRECT</button><button data-mode="mood" style="--c:#FF8A2A">☾ SUNDOWN</button><button data-mode="rave" style="--c:#FF2E88">RAVE</button><button id="setViewBtn" style="--c:#FF2E88;border-left:1px solid #FF2E8855" title="RAVE with a recorded set and its own light show">▸ SET</button></div>
   <button class="b" id="sdAuto" title="SUNDOWN takes over the lamps every evening, whatever mode you are in">☾ AUTO OFF</button>
   <span class="mu" id="sdState" style="font:11px var(--mono)"></span>
   <span style="flex:1"></span>
@@ -375,6 +375,8 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
    <div class="card" data-sec="SUNDOWN" id="moodPanel">
       <div class="row"><span class="lbl">☾ SUNDOWN</span><span class="lbl" id="slNow"></span></div>
       <button class="b" id="sdAuto2" style="min-height:48px">SUNDOWN ACTIVE: OFF</button>
+      <div class="row" style="gap:8px;justify-content:flex-start;flex-wrap:wrap"><button class="b" id="autoStart">START WITH WINDOWS: ON</button><button class="b" id="quitApp">QUIT STROBOCOP</button>
+       <span class="help" style="flex:1">STROBOCOP starts hidden when you log in to Windows, so SUNDOWN runs every evening without opening anything. Closing the window keeps it running in the background (icon next to the clock: open / quit). It needs the PC to be on and near the lamps.</span></div>
       <svg id="sunSetup" viewBox="0 0 800 200" style="width:100%;height:auto;background:#0A0D10;border-radius:8px" role="img" aria-label="the evening light curve"></svg>
       <div class="mu" style="font:12px var(--mono)" id="slPlan"></div>
       <div style="position:relative;height:40px;border-radius:6px" id="slBar"><span id="slHead" style="position:absolute;top:-4px;bottom:-4px;width:3px;background:#F2F6FA"></span></div>
@@ -448,6 +450,8 @@ function render(){
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
   const rave = S.mode === 'rave';
   document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === VIEW));
+  $('setViewBtn').classList.toggle('on', VIEW === 'set');
+  { const on = (S.app || {}).autostart !== false; $('autoStart').textContent = 'START WITH WINDOWS: ' + (on ? 'ON' : 'OFF'); $('autoStart').style.background = on ? '#2EE06A33' : ''; }
   $('viewPlay').classList.toggle('hide', VIEW !== 'play'); $('viewSetup').classList.toggle('hide', VIEW !== 'setup');
   $('viewSet').classList.toggle('hide', VIEW !== 'set');
   if (VIEW === 'set' && !SETUI.listed) { SETUI.listed = true; send({op:'set_list'}); }
@@ -809,7 +813,10 @@ function buildStatic(){
   $('arrAdd').onclick = () => { const st = arrGet().steps.slice(), last = st[st.length-1]; st.push({look: last ? last.look : S.rave.preset || L.presets[0].name, palette: last ? last.palette : S.rave.palette, bars: 16}); arrSel = st.length-1; arrSet('steps', st); };
   $('arrFromRot').onclick = () => { const ro = S.rave.rotate || {}, looks = (ro.looks||[]).length ? ro.looks : [S.rave.preset || L.presets[0].name], pals = (ro.palettes||[]).length ? ro.palettes : [S.rave.palette];
     arrSel = 0; arrSet('steps', looks.map((lk,i) => ({look: lk, palette: pals[i % pals.length], bars: ro.bars || 16}))); };
-  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => set(['mode'], b.dataset.mode));
+  document.querySelectorAll('.tabs button[data-mode]').forEach(b => b.onclick = () => { if (VIEW === 'set') { VIEW = 'play'; localStorage.setItem('sc_view', VIEW); } set(['mode'], b.dataset.mode); render(); });
+  $('autoStart').onclick = () => send({op:'autostart', on: !((S.app || {}).autostart !== false)});
+  $('quitApp').onclick = () => { fetch('/api/quit').catch(() => {}); document.body.innerHTML = '<p style="padding:40px;font:16px monospace">STROBOCOP stopped. Start it again with Strobocop.bat.</p>'; };
+  $('setViewBtn').onclick = () => { VIEW = 'set'; localStorage.setItem('sc_view', VIEW); if (S.mode !== 'rave') set(['mode'], 'rave'); render(); };
   $('master').oninput = e => set(['master'], +e.target.value);
   const lrSet = (lo, hi) => { const rg = Object.assign({}, S.rave.ranges || {}); rg[S.rave.preset] = [lo, hi]; set(['rave','ranges'], rg); };
   $('lrLo').oninput = e => { const hi = +$('lrHi').value; lrSet(Math.min(+e.target.value, hi - 5), hi); };
@@ -1055,18 +1062,36 @@ function drawPreview(m){
   });
   svg.innerHTML = s;
 }
+let SUNC = null, SUNKEY = '', SUNAT = 0;
+function sunAsk(){ const k = JSON.stringify(S.sleep || {}); if (k !== SUNKEY || Date.now() - SUNAT > 300000) { SUNKEY = k; SUNAT = Date.now(); send({op:'sun_curve'}); } }
+function hm(h){ h = ((h % 24) + 24) % 24; const H = Math.floor(h), M = Math.round((h - H) * 60); return String(M === 60 ? H + 1 : H).padStart(2,'0') + ':' + String(M % 60).padStart(2,'0'); }
 function drawSun(svg){
   if (!svg || !S.sleep) return;
-  const ss = sortedStops(), W = 800, H = 200, x = u => 30 + u * (W - 60), y = v => H - 30 - v / 100 * (H - 60);
-  const stops = ss.map(s => `<stop offset="${s.at}" stop-color="${s.colour}"/>`).join('');
-  const pts = ss.map(s => `${x(s.at).toFixed(1)},${y(s.intensity).toFixed(1)}`);
+  sunAsk();
+  const C = SUNC; if (!C) return;
+  const W = 800, H = 250, L = 30, R = 20, T = 44, B = 44;
+  const x = h => L + (h - C.h0) / (C.h1 - C.h0) * (W - L - R), y = v => H - B - v * (H - T - B);
+  const seen = p => Math.pow(Math.max(0, p[2]) / 100, 1 / C.gamma);       // brightness as the eye sees it
+  const n = C.pts.length;
+  const stops = C.pts.map((p, i) => `<stop offset="${(i / (n - 1)).toFixed(4)}" stop-color="${p[1]}" stop-opacity="${Math.min(1, 0.25 + seen(p) * 1.2).toFixed(2)}"/>`).join('');
+  const line = C.pts.map(p => `${x(p[0]).toFixed(1)},${y(seen(p)).toFixed(1)}`).join(' ');
   const id = svg.id + 'G';
+  let row = 0;
+  const mark = (h, lbl, col) => { const r = row++ % 2, xx = x(h), right = xx > W - 150;
+    return `<line x1="${xx}" y1="${r ? 24 : 8}" x2="${xx}" y2="${H - B}" stroke="${col}" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <text x="${right ? xx - 4 : xx + 4}" y="${r ? 34 : 18}" text-anchor="${right ? 'end' : 'start'}" fill="${col}" font-family="Consolas,monospace" font-size="12">${lbl} ${hm(h)}</text>`; };
+  let ticks = '';
+  for (let h = Math.ceil(C.h0); h <= C.h1; h++) ticks += `<line x1="${x(h)}" y1="${H - B}" x2="${x(h)}" y2="${H - B + 5}" stroke="#5A6670"/><text x="${x(h)}" y="${H - B + 18}" text-anchor="middle" fill="#8A97A3" font-family="Consolas,monospace" font-size="12">${String(h % 24).padStart(2,'0')}</text>`;
+  const nowIn = C.now >= C.h0 && C.now <= C.h1;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" x2="1">${stops}</linearGradient></defs>
-    <polygon points="${x(0)},${H-30} ${pts.join(' ')} ${x(1)},${H-30}" fill="url(#${id})" opacity=".85"/>
-    <polyline points="${pts.join(' ')}" fill="none" stroke="#F2F6FA" stroke-width="2"/>
-    <line x1="${x(Math.max(0, Math.min(1, SUN_U)))}" y1="10" x2="${x(Math.max(0, Math.min(1, SUN_U)))}" y2="${H-24}" stroke="#FFB000" stroke-width="2"/>
-    <text x="${x(0)}" y="${H-8}" fill="#8A97A3" font-family="Consolas,monospace" font-size="13">SUNSET</text>
-    <text x="${x(1)}" y="${H-8}" text-anchor="end" fill="#8A97A3" font-family="Consolas,monospace" font-size="13">BEDTIME ${S.sleep.bedtime}</text>`;
+    <rect x="${x(C.start)}" y="${T}" width="${x(C.dark) - x(C.start)}" height="${H - T - B}" fill="#FFB000" opacity=".06"/>
+    <polygon points="${x(C.h0)},${H - B} ${line} ${x(C.h1)},${H - B}" fill="url(#${id})"/>
+    <polyline points="${line}" fill="none" stroke="#F2F6FA" stroke-width="2.5"/>
+    ${ticks}
+    ${mark(C.start, 'FADE IN', '#FFB000')}${mark(C.sunset, 'SUNSET', '#FF8A2A')}${mark(C.dark, 'DARK', '#8A97A3')}${mark(C.bed, 'BED', '#FF3B30')}
+    ${nowIn ? `<line x1="${x(C.now)}" y1="${T - 6}" x2="${x(C.now)}" y2="${H - B}" stroke="#2EE06A" stroke-width="3"/><text x="${x(C.now)}" y="${H - 6}" text-anchor="middle" fill="#2EE06A" font-family="Consolas,monospace" font-size="12">NOW</text>` : ''}
+    <text x="${W - R}" y="${H - 6}" text-anchor="end" fill="#5A6670" font-family="Consolas,monospace" font-size="11">height = brightness as you see it · shaded = ramp-up</text>`;
 }
 
 function connect(){
@@ -1081,6 +1106,7 @@ function connect(){
     else if (m.type === 'source') { AUDIO.source = m.source; S.audio = m.audio; render(); }
     else if (m.type === 'state') { S = m.state; render(); }
     else if (m.type === 'preview') drawPreview(m);
+    else if (m.type === 'sun_curve') { SUNC = m; drawSun($('sunSetup')); drawSun($('sunPlay')); }
     else if (m.type === 'rec_saved') $('recInfo').textContent = m.seconds ? 'Saved ' + m.seconds + ' s to DATA\\last30s.wav. Tell Claude.' : 'Nothing heard yet: is an input on?';
     else if (m.type === 'frame') {
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = `radial-gradient(circle, ${c} 0%, ${c}99 30%, ${c}00 70%)`; } }
@@ -1089,7 +1115,7 @@ function connect(){
       $('autoState').textContent = m.auto ? m.auto + (m.auto_g < 0.999 ? ' · ' + Math.round(m.auto_g * 100) + '%' : '') : '';
       $('rotLeft').textContent = m.rot_left == null ? '' : 'NEXT IN ' + Math.max(1, Math.ceil(m.rot_left / 4)) + ' BAR' + (Math.ceil(m.rot_left / 4) > 1 ? 'S' : '');
       if (m.sleep) { $('slSunset').textContent = m.sleep.sunset; $('slStart').textContent = '· from ' + m.sleep.start; $('slHead').style.left = 'calc(' + Math.max(0, Math.min(1, m.sleep.u))*100 + '% - 1px)';
-        const sp = m.sleep, live = (sp.auto && !(S && S.mode === 'rave')) || (S && S.mode === 'mood');
+        const sp = m.sleep, live = (sp.auto && (!(S && S.mode === 'rave') || m.waiting === 'rave')) || (S && S.mode === 'mood');
         const st = sp.fade_left ? 'FADING TO SLEEP · ' + Math.ceil(sp.fade_left/60) + ' MIN LEFT'
           : sp.asleep ? 'ASLEEP · TOUCH ANY CONTROL = LIGHTS BACK'
           : !live ? (sp.auto ? 'PAUSED WHILE RAVE IS ON' : 'NOT ACTIVE')

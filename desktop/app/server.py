@@ -131,6 +131,8 @@ def lan_ip():
 CFG = load_config()
 PHRASE = phrase.PhraseFinder()
 ENGINE = E.Engine(CFG["fixtures"], CFG["groups"], load_state())
+if ENGINE.state.get("mode") == "rave":          # on start RAVE waits (dark) until you pick a look or switch on an auto mode
+    ENGINE.hold_mode, ENGINE.hold = "rave", {f["id"]: (0, 0, 0) for f in ENGINE.fixtures}
 DRIVER = make_driver(CFG)
 KICKS = collections.deque(maxlen=32)          # filled by the audio thread, applied in the show loop
 DET = BeatDetector(lambda bpm, t: KICKS.append((bpm, t)))
@@ -338,12 +340,24 @@ async def ws_handler(request):
             m = json.loads(msg.data)
             op = m.get("op")
             if op == "set":
+                pth, val = m["path"], m["value"]
+                if pth == ["mode"] and val != ENGINE.state.get("mode"):
+                    ENGINE.hold_mode, ENGINE.hold = val, dict(ENGINE.last)   # a new tab keeps the lights as they are
+                elif pth[0] == "direct":
+                    ENGINE.arm("direct")                                     # until you pick a colour / kelvin there
+                elif pth[0] == "sleep":
+                    ENGINE.arm("mood")
+                elif pth[:2] in (["rave", "auto"], ["rave", "rotate"]) and isinstance(val, dict) and val.get("on"):
+                    ENGINE.arm("rave")                                       # or switch an auto mode on
+                elif pth[:2] == ["rave", "arrange"] and isinstance(val, dict) and val.get("on"):
+                    ENGINE.arm("rave")
                 set_path(ENGINE.state, m["path"], m["value"])
                 if m["path"][0] not in ("sleep",):
                     ENGINE.state["sleep"]["asleep"] = False    # touching the lights after bedtime wakes them
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state}, skip=ws)
             elif op == "hit":
+                ENGINE.arm("rave")
                 ENGINE.hit(m["name"])
             elif op == "bed_now":
                 ENGINE.state["blackout"] = False
@@ -408,6 +422,8 @@ async def ws_handler(request):
                                        story=ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
                     ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night,
                                   "show": setshow.Score(ch, ENGINE.state["rave"].get("palettes", []))}
+                    if ENGINE.state.get("mode") != "rave":   # loading changes nothing yet: PLAY takes over the lamps
+                        ENGINE.hold_mode, ENGINE.hold = "rave", dict(ENGINE.last)
                     ENGINE.state["mode"] = "rave"
                     ENGINE.state.setdefault("set", {})["night"] = night["id"]
                     _dirty["t"] = time.monotonic()
@@ -433,6 +449,14 @@ async def ws_handler(request):
                                              "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
                         except Exception as ex:
                             await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
+            elif op == "set_plan":                    # zoomed SET timeline: what every lamp shows, and the beat grid
+                st = getattr(ENGINE, "set", None)
+                if st and st.get("show"):
+                    t0, t1 = float(m.get("t0", 0)), float(m.get("t1", 60))
+                    pl = st["show"].plan(t0, t1, int(m.get("n", 600)), ENGINE.set_lamps(),
+                                         flicker=bool(ENGINE.state.get("set", {}).get("flicker")))
+                    pl["lamps"] = [f.get("name", f["id"]) for f in ENGINE.fixtures]
+                    await ws.send_json({"type": "set_plan", "req": m.get("req"), **pl})
             elif op == "set_flicker":                 # opt-in red/black flicker on the peaks (seizure risk: off by default)
                 ENGINE.state.setdefault("set", {})["flicker"] = bool(m.get("on"))
                 _dirty["t"] = time.monotonic()
@@ -445,6 +469,8 @@ async def ws_handler(request):
                     if playing and st.get("playing") and abs(t - exp) < 0.06:
                         t = exp + 0.15 * (t - exp)             # small report jitter: glide, don't jump
                     st["t"], st["t_at"], st["playing"] = t, now, playing
+                    if playing:
+                        ENGINE.arm("rave")
             elif op == "set_close":
                 ENGINE.set = None
             elif op == "sync_div":                    # SYNC TOOL: flash every 1/8, beat, 2 beats or bar
@@ -457,7 +483,8 @@ async def ws_handler(request):
                     if getattr(ENGINE, "sync_dir", 0) and d != ENGINE.sync_dir:
                         st = max(5, st // 2)
                     ENGINE.sync_step, ENGINE.sync_dir = st, d
-                    rv["latency"] = max(0, min(300, int(rv.get("latency", 60)) + d * st))
+                    key = "latency_set" if getattr(ENGINE, "set", None) else "latency"
+                    rv[key] = max(0, min(400, int(rv.get(key, 120 if key == "latency_set" else 60)) + d * st))
                 else:
                     ENGINE.sync_on = False
                 _dirty["t"] = time.monotonic()
@@ -467,8 +494,10 @@ async def ws_handler(request):
                     st = ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos]
                     ENGINE.arr_start = ENGINE.beat_now() - 4 * max(1, int(st.get("bars", 16)))
             elif op == "rot_go":                      # ROTATION: play the cued look now, don't wait for the phrase
+                ENGINE.arm("rave")
                 ENGINE.rot_go = True
             elif op == "preset":
+                ENGINE.arm("rave")
                 pr = FXE.PRESETS[int(m["index"]) % len(FXE.PRESETS)]
                 ENGINE.state["rave"]["layers"] = copy.deepcopy(pr["layers"])
                 ENGINE.state["rave"]["preset"] = pr["name"]
@@ -558,6 +587,7 @@ def set_summary():
     if st.get("show"):
         sm["light"] = st["show"].curve()
         sm["pal_strip"] = st["show"].strip()
+        sm["grid"] = st["show"].grid_check()
     return sm
 
 
@@ -646,6 +676,7 @@ async def show_loop(app):
                              "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else []) + (["DROP"] if getattr(ENGINE, "drop_at", None) is not None else [])
                                       + (["FILL"] if getattr(ENGINE, "fill_end", None) is not None or ENGINE.filling else []),
                              "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
+                             "waiting": ENGINE.state["mode"] if ENGINE.waiting else None,
                              "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None,
                              "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40), "div": getattr(ENGINE, "sync_div", 1.0)} if getattr(ENGINE, "sync_on", False) else None,
                              "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}

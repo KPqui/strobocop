@@ -653,6 +653,16 @@ class Engine:
         return pals[int(rv.get("palette", 0)) % len(pals)]["colours"]
 
     # ---- output -------------------------------------------------------------
+    def arm(self, mode):
+        """A choice was made in this mode: let it take over the lamps (see the tab hold in frame)."""
+        if getattr(self, "hold_mode", None) == mode:
+            self.hold = None
+            self.hold_mode = None
+
+    @property
+    def waiting(self):
+        return getattr(self, "hold", None) is not None and self.state.get("mode") == getattr(self, "hold_mode", None)
+
     def frame(self, now_clock=None):
         """Return {fixture_id: (r, g, b)} for this instant, master and blackout applied."""
         s = self.state
@@ -687,6 +697,9 @@ class Engine:
                 mix = tuple(a + (b - a) * min(1, k * 1.6) for a, b in zip(c, tgt))
                 out[fid] = tuple(int(x * (1 - k)) for x in mix)
             return out
+        if getattr(self, "hold", None) is not None and s["mode"] == getattr(self, "hold_mode", None):
+            self.last = dict(self.hold)            # just switched tabs: nothing changes until you choose something
+            return dict(self.hold)
         if self.frozen and s["mode"] == "rave":
             return dict(self.frozen)
         if s["mode"] == "rave":
@@ -1094,17 +1107,27 @@ class Engine:
         st["cue_t"] = tl
         return b, ch.level_at(tl)
 
-    def _set_show(self, b, ag):
-        """SET MODE with the light score (setshow.Score): looks and rotation are bypassed."""
-        st, rv = self.set, self.state["rave"]
-        n = len(self.fixtures)
+    def set_lamps(self):
+        """[(id, fast, place)] for the light score: place -1 left, 0 middle, 1 right."""
+        n, rv = len(self.fixtures), self.state["rave"]
         lamps = []
         for i, f in enumerate(self.fixtures):
             nm = (f.get("name", "") + " " + f.get("id", "")).lower()
             place = -1 if "left" in nm else 1 if "right" in nm else 0 if any(w in nm for w in ("middle", "centre", "center", "mid")) \
                 else (2 * i / (n - 1) - 1 if n > 1 else 0)
             lamps.append((f["id"], self.lamp_grid(f, rv["bpm"]) <= 0.25, place))
+        return lamps
+
+    def _set_show(self, b, ag):
+        """SET MODE with the light score (setshow.Score): looks and rotation are bypassed."""
+        st, rv = self.set, self.state["rave"]
+        lamps = self.set_lamps()
         res = st["show"].render(st["t_light"], b, rv["bpm"], lamps, flicker=bool(self.state.get("set", {}).get("flicker")))
+        if getattr(self, "sync_on", False):                    # SYNC CHECK: quick lamps flash white on the recorded beats
+            dv = float(getattr(self, "sync_div", 1.0))
+            fr = b / dv - math.floor(b / dv)
+            on_len = 0.4 / dv if dv > 1 else 0.4
+            res = {fid: ((1.0 if fast and fr < on_len else 0.0), (255, 255, 255)) for fid, fast, _ in lamps}
         self.step = int(math.floor(b * 4)) % 16
         out = {}
         for fid, (lvl, rgb) in res.items():

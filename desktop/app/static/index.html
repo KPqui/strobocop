@@ -82,6 +82,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 </style>
 </head>
 <body>
+<div id="waitBanner" style="display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;background:#FFB000;color:#050607;font:800 13px var(--mono);letter-spacing:.08em;padding:10px 16px;border-radius:8px;box-shadow:0 4px 20px #0008"></div>
 <header>
   <h1>STROBOCOP</h1>
   <div class="seg" id="views"><button data-view="play" style="--c:#FFB000">PLAY</button><button data-view="setup" style="--c:#FFB000">SETUP</button><button data-view="set" style="--c:#FF2E88">SET</button></div>
@@ -241,10 +242,24 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <div style="font:700 18px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="setTrack">-</div>
     <div class="lbl" id="setNow" style="margin-top:4px">-</div></div>
    <b class="ro" id="setTime" style="font-size:20px">0:00</b></div>
-  <canvas id="setBar" height="90" style="width:100%;height:90px;margin-top:10px;border-radius:8px;cursor:pointer;background:#0A0D10"></canvas>
+  <div class="row" style="margin-top:10px;gap:6px;justify-content:flex-start;flex-wrap:wrap"><span class="lbl">ZOOM</span>
+   <button class="b" id="zOut">−</button><button class="b" id="zIn">+</button><button class="b" data-zw="16">16 BARS</button><button class="b" data-zw="64">64 BARS</button><button class="b" id="zFit">WHOLE NIGHT</button>
+   <button class="b" id="zFollow">FOLLOW ON</button><span class="help" id="zInfo" style="flex:1;text-align:right"></span></div>
+  <canvas id="setBar" style="width:100%;height:190px;margin-top:6px;border-radius:8px;cursor:pointer;background:#0A0D10;touch-action:none"></canvas>
+  <span class="help">Scroll on the timeline to zoom, drag to move, click to jump. Zoomed in, each lamp gets its own lane showing exactly what it will do, with bar lines (bright) and beats (faint).</span>
   <span class="help">Colours: <b style="color:#FF2E88">drop</b> · <b style="color:#FFB000">build</b> · <b style="color:#7A5CFF">break</b> · <b style="color:#6B5CFF">intro / outro</b> · grey = groove. Height = energy. Yellow = track starts, white ticks = hits, red marks on top = STROBE peaks, white line = how bright the room gets, thin strip at the bottom = the story's colours. Click to jump.</span>
   <div class="row" style="margin-top:8px"><span class="lbl">LAMPS</span><span id="setLamps" style="display:flex;gap:10px"></span>
    <span style="display:flex;gap:6px;align-items:center"><span class="lbl">LIGHT DELAY</span><button class="b" id="setNudgeM">−10 MS</button><b class="ro" id="setLat" style="width:64px;text-align:center"></b><button class="b" id="setNudgeP">+10 MS</button></span></div>
+  <div class="card" style="margin-top:10px;background:var(--p2)">
+   <div class="row"><span class="lbl">SYNC CHECK</span><span class="help" id="gridInfo" style="flex:1;text-align:right"></span></div>
+   <div class="row" style="gap:8px;justify-content:flex-start;flex-wrap:wrap">
+    <button class="b" id="scOn">START</button>
+    <span style="display:flex;gap:4px"><button class="b" data-scdiv="1">EVERY BEAT</button><button class="b" data-scdiv="4">ON THE 1</button></span>
+    <i id="scDot" style="width:34px;height:34px;border-radius:50%;background:#222;display:inline-block"></i>
+    <span style="display:flex;gap:4px"><button class="b" id="scEarly">LIGHT EARLY</button><button class="b" id="scLate">LIGHT LATE</button><button class="b" id="scOk">LOOKS RIGHT</button></span>
+    <b class="ro" id="scStep"></b></div>
+   <span class="help">The fast lamp flashes white on every kick of the recording (or only on the 1). Pick a part with a plain kick, close your eyes for a bar, then watch: if the flash comes before the kick press EARLY, after it LATE. The step halves each time your answer flips, down to 5 ms. The dot on screen flashes on the grid with no delay at all: if the dot sits on the kick but feels offbeat to you, the grid is wrong, not the delay (tell me which part). The line above says where the recorded kicks really sit against the grid.</span>
+  </div>
   <div class="row" style="margin-top:8px"><span class="lbl">PEAK FLICKER</span><button class="b" id="setFlicker">OFF</button>
    <span class="help" style="flex:1">On the peak drops, the fast lamp flickers red/black at about 8 per second instead of a white strobe. Can feel hallucinatory. Do not use if anyone in the room is sensitive to flashing light (epilepsy).</span></div>
   <span class="help">Lights late on the kick: press +. Early: press −. This delay is kept for SET MODE only.</span>
@@ -943,6 +958,11 @@ function renderPlay(){
   const a = r.auto || {}; $('autoBadge').classList.toggle('hide', !a.on);
 }
 function onFrame(m){
+  const wb = $('waitBanner');
+  if (wb) { wb.style.display = m.waiting ? '' : 'none';
+    if (m.waiting) wb.textContent = m.waiting === 'direct' ? 'LIGHTS UNCHANGED · PICK A COLOUR OR KELVIN TO TAKE OVER'
+      : m.waiting === 'rave' ? 'LIGHTS UNCHANGED · PICK A LOOK, A PAD, OR SWITCH AUTO DJ / ROTATION ON'
+      : 'LIGHTS UNCHANGED · CHANGE A SUNDOWN SETTING TO TAKE OVER'; }
   $('hearing').textContent = m.hearing ? 'HEARS ' + m.hearing : '';
   $('oneMoved').textContent = m.one_moved ? '1 MOVED ' + (m.one_moved > 0 ? '+' : '') + m.one_moved + ' BEATS' : '';
   $('syncBox').classList.toggle('hide', !m.sync);
@@ -1118,12 +1138,19 @@ function setMsg(m){
     $('setRootInfo').textContent = m.nights.length ? 'From ' + m.root : 'No analysed nights found in ' + m.root + ' (Track-ID writes strobocop.json per night).';
     $('setPick').innerHTML = m.nights.map(n => `<option value="${n.id}" ${n.audio ? '' : 'disabled'}>${n.kind.toUpperCase()} · ${n.name}${n.audio ? '' : ' (no audio)'}</option>`).join('');
     const cur = (S.set || {}).night; if (cur) $('setPick').value = cur;
+  } else if (m.type === 'set_plan') {
+    if (m.req === ZV.req) ZV.pending = false;
+    ZV.plan = m; drawSetBar();
   } else if (m.type === 'set_loaded') {
     if (m.error) { $('setInfo').textContent = 'Could not load: ' + m.error; return; }
     SETUI.sum = m.summary; SETUI.night = m.night; $('setDeck').style.display = '';
     $('setInfo').textContent = m.summary.tracks.length + ' TRACKS · ' + m.summary.sections.length + ' SECTIONS · ' + fmtT(m.summary.duration);
     const a = $('setAudio'); if (!m.keep || !a.src) a.src = m.audio || '';
-    drawStories(); drawSetBar();
+    if (!m.keep) { ZV.t0 = 0; ZV.t1 = m.summary.duration; }
+    ZV.plan = null; ZV.pending = false;
+    const gc = m.summary.grid;
+    $('gridInfo').textContent = gc ? 'Recorded kicks sit ' + (gc.offset_ms === 0 ? 'right on' : Math.abs(gc.offset_ms) + ' ms ' + (gc.offset_ms > 0 ? 'after' : 'before')) + ' the grid' + (gc.on_beat ? ' · on the beat' : ' · OFFBEAT: the grid is shifted half a beat, tell me') : '';
+    drawStories(); zPlan(); drawSetBar();
   }
 }
 function palCols(name){ const p = (S.rave.palettes || []).find(x => x.name === name); return p ? p.colours : []; }
@@ -1139,17 +1166,45 @@ function drawStories(){
   for (const b of $('setStoryPick').querySelectorAll('[data-story]')) b.onclick = () => send({op:'set_story', story: b.dataset.story});
   const cur = sm.stories.find(x => x.name === sm.story); $('setStoryNote').textContent = cur ? cur.name : '';
 }
+const ZV = {t0:0, t1:0, follow:true, plan:null, pending:false, req:0};
+function zClamp(){ const D = SETUI.sum ? SETUI.sum.duration : 1; let w = Math.max(4, Math.min(D, ZV.t1 - ZV.t0)); if (ZV.t1 <= ZV.t0) { ZV.t0 = 0; w = D; } ZV.t0 = Math.max(0, Math.min(D - w, ZV.t0)); ZV.t1 = ZV.t0 + w; }
+function zSet(t0, t1){ ZV.t0 = t0; ZV.t1 = t1; zClamp(); zPlan(); drawSetBar(); }
+function zPlan(){
+  if (!SETUI.sum) return; const w = ZV.t1 - ZV.t0;
+  if (w > 900) { ZV.plan = null; return; }
+  if (ZV.plan && ZV.plan.t0 <= ZV.t0 && ZV.plan.t1 >= ZV.t1 && (ZV.plan.t1 - ZV.plan.t0) < w * 3.5) return;
+  if (ZV.pending && performance.now() - ZV.pending < 1500) return;
+  ZV.pending = performance.now(); ZV.req++;
+  const a = Math.max(0, ZV.t0 - w), b = Math.min(SETUI.sum.duration, ZV.t1 + w);
+  send({op:'set_plan', t0:a, t1:b, n: Math.min(2000, Math.round((b - a) * 20)), req: ZV.req});
+}
 function drawSetBar(){
   const c = $('setBar'), sm = SETUI.sum; if (!sm) return;
-  const w = c.clientWidth || 800; c.width = w * 2; const H = c.height = 180, g = c.getContext('2d'), D = sm.duration || 1, X = t => t / D * c.width;
+  if (ZV.t1 <= ZV.t0) { ZV.t0 = 0; ZV.t1 = sm.duration; }
+  const w = c.clientWidth || 800; if (c.width !== w * 2) c.width = w * 2; const H = c.height = 380, g = c.getContext('2d');
+  const D = ZV.t1 - ZV.t0, X = t => (t - ZV.t0) / D * c.width;
   g.clearRect(0, 0, c.width, H);
-  for (const se of sm.sections) { const h = 30 + 140 * Math.max(0, Math.min(1, se.e)); g.fillStyle = se.c; g.fillRect(X(se.start), H - h, Math.max(1, X(se.end) - X(se.start) - 1), h); }
-  g.fillStyle = '#E8EEF2'; for (const cu of sm.cues) if (cu.k === 'HIT') g.fillRect(X(cu.t), 0, 2, 22);
-  g.fillStyle = '#FF2E2E'; for (const cu of sm.cues) if (cu.k === 'STROBE') { g.fillRect(X(cu.t) - 3, 0, 8, 12); }
-  if (sm.light) { g.strokeStyle = '#E8EEF2'; g.lineWidth = 3; g.beginPath(); sm.light.forEach((v, i) => { const x = i / sm.light.length * c.width, y = H - 10 - v * (H - 30); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); }
-  if (sm.acts && sm.pal_strip) for (const ps of sm.pal_strip) { g.fillStyle = (palCols(ps.p)[1] || palCols(ps.p)[0] || '#333'); g.fillRect(X(ps.t), H - 8, Math.max(1, X(ps.e) - X(ps.t)), 8); }
-  g.fillStyle = '#FFB000'; for (const tr of sm.tracks) g.fillRect(X(tr.start), 0, 2, H);
+  const zoomed = D <= 900 && ZV.plan;
+  const top = zoomed ? 70 : H;                                     // overview band height
+  for (const se of sm.sections) { if (se.end < ZV.t0 || se.start > ZV.t1) continue; const h = (top - 20) * (0.25 + 0.75 * Math.max(0, Math.min(1, se.e))); g.fillStyle = se.c; g.fillRect(X(se.start), top - h, Math.max(1, X(se.end) - X(se.start) - 2), h);
+    if (zoomed && X(se.end) - X(se.start) > 90) { g.fillStyle = '#E8EEF2'; g.font = '700 22px monospace'; g.fillText(se.label.toUpperCase(), Math.max(4, X(se.start) + 6), 24); } }
+  if (sm.light && !zoomed) { g.strokeStyle = '#E8EEF2'; g.lineWidth = 3; g.beginPath(); let first = true; sm.light.forEach((v, i) => { const t = i / sm.light.length * sm.duration; if (t < ZV.t0 - 20 || t > ZV.t1 + 20) return; const x = X(t), y = H - 12 - v * (H - 40); first ? g.moveTo(x, y) : g.lineTo(x, y); first = false; }); g.stroke(); }
+  if (zoomed) {
+    const P = ZV.plan, n = P.rows.length, nl = (P.rows[0] || []).length, lh = (H - top - 14) / Math.max(1, nl);
+    for (let i = 0; i < n; i++) { const t = P.t0 + (P.t1 - P.t0) * i / (n - 1), t2 = P.t0 + (P.t1 - P.t0) * (i + 1) / (n - 1); if (t2 < ZV.t0 || t > ZV.t1) continue;
+      const x = X(t), xw = Math.max(1, X(t2) - x + 0.5);
+      P.rows[i].forEach((col, l) => { g.fillStyle = col; g.fillRect(x, top + 8 + l * lh, xw, lh - 6); }); }
+    g.font = '600 18px monospace'; g.fillStyle = '#8A97A0'; (P.lamps || []).forEach((nm, l) => g.fillText(nm.toUpperCase(), 8, top + 8 + l * lh + 20));
+    const bw = X((P.beats[1] || [0])[0]) - X((P.beats[0] || [0])[0]);
+    for (const [bt, one] of P.beats) { if (bt < ZV.t0 || bt > ZV.t1) continue; if (!one && bw < 10) continue; g.fillStyle = one ? '#E8EEF2AA' : '#E8EEF233'; g.fillRect(X(bt) - (one ? 1 : 0.5), top, one ? 2 : 1, H - top); }
+  }
+  g.fillStyle = '#E8EEF2'; for (const cu of sm.cues) if (cu.k === 'HIT') g.fillRect(X(cu.t), 0, 2, 16);
+  g.fillStyle = '#FF2E2E'; for (const cu of sm.cues) if (cu.k === 'STROBE') { g.fillRect(X(cu.t) - 3, 0, 8, 12); if (zoomed) { g.font = '800 18px monospace'; g.fillText('STROBE', X(cu.t) + 8, 46); } }
+  if (sm.pal_strip) for (const ps of sm.pal_strip) { if (ps.e < ZV.t0 || ps.t > ZV.t1) continue; g.fillStyle = (palCols(ps.p)[1] || palCols(ps.p)[0] || '#333'); g.fillRect(X(ps.t), (zoomed ? top : H) - 8, Math.max(1, X(ps.e) - X(ps.t)), 8); }
+  g.fillStyle = '#FFB000'; for (const tr of sm.tracks) if (tr.start >= ZV.t0 && tr.start <= ZV.t1) g.fillRect(X(tr.start), 0, 3, H);
   const t = $('setAudio').currentTime || 0; g.fillStyle = '#2EE06A'; g.fillRect(X(t) - 2, 0, 4, H);
+  $('zInfo').textContent = fmtT(ZV.t0) + ' – ' + fmtT(ZV.t1) + ' · ' + (D < 120 ? Math.round(D) + ' s' : fmtT(D)) + ' shown';
+  $('zFollow').textContent = 'FOLLOW ' + (ZV.follow ? 'ON' : 'OFF'); $('zFollow').style.background = ZV.follow ? '#2EE06A33' : '';
 }
 function setFrame(m){
   if (VIEW !== 'set' || !SETUI.sum) return;
@@ -1161,6 +1216,12 @@ function setFrame(m){
   $('setTrack').textContent = tr ? tr.n + '. ' + tr.name : '-';
   const act = (sm.pal_strip || []).filter(x => x.start === undefined && x.t <= t).pop();
   $('setNow').textContent = (se ? se.label.toUpperCase() + ' · ' : '') + (act && act.act ? act.act.toUpperCase() + ' · ' + act.p : (S.rave.preset || '') + ' · ' + ((S.rave.palettes[S.rave.palette] || {}).name || ''));
+  if (ZV.follow && ZV.t1 - ZV.t0 < sm.duration - 1 && (t > ZV.t1 - (ZV.t1 - ZV.t0) * 0.1 || t < ZV.t0)) { const w = ZV.t1 - ZV.t0; zSet(t - w * 0.25, t + w * 0.75); }
+  else zPlan();
+  const sy = m.sync; $('scOn').textContent = sy ? 'STOP' : 'START'; $('scOn').style.background = sy ? '#FFB000' : '';
+  $('scStep').textContent = sy ? 'STEP ' + sy.step + ' MS' : '';
+  document.querySelectorAll('[data-scdiv]').forEach(b => b.style.background = (sy && +b.dataset.scdiv === sy.div) ? '#35E0FF33' : '');
+  SETUI.sync = sy;
   const fl = !!(S.set || {}).flicker; $('setFlicker').textContent = fl ? 'ON' : 'OFF'; $('setFlicker').style.background = fl ? '#FF2E2E' : '';
   drawSetBar();
 }
@@ -1174,7 +1235,29 @@ function setReport(){ const a = $('setAudio'); send({op:'set_pos', t: a.currentT
   a.onpause = () => { $('setPlay').textContent = '▶ PLAY'; setReport(); };
   a.onseeked = setReport;
   setInterval(() => { if (SETUI.sum && !a.paused) setReport(); }, 250);
-  $('setBar').onclick = e => { if (!SETUI.sum) return; const r = e.target.getBoundingClientRect(); a.currentTime = (e.clientX - r.left) / r.width * SETUI.sum.duration; setReport(); };
+  const bar = $('setBar'); let drag = null;
+  const tAt = e => { const r = bar.getBoundingClientRect(); return ZV.t0 + (e.clientX - r.left) / r.width * (ZV.t1 - ZV.t0); };
+  bar.addEventListener('wheel', e => { if (!SETUI.sum) return; e.preventDefault(); const tc = tAt(e), k = Math.exp(e.deltaY * 0.0015);
+    zSet(tc - (tc - ZV.t0) * k, tc + (ZV.t1 - tc) * k); }, {passive:false});
+  bar.onpointerdown = e => { drag = {x: e.clientX, t0: ZV.t0, t1: ZV.t1, moved: false}; bar.setPointerCapture(e.pointerId); };
+  bar.onpointermove = e => { if (!drag) return; const r = bar.getBoundingClientRect(), dx = e.clientX - drag.x; if (Math.abs(dx) > 4) drag.moved = true;
+    if (drag.moved) { const dt = -dx / r.width * (drag.t1 - drag.t0); ZV.follow = false; zSet(drag.t0 + dt, drag.t1 + dt); } };
+  bar.onpointerup = e => { if (drag && !drag.moved && SETUI.sum) { a.currentTime = Math.max(0, tAt(e)); setReport(); drawSetBar(); } drag = null; };
+  const zoomBy = k => { const tc = ZV.follow ? (a.currentTime || 0) : (ZV.t0 + ZV.t1) / 2; zSet(tc - (tc - ZV.t0) * k, tc + (ZV.t1 - tc) * k); };
+  $('zIn').onclick = () => zoomBy(0.5); $('zOut').onclick = () => zoomBy(2);
+  $('zFit').onclick = () => { if (SETUI.sum) zSet(0, SETUI.sum.duration); };
+  $('zFollow').onclick = () => { ZV.follow = !ZV.follow; drawSetBar(); };
+  document.querySelectorAll('[data-zw]').forEach(b => b.onclick = () => { const bpm = (S.rave && S.rave.bpm) || 128, w = +b.dataset.zw * 4 * 60 / bpm, t = a.currentTime || 0; ZV.follow = true; zSet(t - w * 0.25, t + w * 0.75); });
+  $('scOn').onclick = () => { if (!SETUI.sync) document.querySelector('[data-zw="16"]').click(); send({op:'sync', on: !SETUI.sync}); };
+  document.querySelectorAll('[data-scdiv]').forEach(b => b.onclick = () => send({op:'sync_div', div: +b.dataset.scdiv}));
+  $('scEarly').onclick = () => send({op:'sync_answer', ans:'early'});
+  $('scLate').onclick = () => send({op:'sync_answer', ans:'late'});
+  $('scOk').onclick = () => send({op:'sync_answer', ans:'ok'});
+  // on-screen dot: flashes on the grid at the audio's own time (no lamp delay)
+  (function dot(){ requestAnimationFrame(dot); const P = ZV.plan, d = $('scDot'); if (!P || !SETUI.sync || a.paused) { d.style.background = '#222'; return; }
+    const t = a.currentTime, dv = SETUI.sync.div || 1; let on = false;
+    for (const [bt, one] of P.beats) { if (bt > t) break; if (t - bt < 0.09 && (dv < 4 || one)) on = true; }
+    d.style.background = on ? '#FFFFFF' : '#222'; })();
   $('setNudgeM').onclick = () => send({op:'nudge', ms:-10});
   $('setFlicker').onclick = () => send({op:'set_flicker', on: !((S.set || {}).flicker)});
   $('setNudgeP').onclick = () => send({op:'nudge', ms:10});

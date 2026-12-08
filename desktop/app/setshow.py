@@ -198,6 +198,64 @@ class Score:
         v = max(self.onset[k], self.onset[k - 1] if k else 0)
         return max(0.0, min(1.0, (v - thr) / max(1, 255 - thr)))
 
+    def grid_check(self):
+        """Where the recorded kicks land against the beat grid: onset strength folded by beat phase over the night.
+        Returns {offset_ms, on_beat (bool), clarity 0..1}. offset > 0 = kicks come after the grid line."""
+        if not self.onset:
+            return None
+        nb, hist, cnt = 40, [0.0] * 40, [0] * 40
+        per_sum, per_n = 0.0, 0
+        for bg in self.ch.beats.values():
+            bs = bg.get("beats") or []
+            for k in range(0, len(bs) - 1, 2):                # every other beat is plenty
+                a, b = bs[k], bs[k + 1]
+                per = b - a
+                if not 0.25 < per < 0.75:
+                    continue
+                per_sum, per_n = per_sum + per, per_n + 1
+                j0, j1 = int(a * self.on_rate), int(b * self.on_rate)
+                for j in range(j0, min(j1 + 1, len(self.onset))):
+                    ph = (((j + 0.5) / self.on_rate) - a) / per     # a sample is the max over its 50 ms: centre it
+                    if 0 <= ph < 1:
+                        i = int(ph * nb)
+                        hist[i] += self.onset[j]
+                        cnt[i] += 1
+        if not per_n:
+            return None
+        h = [hist[i] / cnt[i] if cnt[i] else 0 for i in range(nb)]
+        pk = max(range(nb), key=lambda i: h[i])
+        # finer peak: weighted mean of the peak and its neighbours (circular)
+        w = [(d, h[(pk + d) % nb]) for d in (-1, 0, 1)]
+        ph = (pk + sum(d * v for d, v in w) / max(1e-6, sum(v for _, v in w)) + 0.5) / nb
+        ph = ph - 1 if ph > 0.5 else ph
+        per = per_sum / per_n
+        half = h[(pk + nb // 2) % nb]
+        return {"offset_ms": round(ph * per * 1000), "on_beat": abs(ph) < 0.25,
+                "clarity": round(max(0.0, 1 - half / max(1e-6, h[pk])), 2)}
+
+    def plan(self, t0, t1, n, lamps, flicker=False):
+        """What every lamp will show from t0 to t1 (n samples): for the zoomed SET timeline."""
+        n = max(2, min(2000, int(n)))
+        rows = []
+        for i in range(n):
+            t = t0 + (t1 - t0) * i / (n - 1)
+            b, bpm, _ = self.ch.beat_at(t)
+            r = self.render(t, b, bpm, lamps, flicker)
+            lv = self.ch.level_at(t)
+            rows.append(["#%02x%02x%02x" % tuple(int(c * lvl * lv) for c in col) for _, (lvl, col) in
+                         ((fid, r[fid]) for fid, _, _ in lamps)])
+        beats = []
+        for bg in self.ch.beats.values():
+            bs = bg.get("beats") or []
+            d0 = int(bg.get("downbeat_first_index", 0))
+            a = bisect.bisect_left(bs, t0)
+            z = bisect.bisect_right(bs, t1)
+            if z - a > 4000:
+                continue
+            beats += [[round(bs[k], 3), (k - d0) % 4 == 0] for k in range(a, z)]
+        beats.sort()
+        return {"t0": t0, "t1": t1, "rows": rows, "beats": beats}
+
     def curve(self, n=600):
         """Intensity over the night (for the SET timeline)."""
         D = max(1.0, self.ch.dur)

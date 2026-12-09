@@ -675,9 +675,24 @@ def sleep_info():
             "asleep": bool(ENGINE.state["sleep"].get("asleep"))}
 
 
+def logt(msg):
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), msg)
+
+
 async def show_loop(app):
     n = 0
+    last_wall, last_phase = time.time(), None
+    logt(f"running {VERSION}" + (" (started at login, hidden)" if "--background" in sys.argv else ""))
     while True:
+        wall = time.time()
+        if wall - last_wall > 60:                       # the PC slept / was hibernated and woke up again
+            logt(f"woke up after {int((wall - last_wall) / 60)} min")
+        last_wall = wall
+        if n % 100 == 0:                                # who owns the lamps, logged on every change
+            ph = (sleep_info()["phase"], ENGINE.state["mode"], bool((ENGINE.state.get("vacation") or {}).get("on")))
+            if ph != last_phase:
+                logt(f"sundown {ph[0]} · mode {ph[1]}" + (" · VACATION" if ph[2] else ""))
+                last_phase = ph
         while KICKS:
             bpm, t = KICKS.popleft()
             ENGINE.on_beat(bpm, when=t)

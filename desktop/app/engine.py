@@ -760,7 +760,7 @@ class Engine:
         else:
             out = self._direct()
         if not waiting:
-            m = s["master"] / 100
+            m = (s["rave"].get("master", s["master"]) if s["mode"] == "rave" else s["master"]) / 100   # each page has its own master
             out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
         self.sundown_w = 0.0
         # SUNDOWN runs by itself every evening (AUTO on): it takes over every mode except a RAVE that is really
@@ -1270,6 +1270,25 @@ class Engine:
                 res[fid] = (nl, tuple(int(x) for x in nc))
         else:
             fl.update(res)
+        # PAUSED: the show sinks slowly (4 s) into a soft, deep, gently breathing light in the colours of the moment;
+        # PLAY brings it back quickly
+        pt = getattr(self, "pause_t", now)
+        pdt = max(0.0, min(0.5, now - pt))
+        self.pause_t = now
+        pw = getattr(self, "pause_w", 0.0)
+        pw = min(1.0, pw + pdt / 4.0) if not st.get("playing") else max(0.0, pw - pdt / 0.6)
+        self.pause_w = pw
+        if pw > 0:
+            k = pw * pw * (3 - 2 * pw)
+            cols = st["show"]._pal_cols(st["t_light"])
+            cols = cols[:max(1, (2 * len(cols) + 2) // 3)]          # the deeper colours of the palette
+            for fid, fast, place in lamps:
+                u = (place + 1) / 2 * (len(cols) - 1)
+                q = min(len(cols) - 2, int(u)) if len(cols) > 1 else 0
+                col = tuple(cols[q][j] + (cols[q + 1][j] - cols[q][j]) * (u - q) for j in range(3)) if len(cols) > 1 else cols[0]
+                lvl = 0.30 + 0.07 * math.sin(2 * math.pi * (now / 11.0 + 0.27 * place))
+                l0, c0 = res.get(fid, (0.0, col))
+                res[fid] = (l0 + (lvl - l0) * k, tuple(int(a + (c - a) * k) for a, c in zip(c0, col)))
         if getattr(self, "sync_on", False):                    # SYNC CHECK: quick lamps flash white on the recorded beats
             dv = float(getattr(self, "sync_div", 1.0))
             fr = b / dv - math.floor(b / dv)

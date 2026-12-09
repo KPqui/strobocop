@@ -32,6 +32,7 @@ h1{margin:0;font:900 22px/1 var(--mono);letter-spacing:4px;color:var(--am)}
 .grid{display:grid;gap:6px}
 .b{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--p2);color:var(--tx);font:700 12px system-ui;cursor:pointer;padding:0 8px}
 .b.on{color:var(--lo)}
+.mini .b{min-height:24px;padding:0 6px;font-size:10px}
 input[type=range]{width:100%;accent-color:var(--am);height:28px}
 select,input[type=number],input[type=time]{font:14px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi);border-radius:6px;padding:6px}
 .hide{display:none!important}
@@ -95,10 +96,17 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <span style="display:flex;flex-direction:column;gap:2px"><span class="lbl">BPM</span><span class="lbl" id="hearing" title="what the tempo finder hears right now; the BPM follows once it is sure" style="font-size:9px"></span></span>
     <button class="b" id="bpmMode" title="AUTO follows the music, MANUAL keeps your tempo">AUTO</button>
     <button class="b" id="tap" title="optional: tap on beat one; 3+ taps set the tempo">TAP</button></span>
-  <span title="sound input: level, the amber line is the threshold, the dot flashes on every kick" style="display:flex;align-items:center;gap:8px;background:#11161B;border-radius:8px;padding:6px 10px">
+  <span style="display:flex;flex-direction:column;gap:5px;background:#11161B;border-radius:8px;padding:6px 10px">
+   <span title="sound input: level, the amber line is the threshold, the dot flashes on every kick" style="display:flex;align-items:center;gap:8px">
+    <span id="srcBtnsTop" class="mini" style="display:flex;gap:3px"></span>
+    <select id="inDevTop" aria-label="input device" style="max-width:150px;font:11px var(--mono)"></select>
     <span class="lbl" id="srcTop" style="max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">NO INPUT</span>
-    <span style="position:relative;width:150px;height:14px;background:#050607;border-radius:4px;overflow:hidden"><i id="meterTop" style="display:block;height:100%;width:0;background:linear-gradient(90deg,#1E3A2A,#2EE06A)"></i><span style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></span>
+    <span style="position:relative;width:120px;height:14px;background:#050607;border-radius:4px;overflow:hidden"><i id="meterTop" style="display:block;height:100%;width:0;background:linear-gradient(90deg,#1E3A2A,#2EE06A)"></i><span style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></span>
     <span id="kickTop" style="width:18px;height:18px;border-radius:50%;background:#1C242C"></span><span class="lbl">KICK</span></span>
+   <span title="the master level of the page you are on" style="display:flex;align-items:center;gap:8px">
+    <span class="lbl" id="mstTopLbl" style="width:150px;white-space:nowrap">MASTER</span>
+    <input type="range" id="mstTop" min="0" max="100" style="flex:1;accent-color:#FFB000">
+    <b class="ro" id="mstTopV" style="width:44px;text-align:right">-</b></span></span>
   <span id="beatPips" style="display:flex;gap:4px" aria-label="beat in the bar"><i></i><i></i><i></i><i></i></span>
   <span class="lbl">LAMPS <b class="ro" id="link" style="font-size:14px">--</b></span>
   <span class="lbl">v<span id="ver">-</span> · <span id="drv">-</span></span>
@@ -213,8 +221,8 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
    </div>
 
    <div class="card">
-    <div class="row"><span class="lbl" id="masterLbl">MASTER</span><b class="ro" id="masterV"></b></div>
-    <input type="range" id="master" min="0" max="100">
+    <div class="row hide"><span class="lbl" id="masterLbl">MASTER</span><b class="ro" id="masterV"></b></div>
+    <input type="range" id="master" class="hide" min="0" max="100">
     <div class="row" style="margin-top:6px"><span class="lbl" id="lrLbl" title="how dark and how bright this look goes: set per look">RANGE</span><b class="ro" id="lrV"></b></div>
     <div class="row" style="gap:8px"><span class="lbl" style="width:38px">FROM</span><input type="range" id="lrLo" min="0" max="90" style="flex:1"></div>
     <div class="row" style="gap:8px"><span class="lbl" style="width:38px">TO</span><input type="range" id="lrHi" min="10" max="100" style="flex:1"><button class="b" id="lrReset" title="back to the general range (SETUP)">RESET</button></div>
@@ -241,7 +249,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
   <div class="row"><span class="lbl" style="color:#FF2E88">STORYLINE · HOW THE NIGHT IS TOLD</span><span class="help" id="setStoryNote"></span></div>
   <div id="setStoryPick" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px"></div>
   <div class="row" style="margin-top:10px;gap:10px"><span class="lbl">FLOW</span><input type="range" id="setPunch" min="0" max="100" style="flex:1"><span class="lbl">PUNCH</span><b class="ro" id="setPunchV" style="width:48px;text-align:right"></b></div>
-  <div class="row" style="margin-top:10px;gap:10px"><span class="lbl">MASTER</span><input type="range" id="setMaster" min="0" max="100" style="flex:1"><b class="ro" id="setMasterV" style="width:48px;text-align:right"></b></div>
+  <div class="row hide" style="margin-top:10px;gap:10px"><span class="lbl">MASTER</span><input type="range" id="setMaster" min="0" max="100" style="flex:1"><b class="ro" id="setMasterV" style="width:48px;text-align:right"></b></div>
   <span class="help">FLOW: lamps glide, soft shapes, fuller light. PUNCH: hard edges, deep gaps between hits, the fast lamp pumps on the kick in grooves too. Kept per storyline.</span>
  </div>
  <div class="card" id="setDeck" style="display:none">
@@ -495,7 +503,7 @@ function render(){
   renderPlay();
   renderArrange();
   renderGroups();
-  renderAudio();
+  renderAudio(); renderTop();
   wheelSync();
 }
 
@@ -671,6 +679,32 @@ function renderGroups(){
 }
 
 /* ---------- audio ---------- */
+/* ---------- top bar: input + the master of the page you are on ---------- */
+let SUN_OWNS = false;
+function masterTarget(){
+  if (VIEW === 'set') return {lbl:'SET', min:0, max:100, v: Math.round(100 * ((S.set || {}).master ?? 1)), put: v => { S.set = S.set || {}; S.set.master = v / 100; send({op:'set_master', v: v / 100}); }};
+  if (S.mode === 'mood' || SUN_OWNS || (VIEW === 'setup' && SEC === 'SUNDOWN'))
+    return {lbl:'SUNDOWN', min:10, max:150, v: S.sleep.bright ?? 100, put: v => set(['sleep','bright'], v)};
+  if (S.mode === 'rave') return {lbl:'RAVE', min:0, max:100, v: S.rave.master ?? S.master, put: v => set(['rave','master'], v)};
+  return {lbl:'DIRECT', min:0, max:100, v: S.master, put: v => set(['master'], v)};
+}
+function renderTop(){
+  if (!S) return;
+  const t = masterTarget(), el = $('mstTop');
+  $('mstTopLbl').textContent = 'MASTER · ' + t.lbl;
+  if (document.activeElement !== el) { el.min = t.min; el.max = t.max; el.value = t.v; }
+  $('mstTopV').textContent = (document.activeElement === el ? el.value : t.v) + '%';
+  const au = S.audio || {}, src = AUDIO.source;
+  buttons($('srcBtnsTop'), ['OFF','PC','IN'], ['OFF','PC SOUND','INPUT'].indexOf(src === 'PC MIC' ? 'INPUT' : (src || 'OFF')),
+    i => send({op:'source', value:[null,'PC SOUND','INPUT'][i]}), '#FFB000');
+  const dev = $('inDevTop'), isIn = src === 'INPUT' || src === 'PC MIC';
+  dev.classList.toggle('hide', !isIn); $('srcTop').classList.toggle('hide', isIn);
+  if (document.activeElement !== dev) {
+    dev.innerHTML = '<option value="">Windows default</option>' + (AUDIO.inputs || []).map(d => `<option value="${d.id.replace(/"/g,'&quot;')}">${d.name}</option>`).join('');
+    dev.value = au.device || '';
+  }
+}
+
 function renderAudio(){
   const au = S.audio || {}, src = AUDIO.source;
   buttons($('src'), ['OFF','PC SOUND','INPUT'], ['OFF','PC SOUND','INPUT'].indexOf(src === 'PC MIC' ? 'INPUT' : (src || 'OFF')),
@@ -891,6 +925,9 @@ function buildStatic(){
   $('rFloor').oninput = e => set(['rave','floor'], Math.min(+e.target.value, S.rave.ceiling - 5));
   $('rCeil').oninput = e => set(['rave','ceiling'], Math.max(+e.target.value, S.rave.floor + 5));
   $('grpAdd').onclick = () => { let k = 'G1', n = 1; while (CFG.groups[k]) k = 'G' + (++n); CFG.groups[k] = {name:'GROUP ' + n, fixtures:[]}; sendGroups(); };
+  $('mstTop').oninput = e => { $('mstTopV').textContent = e.target.value + '%'; masterTarget().put(+e.target.value); };
+  $('mstTop').onchange = () => renderTop();
+  $('inDevTop').onchange = e => send({op:'source', value:'INPUT', device: e.target.value || null, channel: null});
   $('inDev').onchange = e => send({op:'source', value:'INPUT', device: e.target.value || null, channel: null});
   $('inRefresh').onclick = () => send({op:'inputs'});
   $('gain').oninput = e => { S.audio.gain = +e.target.value; $('gainV').textContent = (e.target.value > 0 ? '+' : '') + e.target.value + ' dB'; send({op:'gain', value:+e.target.value}); };
@@ -1186,9 +1223,10 @@ function connect(){
         $('srcTop').style.color = m.audio_error ? '#FF3B30' : ''; }
       onFrame(m);
       $('audioErr').textContent = m.audio_error || '';
-      if ((m.source || null) !== (AUDIO.source || null)) { AUDIO.source = m.source; renderAudio(); }
+      if ((m.source || null) !== (AUDIO.source || null)) { AUDIO.source = m.source; renderAudio(); renderTop(); }
       const on = Object.values(m.status||{}).filter(s => s.startsWith('online') || s==='sim').length;
       if (m.kicks !== lastKicks) { lastKicks = m.kicks; $('kickLed').style.background = $('kickTop').style.background = '#FF2E88'; $('kickTop').style.boxShadow = '0 0 12px #FF2E88'; clearTimeout(kickT); kickT = setTimeout(() => { $('kickLed').style.background = $('kickTop').style.background = '#1C242C'; $('kickTop').style.boxShadow = ''; }, 110); }
+      if (SUN_OWNS !== !!m.sundown_owns) { SUN_OWNS = !!m.sundown_owns; renderTop(); }
       const own = !!m.sundown_owns; $('master').disabled = own; $('master').style.opacity = own ? .35 : 1;
       $('masterLbl').textContent = own ? 'MASTER · OFF WHILE SUNDOWN SETS THE BRIGHTNESS' : 'MASTER';
       document.querySelectorAll('[data-ex]').forEach(b => b.classList.toggle('act', (m.execs||[]).includes(b.dataset.ex) || (b.dataset.ex === 'BLACKOUT' && m.blackout)));

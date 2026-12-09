@@ -1304,7 +1304,7 @@ function setFrame(m){
   const fl = !!(S.set || {}).flicker; $('setFlicker').textContent = fl ? 'ON' : 'OFF'; $('setFlicker').style.background = fl ? '#FF2E2E' : '';
   drawSetBar();
 }
-function setReport(){ const a = $('setAudio'); send({op:'set_pos', t: a.currentTime || 0, playing: !a.paused && !a.ended}); }
+function setReport(){ const a = $('setAudio'); send({op:'set_pos', t: a.currentTime || 0, playing: !a.paused && !a.ended && !a.seeking && a.readyState >= 3}); }   // buffering after a click = not playing yet
 (function(){
   const a = $('setAudio');
   $('setRefresh').onclick = () => send({op:'set_list'});
@@ -1312,7 +1312,7 @@ function setReport(){ const a = $('setAudio'); send({op:'set_pos', t: a.currentT
   $('setPlay').onclick = () => { if (a.paused) a.play(); else a.pause(); };
   a.onplay = () => { $('setPlay').textContent = '❚❚ PAUSE'; setReport(); };
   a.onpause = () => { $('setPlay').textContent = '▶ PLAY'; setReport(); };
-  a.onseeked = setReport;
+  a.onseeked = setReport; a.onplaying = setReport; a.onwaiting = setReport;
   setInterval(() => { if (SETUI.sum && !a.paused) setReport(); }, 250);
   const bar = $('setBar'); let drag = null;
   const tAt = e => { const r = bar.getBoundingClientRect(); return ZV.t0 + (e.clientX - r.left) / r.width * (ZV.t1 - ZV.t0); };

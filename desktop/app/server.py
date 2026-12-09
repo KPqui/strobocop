@@ -494,6 +494,9 @@ async def ws_handler(request):
                     pl = st["show"].plan(t0, t1, int(m.get("n", 600)), ENGINE.set_lamps(),
                                          flicker=bool(ENGINE.state.get("set", {}).get("flicker")), punch=ENGINE.set_punch())
                     pl["lamps"] = [f.get("name", f["id"]) for f in ENGINE.fixtures]
+                    mst = ENGINE.set_master()
+                    if mst < 0.999:                   # lanes show what MASTER lets through
+                        pl["rows"] = [["#%02x%02x%02x" % tuple(int(int(h[i:i + 2], 16) * mst) for i in (1, 3, 5)) for h in r] for r in pl["rows"]]
                     await ws.send_json({"type": "set_plan", "req": m.get("req"), **pl})
             elif op == "set_punch":                   # PUNCH <-> FLOW per story
                 st = getattr(ENGINE, "set", None)
@@ -502,6 +505,10 @@ async def ws_handler(request):
                     ENGINE.state.setdefault("set", {}).setdefault("punch", {})[name] = max(0.0, min(1.0, float(m.get("v", 0.5))))
                     _dirty["t"] = time.monotonic()
                     await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "set_master":                  # MASTER intensity for the whole SET show
+                ENGINE.state.setdefault("set", {})["master"] = max(0.0, min(1.0, float(m.get("v", 1.0))))
+                _dirty["t"] = time.monotonic()
+                await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "set_flicker":                 # opt-in red/black flicker on the peaks (seizure risk: off by default)
                 ENGINE.state.setdefault("set", {})["flicker"] = bool(m.get("on"))
                 _dirty["t"] = time.monotonic()

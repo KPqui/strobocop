@@ -1235,14 +1235,23 @@ class Engine:
         ch = (getattr(self, "set", None) or {}).get("choreo")
         return float((se.get("punch") or {}).get(ch.story_name if ch else "", 0.5))
 
+    def set_master(self):
+        """MASTER (SET page): scales the whole show, 0..1. Darks stay dark, hits stay relative."""
+        return max(0.0, min(1.0, float(self.state.get("set", {}).get("master", 1.0))))
+
     def _set_show(self, b, ag):
         """SET MODE with the light score (setshow.Score): looks and rotation are bypassed."""
         st, rv = self.set, self.state["rave"]
         lamps = self.set_lamps()
         punch = self.set_punch()
-        res = st["show"].render(st["t_light"], b, rv["bpm"], lamps, flicker=bool(self.state.get("set", {}).get("flicker")), punch=punch)
-        # FLOW: every lamp glides (one-pole smoothing, up to ~0.35 s); full PUNCH: no smoothing at all
+        # FLOW: every lamp glides (one-pole smoothing, up to ~0.35 s); full PUNCH: no smoothing at all.
+        # A one-pole glide arrives about tau late, so the score is drawn tau ahead: the glide lands on the beat.
         tau = 0.35 * (1 - punch) ** 1.5
+        lead = tau if tau > 0.01 else 0.0
+        res = st["show"].render(st["t_light"] + lead, b + lead * rv["bpm"] / 60, rv["bpm"], lamps,
+                                flicker=bool(self.state.get("set", {}).get("flicker")), punch=punch)
+        hit = st["show"].render(st["t_light"], b, rv["bpm"], lamps, flicker=bool(self.state.get("set", {}).get("flicker")),
+                                punch=punch) if lead else res       # hits are not smoothed, so they use the real time
         now = time.monotonic()
         fl = st.setdefault("flow", {})
         dt = now - st.get("flow_t", now)
@@ -1251,8 +1260,9 @@ class Engine:
             a = 1 - math.exp(-dt / tau)
             for fid, (lvl, col) in list(res.items()):
                 pl, pc = fl.get(fid, (lvl, col))
-                if lvl >= 0.95 and pl < 0.5:                   # hits from the dark still land at once
-                    nl, nc = lvl, col
+                hl, hc = hit.get(fid, (0.0, col))
+                if hl >= 0.95 and pl < 0.5:                    # hits from the dark still land at once, on time
+                    nl, nc = hl, hc
                 else:
                     nl = pl + (lvl - pl) * a
                     nc = tuple(x + (y - x) * a for x, y in zip(pc, col))
@@ -1266,9 +1276,10 @@ class Engine:
             on_len = 0.4 / dv if dv > 1 else 0.4
             res = {fid: ((1.0 if fast and fr < on_len else 0.0), (255, 255, 255)) for fid, fast, _ in lamps}
         self.step = int(math.floor(b * 4)) % 16
+        master = self.set_master()
         out = {}
         for fid, (lvl, rgb) in res.items():
-            lvl *= ag
+            lvl *= ag * master                                 # MASTER: grand master over the whole show
             out[fid] = tuple(c * lvl for c in rgb) if lvl >= 0.015 else (0.0, 0.0, 0.0)
         return out
 

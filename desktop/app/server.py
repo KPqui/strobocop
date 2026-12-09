@@ -472,6 +472,19 @@ async def ws_handler(request):
                 _dirty["t"] = time.monotonic()
                 sync_autostart()
                 await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "vacation":                    # VACATION on/off and its settings
+                vc = ENGINE.state.setdefault("vacation", {})
+                for k in ("on", "tv", "morning"):
+                    if k in m:
+                        vc[k] = bool(m[k])
+                if "bed_h" in m:
+                    vc["bed_h"] = max(20.0, min(27.0, float(m["bed_h"])))
+                E.vacation.keep_awake(bool(vc.get("on")))
+                _dirty["t"] = time.monotonic()
+                await broadcast({"type": "state", "state": ENGINE.state})
+                await ws.send_json({"type": "vac_plan", **vac_summary()})
+            elif op == "vac_plan":
+                await ws.send_json({"type": "vac_plan", **vac_summary()})
             elif op == "sun_curve":                   # SUNDOWN graph: tonight's real curve, fade-in included
                 await ws.send_json({"type": "sun_curve", **E.sundown_curve(ENGINE.state["sleep"])})
             elif op == "set_plan":                    # zoomed SET timeline: what every lamp shows, and the beat grid
@@ -618,6 +631,13 @@ def save_groups(groups):
     disk = json.loads(f.read_text(encoding="utf-8"))
     disk["groups"] = clean
     f.write_text(json.dumps(disk, indent=2), encoding="utf-8")
+
+
+def vac_summary():
+    sl, vc = ENGINE.state["sleep"], ENGINE.state.get("vacation") or {}
+    sm = E.VAC.summary([f["id"] for f in ENGINE.fixtures], vc, lambda lt: E.sunset_hour(sl["lat"], sl["lon"], lt))
+    sm["names"] = {f["id"]: f.get("name", f["id"]) for f in ENGINE.fixtures}
+    return sm
 
 
 def set_summary():
@@ -805,6 +825,8 @@ async def on_start(app):
         asyncio.get_running_loop().call_later(0.5, open_window)
     sync_autostart()
     start_tray()
+    if (ENGINE.state.get("vacation") or {}).get("on"):
+        E.vacation.keep_awake(True)
     app["loop"] = asyncio.create_task(show_loop(app))
 
 

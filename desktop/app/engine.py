@@ -7,6 +7,7 @@ import random
 import time
 
 import directors as DIR
+import vacation
 import effects as FXE
 
 COLOURS = ["#35E0FF", "#FF2E88", "#FFB000", "#9DFF3A", "#7A5CFF", "#F2F6FA"]
@@ -40,6 +41,9 @@ SUNDOWN_STOPS = [
     {"at": 1.0, "colour": "#C81000", "intensity": 5},     # dark red
 ]
 OLD_STOPS = [["#FFE4C4", 85], ["#FFB060", 65], ["#FF6A1E", 35], ["#FF2200", 4]]
+
+
+VAC = vacation.Vacation()
 
 
 def default_state():
@@ -737,6 +741,12 @@ class Engine:
                 tgt = tuple(x * lvl for x in red)
                 mix = tuple(a + (b - a) * min(1, k * 1.6) for a, b in zip(c, tgt))
                 out[fid] = tuple(int(x * (1 - k)) for x in mix)
+            return out
+        vc = s.get("vacation") or {}
+        if vc.get("on"):                       # VACATION: the flat looks lived in; nothing else runs
+            sl = s["sleep"]
+            out = VAC.frame([f["id"] for f in self.fixtures], vc, lambda lt: sunset_hour(sl["lat"], sl["lon"], lt))
+            self.last = out
             return out
         waiting = self.waiting
         if waiting:

@@ -409,6 +409,16 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
         <div class="row" style="gap:8px;margin-top:6px;justify-content:flex-start"><label>Lat <input id="slLat" type="number" step="0.01" style="width:100px"></label><label>Lon <input id="slLon" type="number" step="0.01" style="width:100px"></label></div></details>
    </div>
 
+   <div class="card" data-sec="VACATION">
+    <div class="row"><span class="lbl" style="color:#35E0FF">✈ VACATION · LOOK LIVED IN WHILE YOU'RE AWAY</span><span class="lbl" id="vacState"></span></div>
+    <button class="b" id="vacOn" style="min-height:56px;font:900 16px var(--mono)">VACATION: OFF</button>
+    <span class="help">While on, nothing else runs (no SUNDOWN, no RAVE): every day gets a different, ordinary-looking plan. Lights come on a little after dark, someone leaves the room now and then, some evenings the TV flickers, bedtime varies by about an hour, sometimes a short light at night, and on dark winter mornings one lamp before you'd leave. Warm light only. The PC must stay on and near the lamps: STROBOCOP keeps Windows from going to sleep while this is on (the screen can still turn off) and starts by itself after a restart.</span>
+    <div class="row" style="gap:10px;justify-content:flex-start;flex-wrap:wrap">
+     <label>Usual bedtime <input type="time" id="vacBed"></label>
+     <button class="b" id="vacTv">TV EVENINGS: ON</button><button class="b" id="vacMorning">WINTER MORNINGS: ON</button></div>
+    <svg id="vacSvg" viewBox="0 0 800 160" style="width:100%;height:auto;background:#0A0D10;border-radius:8px" role="img" aria-label="today's vacation plan per lamp"></svg>
+    <span class="help">Today's plan (from 14:00 to 10:00 next morning). Warm = room light, blue = TV, dim = TV evening, small = a short light at night or in the morning. Tomorrow gets a new one.</span>
+   </div>
    <div class="card" data-sec="TESTS">
     <span class="lbl">LAMP TEST · 1 → 8 CHANGES A SECOND, 4 S EACH (TAP AGAIN TO STOP)</span>
     <div class="grid" style="grid-template-columns:1fr 1fr"><button class="b" id="testCol">RED / BLUE</button><button class="b" id="testHit">WHITE / BLACK</button></div>
@@ -459,6 +469,11 @@ function render(){
   const rave = S.mode === 'rave';
   document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === VIEW));
   $('setViewBtn').classList.toggle('on', VIEW === 'set');
+  { const vc = S.vacation || {}; $('vacOn').textContent = 'VACATION: ' + (vc.on ? 'ON' : 'OFF'); $('vacOn').style.background = vc.on ? '#35E0FF' : ''; $('vacOn').style.color = vc.on ? '#050607' : '';
+    $('vacTv').textContent = 'TV EVENINGS: ' + (vc.tv === false ? 'OFF' : 'ON'); $('vacMorning').textContent = 'WINTER MORNINGS: ' + (vc.morning === false ? 'OFF' : 'ON');
+    if (document.activeElement !== $('vacBed')) { const bh = (vc.bed_h ?? 23.5) % 24; $('vacBed').value = String(Math.floor(bh)).padStart(2,'0') + ':' + String(Math.round((bh % 1) * 60)).padStart(2,'0'); }
+    $('vacState').textContent = vc.on ? 'ON · OTHER MODES PAUSED' : '';
+    if (VIEW === 'setup' && SEC === 'VACATION' && Date.now() - VACAT > 60000) { VACAT = Date.now(); send({op:'vac_plan'}); } }
   { const on = (S.app || {}).autostart !== false; $('autoStart').textContent = 'START WITH WINDOWS: ' + (on ? 'ON' : 'OFF'); $('autoStart').style.background = on ? '#2EE06A33' : ''; }
   $('viewPlay').classList.toggle('hide', VIEW !== 'play'); $('viewSetup').classList.toggle('hide', VIEW !== 'setup');
   $('viewSet').classList.toggle('hide', VIEW !== 'set');
@@ -825,6 +840,10 @@ function buildStatic(){
   $('autoStart').onclick = () => send({op:'autostart', on: !((S.app || {}).autostart !== false)});
   $('quitApp').onclick = () => { fetch('/api/quit').catch(() => {}); document.body.innerHTML = '<p style="padding:40px;font:16px monospace">STROBOCOP stopped. Start it again with Strobocop.bat.</p>'; };
   $('showPunch').oninput = e => { const r = S.rave; if (!r.show) return; $('showPunchV').textContent = e.target.value + '%'; set(['rave','show_punch'], Object.assign({}, r.show_punch || {}, {[r.show]: e.target.value / 100})); };
+  $('vacOn').onclick = () => send({op:'vacation', on: !((S.vacation || {}).on)});
+  $('vacTv').onclick = () => send({op:'vacation', tv: (S.vacation || {}).tv === false});
+  $('vacMorning').onclick = () => send({op:'vacation', morning: (S.vacation || {}).morning === false});
+  $('vacBed').onchange = e => { const [hh, mm] = e.target.value.split(':').map(Number); let h = hh + mm / 60; if (h < 12) h += 24; send({op:'vacation', bed_h: h}); };
   $('setViewBtn').onclick = () => { VIEW = 'set'; localStorage.setItem('sc_view', VIEW); if (S.mode !== 'rave') set(['mode'], 'rave'); render(); };
   $('master').oninput = e => set(['master'], +e.target.value);
   const lrSet = (lo, hi) => { const rg = Object.assign({}, S.rave.ranges || {}); rg[S.rave.preset] = [lo, hi]; set(['rave','ranges'], rg); };
@@ -881,7 +900,7 @@ function buildStatic(){
 /* ---------- views, sections ---------- */
 let SUN_U = 0;
 const SECS = [['LOOK','LOOK EDITOR','#FF2E88'],['COLOURS','COLOURS','#35E0FF'],['ARRANGE','ARRANGE','#FFB000'],['ROTATION','ROTATION & AUTO DJ','#2EE06A'],
-  ['LAMPS','LAMPS & GROUPS','#9C86FF'],['SOUND','SOUND INPUT','#2EE06A'],['SUNDOWN','☾ SUNDOWN','#FF8A2A'],['TESTS','TESTS & PHONE','#8A97A3']];
+  ['LAMPS','LAMPS & GROUPS','#9C86FF'],['SOUND','SOUND INPUT','#2EE06A'],['SUNDOWN','☾ SUNDOWN','#FF8A2A'],['VACATION','✈ VACATION','#35E0FF'],['TESTS','TESTS & PHONE','#8A97A3']];
 function renderNav(){
   const nav = $('nav'); nav.innerHTML = '';
   SECS.forEach(([k, name, c]) => { const b = document.createElement('button'); b.textContent = name; b.style.setProperty('--c', c); b.classList.toggle('on', k === SEC);
@@ -981,7 +1000,8 @@ function renderPlay(){
 }
 function onFrame(m){
   const wb = $('waitBanner');
-  if (wb) { wb.style.display = m.waiting ? '' : 'none';
+  if (wb && S && (S.vacation || {}).on) { wb.style.display = ''; wb.style.background = '#35E0FF'; wb.textContent = '✈ VACATION ON · THE FLAT LOOKS LIVED IN · SETUP › VACATION TO STOP'; }
+  else if (wb) { wb.style.background = '#FFB000'; wb.style.display = m.waiting ? '' : 'none';
     if (m.waiting) wb.textContent = m.waiting === 'direct' ? 'LIGHTS UNCHANGED · PICK A COLOUR OR KELVIN TO TAKE OVER'
       : m.waiting === 'rave' ? 'LIGHTS UNCHANGED · PICK A LOOK, A PAD, OR SWITCH AUTO DJ / ROTATION ON'
       : 'LIGHTS UNCHANGED · CHANGE A SUNDOWN SETTING TO TAKE OVER'; }
@@ -1077,6 +1097,20 @@ function drawPreview(m){
   });
   svg.innerHTML = s;
 }
+let VACAT = 0;
+function drawVac(P){
+  const svg = $('vacSvg'), W = 800, H = 160, h0 = 14, h1 = 34, L = 90, R = 10, ids = Object.keys(P.names || {});
+  const x = h => L + (h - h0) / (h1 - h0) * (W - L - R), lh = (H - 30) / Math.max(1, ids.length);
+  let g = '';
+  for (let h = h0; h <= h1; h += 2) g += `<line x1="${x(h)}" y1="0" x2="${x(h)}" y2="${H - 20}" stroke="#1C232A"/><text x="${x(h)}" y="${H - 6}" text-anchor="middle" fill="#8A97A3" font-family="Consolas,monospace" font-size="11">${String(h % 24).padStart(2,'0')}</text>`;
+  ids.forEach((id, i) => { const y = 4 + i * lh;
+    g += `<text x="6" y="${y + lh / 2 + 4}" fill="#8A97A3" font-family="Consolas,monospace" font-size="11">${(P.names[id] || id).toUpperCase().slice(0, 11)}</text>`;
+    for (const e of P.events.filter(e => e.lamp === id)) { if (e.b < h0 || e.a > h1) continue;
+      const col = e.kind === 'TV' ? '#6F86FF' : e.kind === 'DIM' ? '#7A5230' : '#FFA050', hh = e.kind === 'NIGHT' || e.kind === 'MORNING' ? lh * 0.5 : lh - 6;
+      g += `<rect x="${x(Math.max(h0, e.a))}" y="${y + (lh - 6 - hh) / 2}" width="${Math.max(2, x(Math.min(h1, e.b)) - x(Math.max(h0, e.a)))}" height="${hh}" rx="3" fill="${col}"/>`; } });
+  if (P.now >= h0 && P.now <= h1) g += `<line x1="${x(P.now)}" y1="0" x2="${x(P.now)}" y2="${H - 20}" stroke="#2EE06A" stroke-width="2"/>`;
+  svg.innerHTML = g;
+}
 let SUNC = null, SUNKEY = '', SUNAT = 0;
 function sunAsk(){ const k = JSON.stringify(S.sleep || {}); if (k !== SUNKEY || Date.now() - SUNAT > 300000) { SUNKEY = k; SUNAT = Date.now(); send({op:'sun_curve'}); } }
 function hm(h){ h = ((h % 24) + 24) % 24; const H = Math.floor(h), M = Math.round((h - H) * 60); return String(M === 60 ? H + 1 : H).padStart(2,'0') + ':' + String(M % 60).padStart(2,'0'); }
@@ -1121,6 +1155,7 @@ function connect(){
     else if (m.type === 'source') { AUDIO.source = m.source; S.audio = m.audio; render(); }
     else if (m.type === 'state') { S = m.state; render(); }
     else if (m.type === 'preview') drawPreview(m);
+    else if (m.type === 'vac_plan') drawVac(m);
     else if (m.type === 'sun_curve') { SUNC = m; drawSun($('sunSetup')); drawSun($('sunPlay')); }
     else if (m.type === 'rec_saved') $('recInfo').textContent = m.seconds ? 'Saved ' + m.seconds + ' s to DATA\\last30s.wav. Tell Claude.' : 'Nothing heard yet: is an input on?';
     else if (m.type === 'frame') {

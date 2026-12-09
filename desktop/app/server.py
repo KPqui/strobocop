@@ -419,6 +419,8 @@ async def ws_handler(request):
                 rv = ENGINE.state["rave"]
                 k = "latency_set" if getattr(ENGINE, "set", None) else "latency"   # SET MODE keeps its own delay
                 rv[k] = max(0, min(400, int(rv.get(k, 120 if k == "latency_set" else 60)) + int(m.get("ms", 0))))
+                if k == "latency_set":
+                    rv.setdefault("latency_set_by", {})[ENGINE.set["night"]["id"]] = rv[k]
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "rec_save":                    # SOUND: save the last 30 s heard, for checking the tempo finder
@@ -444,6 +446,9 @@ async def ws_handler(request):
                         ENGINE.hold_mode, ENGINE.hold = "rave", dict(ENGINE.last)
                     ENGINE.state["mode"] = "rave"
                     ENGINE.state.setdefault("set", {})["night"] = night["id"]
+                    rvl = ENGINE.state["rave"]               # each night keeps the delay it was synced to
+                    if night["id"] in (rvl.get("latency_set_by") or {}):
+                        rvl["latency_set"] = rvl["latency_set_by"][night["id"]]
                     _dirty["t"] = time.monotonic()
                     await ws.send_json({"type": "set_loaded", "night": night, "summary": set_summary(),
                                         "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
@@ -543,6 +548,8 @@ async def ws_handler(request):
                     ENGINE.sync_step, ENGINE.sync_dir = st, d
                     key = "latency_set" if getattr(ENGINE, "set", None) else "latency"
                     rv[key] = max(0, min(400, int(rv.get(key, 120 if key == "latency_set" else 60)) + d * st))
+                    if key == "latency_set":
+                        rv.setdefault("latency_set_by", {})[ENGINE.set["night"]["id"]] = rv[key]
                 else:
                     ENGINE.sync_on = False
                 _dirty["t"] = time.monotonic()

@@ -101,6 +101,7 @@ class Score:
             self.onset = base64.b64decode(sy.get("onset", "")) if sy.get("onset") else b""
         except Exception:
             self.onset = b""
+        self.align_grid()
         self.on_thr = []
         for tr in ch.tracks:
             a, b = int(tr["start"] * self.on_rate), int(tr["end"] * self.on_rate)
@@ -199,15 +200,14 @@ class Score:
         v = max(self.onset[k], self.onset[k - 1] if k else 0)
         return max(0.0, min(1.0, (v - thr) / max(1, 255 - thr)))
 
-    def grid_check(self):
-        """Where the recorded kicks land against the beat grid: onset strength folded by beat phase over the night.
-        Returns {offset_ms, on_beat (bool), clarity 0..1}. offset > 0 = kicks come after the grid line."""
+    def _fold(self, groups):
+        """Recorded onsets folded by beat phase over the given beat lists.
+        Returns (offset_s, clarity 0..1, beat period) or None. offset > 0 = kicks come after the grid line."""
         if not self.onset:
             return None
         nb, hist, cnt = 40, [0.0] * 40, [0] * 40
         per_sum, per_n = 0.0, 0
-        for bg in self.ch.beats.values():
-            bs = bg.get("beats") or []
+        for bs in groups:
             for k in range(0, len(bs) - 1, 2):                # every other beat is plenty
                 a, b = bs[k], bs[k + 1]
                 per = b - a
@@ -231,8 +231,35 @@ class Score:
         ph = ph - 1 if ph > 0.5 else ph
         per = per_sum / per_n
         half = h[(pk + nb // 2) % nb]
-        return {"offset_ms": round(ph * per * 1000), "on_beat": abs(ph) < 0.25,
-                "clarity": round(max(0.0, 1 - half / max(1e-6, h[pk])), 2)}
+        return ph * per, max(0.0, 1 - half / max(1e-6, h[pk])), per
+
+    def align_grid(self):
+        """Each track's analysed beat grid is moved onto its own recorded kicks. The analysis lands a little
+        early or late, differently per track and per night; without this the right delay changed from set to set."""
+        self.shifts = {}
+        for key, bg in list(self.ch.beats.items()):
+            bs = bg.get("beats") or []
+            if len(bs) < 32:
+                continue
+            f = self._fold([bs])
+            if not f:
+                continue
+            off, clar, per = f
+            if clar < 0.25 or abs(off) > min(0.12, 0.3 * per):  # unclear, or the grid sits on the offbeat: leave it
+                continue
+            self.ch.beats[key] = {**bg, "beats": [x + off for x in bs]}   # a copy: a story change rebuilds from the file
+            self.shifts[key] = round(off * 1000)
+
+    def grid_check(self):
+        """Where the recorded kicks land against the (aligned) beat grid over the night.
+        Returns {offset_ms, on_beat (bool), clarity 0..1, aligned, shift_min, shift_max}."""
+        f = self._fold([bg.get("beats") or [] for bg in self.ch.beats.values()])
+        if not f:
+            return None
+        off, clar, per = f
+        sh = list(self.shifts.values()) or [0]
+        return {"offset_ms": round(off * 1000), "on_beat": abs(off / per) < 0.25, "clarity": round(clar, 2),
+                "aligned": len(self.shifts), "shift_min": min(sh), "shift_max": max(sh)}
 
     def plan(self, t0, t1, n, lamps, flicker=False, punch=0.5):
         """What every lamp will show from t0 to t1 (n samples): for the zoomed SET timeline."""

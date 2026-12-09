@@ -1226,7 +1226,7 @@ function setMsg(m){
     if (!m.keep) { ZV.t0 = 0; ZV.t1 = m.summary.duration; }
     ZV.plan = null; ZV.pending = false;
     const gc = m.summary.grid;
-    $('gridInfo').textContent = gc ? 'Recorded kicks sit ' + (gc.offset_ms === 0 ? 'right on' : Math.abs(gc.offset_ms) + ' ms ' + (gc.offset_ms > 0 ? 'after' : 'before')) + ' the grid' + (gc.on_beat ? ' · on the beat' : ' · OFFBEAT: the grid is shifted half a beat, tell me') : '';
+    $('gridInfo').textContent = gc ? 'Recorded kicks sit ' + (gc.offset_ms === 0 ? 'right on' : Math.abs(gc.offset_ms) + ' ms ' + (gc.offset_ms > 0 ? 'after' : 'before')) + ' the grid' + (gc.on_beat ? ' · on the beat' : ' · OFFBEAT: the grid is shifted half a beat, tell me') + (gc.aligned ? ' · grid moved onto the kicks in ' + gc.aligned + ' tracks (' + gc.shift_min + '…' + gc.shift_max + ' ms)' : '') + ' · delay remembered per set' : '';
     drawStories(); zPlan(); drawSetBar();
   }
 }

@@ -155,6 +155,10 @@ def agree(vals, tol):
     return best
 
 
+PEN = 0.5
+CENTRE, WIDTH = 138, 0.45            # mild lean to the middle of 120-160 (KP plays the whole span)
+
+
 def tempo_from_onsets(x, lo=100.0, hi=175.0):
     """Tempo (BPM) that best explains a run of bass-rise values, or None if nothing repeats.
     Autocorrelation, with each candidate also checked at 2x and 4x its beat length (bars repeat too),
@@ -180,8 +184,11 @@ def tempo_from_onsets(x, lo=100.0, hi=175.0):
             return r[i] * (1 - f) + r[i + 1] * f
         # the beat repeats, and so do 2 beats, half bars and bars: a true tempo lines up on all of them
         sc = (at(L) + at(2 * L) + 0.8 * at(3 * L) + at(4 * L) + 0.6 * at(8 * L)) / 4.4 - 0.25 * at(1.5 * L)
+        # a wrong tempo related 3:4, 4:5 or 2:3 to the true one finds the TRUE beat at 4/3, 4/5 or 2/3 of its own
+        # beat length (off-grid for a real tempo): that is how 155 was read as 124 and 124 as 165
+        sc -= PEN * max(at(L * 4 / 3), at(L * 0.8), at(L * 2 / 3))
         # dance music sits around 120-145: prefer that region when two answers fit about equally
-        sc *= math.exp(-0.5 * (math.log2(bpm / 132) / 0.3) ** 2)
+        sc *= math.exp(-0.5 * (math.log2(bpm / CENTRE) / WIDTH) ** 2)
         if sc > best_s:
             best, best_s = bpm, sc
     return float(best) if best and best_s > 0.1 else None

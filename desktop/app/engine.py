@@ -1286,16 +1286,17 @@ class Engine:
                 u = (place + 1) / 2 * (len(cols) - 1)
                 q = min(len(cols) - 2, int(u)) if len(cols) > 1 else 0
                 col = tuple(cols[q][j] + (cols[q + 1][j] - cols[q][j]) * (u - q) for j in range(3)) if len(cols) > 1 else cols[0]
-                lvl = 0.30 + 0.07 * math.sin(2 * math.pi * (now / 11.0 + 0.27 * place))
+                lvl = 0.13 + 0.03 * math.sin(2 * math.pi * (now / 11.0 + 0.27 * place))   # KP: half or less of 0.30
                 l0, c0 = res.get(fid, (0.0, col))
                 res[fid] = (l0 + (lvl - l0) * k, tuple(int(a + (c - a) * k) for a, c in zip(c0, col)))
-        if getattr(self, "sync_on", False):                    # SYNC CHECK: quick lamps flash white on the recorded beats
+        if getattr(self, "sync_on", False) and st.get("playing"):   # SYNC CHECK: quick lamps flash white on the recorded beats
             dv = float(getattr(self, "sync_div", 1.0))
             fr = b / dv - math.floor(b / dv)
             on_len = 0.4 / dv if dv > 1 else 0.4
             res = {fid: ((1.0 if fast and fr < on_len else 0.0), (255, 255, 255)) for fid, fast, _ in lamps}
+            ag = 1.0                                           # the check always flashes at full: MASTER and dips don't apply
         self.step = int(math.floor(b * 4)) % 16
-        master = self.set_master()
+        master = 1.0 if getattr(self, "sync_on", False) and st.get("playing") else self.set_master()
         out = {}
         for fid, (lvl, rgb) in res.items():
             lvl *= ag * master                                 # MASTER: grand master over the whole show
@@ -1305,7 +1306,9 @@ class Engine:
     def _rave(self):
         rv = self.state["rave"]
         now = time.monotonic()
-        if self.set_playing():
+        if self.set_playing() or (getattr(self, "set", None) and self.set.get("show")):
+            # a loaded set keeps the lamps even while paused (it sinks into its pause light): before, a pause
+            # handed the lamps back to the normal RAVE looks, which kept going wild
             b, ag = self._set_mode(now)
             if self.set.get("show"):
                 return self._set_show(b, ag)

@@ -269,6 +269,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
    <span style="display:flex;gap:6px;align-items:center"><span class="lbl">LIGHT DELAY</span><button class="b" id="setNudgeM">−10 MS</button><b class="ro" id="setLat" style="width:64px;text-align:center"></b><button class="b" id="setNudgeP">+10 MS</button></span></div>
   <div class="card" style="margin-top:10px;background:var(--p2)">
    <div class="row"><span class="lbl">SYNC CHECK</span><span class="help" id="gridInfo" style="flex:1;text-align:right"></span></div>
+   <span class="help" id="hitInfo" title="measured live: from the moment a hit is due until it leaves the PC for the lamp (radio and bulb come on top, always the same)"></span>
    <div class="row" style="gap:8px;justify-content:flex-start;flex-wrap:wrap">
     <button class="b" id="scOn">START</button>
     <span style="display:flex;gap:4px"><button class="b" data-scdiv="1">EVERY BEAT</button><button class="b" data-scdiv="4">ON THE 1</button></span>
@@ -1333,6 +1334,8 @@ function setFrame(m){
   $('setNow').textContent = (se ? se.label.toUpperCase() + ' · ' : '') + (act && act.act ? act.act.toUpperCase() + ' · ' + act.p : (S.rave.preset || '') + ' · ' + ((S.rave.palettes[S.rave.palette] || {}).name || ''));
   if (ZV.follow && ZV.t1 - ZV.t0 < sm.duration - 1 && (t > ZV.t1 - (ZV.t1 - ZV.t0) * 0.1 || t < ZV.t0)) { const w = ZV.t1 - ZV.t0; zSet(t - w * 0.25, t + w * 0.75); }
   else zPlan();
+  { const hl = m.hitlag || {}, ks = Object.keys(hl);
+    $('hitInfo').textContent = ks.length ? 'HITS LEAVE THE PC: ' + ks.map(k => (CFG.fixtures.find(f => f.id === k) || {name:k}).name + ' ' + hl[k].med + ' ms (worst ' + hl[k].max + ')' + (hl[k].fast_link ? '' : ' · SLOW BLUETOOTH LINK')).join(' · ') : ''; }
   const sy = m.sync; $('scOn').textContent = sy ? 'STOP' : 'START'; $('scOn').style.background = sy ? '#FFB000' : '';
   $('scStep').textContent = sy ? 'STEP ' + sy.step + ' MS' : '';
   document.querySelectorAll('[data-scdiv]').forEach(b => b.style.background = (sy && +b.dataset.scdiv === sy.div) ? '#35E0FF33' : '');

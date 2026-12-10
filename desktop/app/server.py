@@ -757,7 +757,7 @@ async def show_loop(app):
                              "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                              "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
                              "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks,
-                             "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(), "test": ENGINE.test_info(),
+                             "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(), "hitlag": DRIVER.hit_lag() if hasattr(DRIVER, "hit_lag") else {}, "test": ENGINE.test_info(),
                              "auto": getattr(ENGINE, "auto_state", "") if ENGINE.state["mode"] == "rave" else "",
                              "auto_g": round(getattr(ENGINE, "auto_g", 1.0), 3),
                              "rot_left": (ENGINE.rot_next - ENGINE.beat_now()) if getattr(ENGINE, "rot_next", None) is not None

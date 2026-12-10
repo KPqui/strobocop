@@ -87,16 +87,33 @@ class _Bulb:
             dms = {"H600C": 150}.get(self.fx.get("model"), 0)   # measured: E14 reacts ~150 ms before E27
         return min(400.0, max(0.0, float(dms)))
 
+    def offer(self, rgb, fast, due):
+        """A new value for this lamp. A hit (a jump up to bright) is latched until it has gone out: a short flash
+        that came and went during one packet pause was dropped before, so hits were missed or came a beat late."""
+        if self.latched:
+            self.after = (rgb, fast, due)       # goes out right after the hit
+            return
+        if max(rgb) - self.sent_max > 100 and max(rgb) > 150:
+            self.latched = True
+        self.want, self.fast, self.want_t = rgb, fast, due
+
     def take_due(self):
         """Newest delayed value whose time has come; returns seconds until the next one (or None)."""
         now = time.monotonic()
         while self.pending and self.pending[0][0] <= now:
-            _, self.want, self.fast = self.pending.popleft()
+            due, rgb, fast = self.pending.popleft()
+            self.offer(rgb, fast, due)
         return self.pending[0][0] - now if self.pending else None
 
     def __init__(self, fx):
         self.fx = fx
         self.want = None
+        self.latched = False      # a hit that hasn't gone out yet
+        self.after = None         # what follows it
+        self.sent_max = 0.0       # brightest channel of what the lamp shows now
+        self.want_t = 0.0         # when the newest value was due: hits are measured from here to the radio
+        self.hit_lags = collections.deque(maxlen=40)   # seconds from "due" to written, for hits
+        self.fast_link = False
         self.fast = False
         self.unlimited = False    # LAMP TEST: no speed limit, so the test shows what the bulb really does
         self.keep_on = False      # RAVE: never switch off between hits (power-on is slow), go to the dimmest step instead
@@ -118,7 +135,7 @@ class _Bulb:
             try:
                 self.status = "connecting"
                 async with BleakClient(addr, timeout=15) as c:
-                    fast_link = _speed_up(c)
+                    fast_link = self.fast_link = _speed_up(c)
                     self.status = "online" + (" · fast link" if fast_link else "")
                     sent_col, sent_bri, sent_fast, is_on = None, None, None, None
                     last = 0.0
@@ -156,7 +173,10 @@ class _Bulb:
                             # a hit: it only has to wait for the last HIT (small curve steps in between don't use up
                             # the hit budget), and just a moment after the last small step. Without this a hit that
                             # comes during a moving look went out up to a whole step late (E27: 1.6 s).
-                            gap = max(step - (loop.time() - big_t), min(step, small_step) - (loop.time() - batch_t))
+                            # The PACE pause after every packet already spaces packets out, so a hit doesn't wait
+                            # for the small-step rhythm either: that wait (0-70 ms) made hits in a moving show land
+                            # later than the hits of the sync check, by a different amount each time.
+                            gap = step - (loop.time() - big_t)
                         if gap > 0 and batch_t and not self.unlimited:
                             await asyncio.sleep(gap)
                             self.changed.clear()
@@ -175,7 +195,9 @@ class _Bulb:
                                 # scaled up, so a fade into the dark moves in steps 5x finer instead of
                                 # visible jumps of 1/255 of full light.
                                 m = max(self.want)
-                                low = m < (0.18 if sent_bri == LOW_BRI else 0.15) * 255
+                                # black is black at any brightness setting: in the dark the bulb is put back on full
+                                # brightness, so a hit out of black is always ONE packet (same delay every time)
+                                low = 0 < m < (0.18 if sent_bri == LOW_BRI else 0.15) * 255
                                 bt = LOW_BRI if low else 100
                                 k = 100 / bt
                                 rgb = tuple(min(255, int(round(v * k))) for v in self.want)
@@ -212,8 +234,12 @@ class _Bulb:
                             if big:
                                 big_t = batch_t
                             sent_last = tuple(self.want) if self.want is not None else None
+                        hit = big and self.want is not None and max(self.want) > 100 and pkts and pkts[0][0] == 0x33
+                        due_t, col_t, sending = self.want_t, None, self.want
                         for p in pkts:
                             t0 = time.perf_counter()
+                            if p[1] in (0x04, 0x05) and col_t is None:
+                                col_t = time.monotonic()      # the first light packet: the change starts here
                             if self.resp:
                                 try:
                                     await c.write_gatt_char(CHAR, p, response=True)
@@ -231,6 +257,18 @@ class _Bulb:
                                 await asyncio.sleep(PACE)     # no acknowledgement: pace by hand so nothing queues up
                             last = loop.time()
                             self.sent_count += 1
+                        if hit and due_t and col_t:
+                            self.hit_lags.append(col_t - due_t)
+                        if pkts and pkts[0][0] == 0x33 and sending is not None:
+                            self.sent_max = max(sending)
+                        # (a new hit may have arrived during the packet pauses: only the one just sent is released)
+                        if self.latched and pkts and pkts[0][0] == 0x33 and sending is self.want:
+                            self.latched = False              # the hit is out: what came after it is next
+                            if self.after:
+                                rgb, fast, due = self.after
+                                self.after = None
+                                self.offer(rgb, fast, due)
+                                self.changed.set()
             except Exception as ex:  # out of range, bulb off, phone app holding it...
                 self.status = "retrying: " + type(ex).__name__
                 RTT.pop(self.fx["id"], None)
@@ -251,6 +289,15 @@ class GoveeBleDriver:
     async def start(self):
         self.tasks = [asyncio.create_task(b.run()) for b in self.bulbs.values()]
 
+    def hit_lag(self):
+        """Per bulb: how long a hit waits in the PC before it goes to the radio (median, worst of the last 40), ms."""
+        out = {}
+        for k, b in self.bulbs.items():
+            xs = sorted(b.hit_lags)
+            if xs:
+                out[k] = {"med": round(1000 * xs[len(xs) // 2]), "max": round(1000 * xs[-1]), "n": len(xs), "fast_link": b.fast_link}
+        return out
+
     def latency(self):
         return {k: round(v * 1000) for k, v in RTT.items()}
 
@@ -270,7 +317,7 @@ class GoveeBleDriver:
                     b.changed.set()
             elif rgb != b.want or fast != b.fast:
                 b.pending.clear()
-                b.want, b.fast = rgb, fast
+                b.offer(rgb, fast, time.monotonic())
                 b.changed.set()
 
     async def stop(self):

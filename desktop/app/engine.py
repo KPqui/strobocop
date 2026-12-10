@@ -1306,7 +1306,7 @@ class Engine:
     def _rave(self):
         rv = self.state["rave"]
         now = time.monotonic()
-        if self.set_playing() or (getattr(self, "set", None) and self.set.get("show")):
+        if self.set_playing() or (getattr(self, "set", None) and self.set.get("show") and not self.set.get("parked")):
             # a loaded set keeps the lamps even while paused (it sinks into its pause light): before, a pause
             # handed the lamps back to the normal RAVE looks, which kept going wild
             b, ag = self._set_mode(now)

@@ -855,7 +855,7 @@ function buildStatic(){
     ['NEXT COLOUR','#35E0FF','move every layer one palette colour on'],['FREEZE','#7A5CFF','on/off: hold the picture'],['WHITE HIT','#F2F6FA','short white flash'],['BLACKOUT','#FF4A3D','on/off: all dark']];
   $('execs').innerHTML = '';
   ex.forEach(([n,c,t]) => { const b = document.createElement('button'); b.textContent = n; b.title = t; b.dataset.ex = n; b.style.setProperty('--c', c); b.onclick = () => send({op:'hit', name:n}); $('execs').appendChild(b); });
-  document.querySelectorAll('#views button').forEach(b => b.onclick = () => { VIEW = b.dataset.view; localStorage.setItem('sc_view', VIEW); PVkey = ''; render(); });
+  document.querySelectorAll('#views button').forEach(b => b.onclick = () => { if (VIEW === 'set') send({op:'set_park'}); VIEW = b.dataset.view; localStorage.setItem('sc_view', VIEW); PVkey = ''; render(); });
   document.querySelectorAll('#tapModes button').forEach(b => b.onclick = () => { tapCue = b.dataset.tap === '1'; render(); });
   $('oneBtn').onclick = () => send({op:'one'});
   $('recSave').onclick = () => { send({op:'rec_save'}); $('recInfo').textContent = 'saving...'; };
@@ -872,7 +872,7 @@ function buildStatic(){
   $('arrAdd').onclick = () => { const st = arrGet().steps.slice(), last = st[st.length-1]; st.push({look: last ? last.look : S.rave.preset || L.presets[0].name, palette: last ? last.palette : S.rave.palette, bars: 16}); arrSel = st.length-1; arrSet('steps', st); };
   $('arrFromRot').onclick = () => { const ro = S.rave.rotate || {}, looks = (ro.looks||[]).length ? ro.looks : [S.rave.preset || L.presets[0].name], pals = (ro.palettes||[]).length ? ro.palettes : [S.rave.palette];
     arrSel = 0; arrSet('steps', looks.map((lk,i) => ({look: lk, palette: pals[i % pals.length], bars: ro.bars || 16}))); };
-  document.querySelectorAll('.tabs button[data-mode]').forEach(b => b.onclick = () => { if (VIEW === 'set') { VIEW = 'play'; localStorage.setItem('sc_view', VIEW); } set(['mode'], b.dataset.mode); render(); });
+  document.querySelectorAll('.tabs button[data-mode]').forEach(b => b.onclick = () => { if (VIEW === 'set') { send({op:'set_park'}); VIEW = 'play'; localStorage.setItem('sc_view', VIEW); } set(['mode'], b.dataset.mode); render(); });
   $('autoStart').onclick = () => send({op:'autostart', on: !((S.app || {}).autostart !== false)});
   $('quitApp').onclick = () => { fetch('/api/quit').catch(() => {}); document.body.innerHTML = '<p style="padding:40px;font:16px monospace">STROBOCOP stopped. Start it again with Strobocop.bat.</p>'; };
   $('showPunch').oninput = e => { const r = S.rave; if (!r.show) return; $('showPunchV').textContent = e.target.value + '%'; set(['rave','show_punch'], Object.assign({}, r.show_punch || {}, {[r.show]: e.target.value / 100})); };

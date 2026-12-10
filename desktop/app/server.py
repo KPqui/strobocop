@@ -335,6 +335,14 @@ def stop_old_instance():
                 pass
 
 
+def park_set():
+    """A live RAVE choice (look, AUTO DJ, ROTATION, SHOW) while a set is paused: live RAVE gets the lamps back.
+    The set stays loaded; pressing play on it takes over again."""
+    st = getattr(ENGINE, "set", None)
+    if st and not st.get("playing"):
+        st["parked"] = True
+
+
 async def ws_handler(request):
     if not allowed(request):
         raise web.HTTPForbidden()
@@ -365,10 +373,13 @@ async def ws_handler(request):
                     ENGINE.arm("mood")
                 elif pth[:2] in (["rave", "auto"], ["rave", "rotate"]) and isinstance(val, dict) and val.get("on"):
                     ENGINE.arm("rave")                                       # or switch an auto mode on
+                    park_set()
                 elif pth[:2] == ["rave", "show"] and val:
                     ENGINE.arm("rave")                                       # or start a SHOW
+                    park_set()
                 elif pth[:2] == ["rave", "arrange"] and isinstance(val, dict) and val.get("on"):
                     ENGINE.arm("rave")
+                    park_set()
                 set_path(ENGINE.state, m["path"], m["value"])
                 if m["path"][0] not in ("sleep",):
                     ENGINE.state["sleep"]["asleep"] = False    # touching the lights after bedtime wakes them
@@ -534,6 +545,9 @@ async def ws_handler(request):
                     st["t"], st["t_at"], st["playing"] = t, now, playing
                     if playing:
                         ENGINE.arm("rave")
+                        st["parked"] = False             # playing the set takes the lamps back
+            elif op == "set_park":                    # left the SET page while the set is paused
+                park_set()
             elif op == "set_close":
                 ENGINE.set = None
             elif op == "sync_div":                    # SYNC TOOL: flash every 1/8, beat, 2 beats or bar
@@ -563,6 +577,7 @@ async def ws_handler(request):
                 ENGINE.rot_go = True
             elif op == "preset":
                 ENGINE.arm("rave")
+                park_set()
                 ENGINE.state["rave"]["show"] = None           # picking a look ends a SHOW
                 pr = FXE.PRESETS[int(m["index"]) % len(FXE.PRESETS)]
                 ENGINE.state["rave"]["layers"] = copy.deepcopy(pr["layers"])

@@ -106,7 +106,8 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
    <span title="the master level of the page you are on" style="display:flex;align-items:center;gap:8px">
     <span class="lbl" id="mstTopLbl" style="width:150px;white-space:nowrap">MASTER</span>
     <input type="range" id="mstTop" min="0" max="100" style="flex:1;accent-color:#FFB000">
-    <b class="ro" id="mstTopV" style="width:44px;text-align:right">-</b></span></span>
+    <b class="ro" id="mstTopV" style="width:44px;text-align:right">-</b></span>
+   <span class="lbl" id="latNow" title="the lamp delay in use right now; it is saved and comes back after a restart" style="font-size:10px;white-space:nowrap"></span></span>
   <span id="beatPips" style="display:flex;gap:4px" aria-label="beat in the bar"><i></i><i></i><i></i><i></i></span>
   <span class="lbl">LAMPS <b class="ro" id="link" style="font-size:14px">--</b></span>
   <span class="lbl">v<span id="ver">-</span> · <span id="drv">-</span></span>
@@ -695,6 +696,12 @@ function renderTop(){
   $('mstTopLbl').textContent = 'MASTER · ' + t.lbl;
   if (document.activeElement !== el) { el.min = t.min; el.max = t.max; el.value = t.v; }
   $('mstTopV').textContent = (document.activeElement === el ? el.value : t.v) + '%';
+  { const rv = S.rave, setOn = VIEW === 'set' && SETUI.sum;
+    const nm = setOn ? String((S.set || {}).night || '').split('/').pop().replace(/^\d\d\.\d\d\.\d{4} - /, '') : '';
+    $('latNow').textContent = setOn
+      ? 'LAMP DELAY ' + (rv.latency_set ?? 120) + ' MS · SET: ' + nm + ((rv.latency_set_by || {})[(S.set || {}).night] != null ? ' · SAVED FOR THIS SET' : ' · NOT SYNCED YET')
+      : 'LAMP DELAY ' + (rv.latency ?? 60) + ' MS · LIVE: ' + (AUDIO.source || 'NO INPUT') + ' · SAVED';
+  }
   const au = S.audio || {}, src = AUDIO.source;
   buttons($('srcBtnsTop'), ['OFF','PC','IN'], ['OFF','PC SOUND','INPUT'].indexOf(src === 'PC MIC' ? 'INPUT' : (src || 'OFF')),
     i => send({op:'source', value:[null,'PC SOUND','INPUT'][i]}), '#FFB000');

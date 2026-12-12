@@ -432,6 +432,8 @@ async def ws_handler(request):
                 rv[k] = max(0, min(400, int(rv.get(k, 120 if k == "latency_set" else 60)) + int(m.get("ms", 0))))
                 if k == "latency_set":
                     rv.setdefault("latency_set_by", {})[ENGINE.set["night"]["id"]] = rv[k]
+                elif AUDIO.source:
+                    rv.setdefault("latency_by_source", {})[AUDIO.source] = rv[k]
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "rec_save":                    # SOUND: save the last 30 s heard, for checking the tempo finder
@@ -439,7 +441,11 @@ async def ws_handler(request):
                 await ws.send_json({"type": "rec_saved", "seconds": round(sec, 1), "path": str(DATA / "last30s.wav")})
             elif op == "sync":                        # SYNC TOOL on / off
                 ENGINE.sync_on = bool(m.get("on"))
-                ENGINE.sync_step, ENGINE.sync_dir = 40, 0
+                # already synced before (this set / this input): start with fine 10 ms steps, so a check
+                # only fine-tunes the saved delay instead of throwing it around
+                rvs, st_ = ENGINE.state["rave"], getattr(ENGINE, "set", None)
+                done = (st_["night"]["id"] in (rvs.get("latency_set_by") or {})) if st_ else (AUDIO.source in (rvs.get("latency_by_source") or {}))
+                ENGINE.sync_step, ENGINE.sync_dir = (10 if done else 40), 0
             elif op == "set_list":                    # SET MODE: nights Track-ID has mapped
                 await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
             elif op == "set_root":
@@ -564,6 +570,8 @@ async def ws_handler(request):
                     rv[key] = max(0, min(400, int(rv.get(key, 120 if key == "latency_set" else 60)) + d * st))
                     if key == "latency_set":
                         rv.setdefault("latency_set_by", {})[ENGINE.set["night"]["id"]] = rv[key]
+                    elif AUDIO.source:
+                        rv.setdefault("latency_by_source", {})[AUDIO.source] = rv[key]
                 else:
                     ENGINE.sync_on = False
                 _dirty["t"] = time.monotonic()

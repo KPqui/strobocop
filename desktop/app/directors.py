@@ -1,4 +1,4 @@
-"""SET MODE directors: five different ways of telling the same recorded night with light.
+"""SET MODE directors: six different ways of telling the same recorded night with light.
 
 Each director has its own movement vocabulary (motifs) and its own grammar: which motif plays in which kind of
 section, how it changes every 8 bars, how the fast lamp (E14) is used. The light score (setshow.Score) supplies
@@ -246,6 +246,81 @@ def pn_accumulate(c, L):
 
 
 # ---------------- generic build / outro ----------------
+# ---------------- DEEP SPACE: around the listener ----------------
+# These motifs know where each lamp is around the listener (front left -40 deg, middle 0, right +40, behind 180),
+# so light can orbit, sweep and press from front to back. With only front lamps they still work (as an arc).
+def ring(c, L):
+    """Place on the ring around the listener, in lamp steps: left 0 .. right n-1, behind n (ring of n+1),
+    so a light going round spends the same time at every lamp."""
+    n = max(1, c["n"])
+    return n if L[1] == BACK else (L[1] + 1) / 2 * (n - 1), n + 1
+
+
+def rdist(a, b, size):
+    d = (a - b) % size
+    return min(d, size - d)
+
+
+def sp_orbit(c, L):
+    """A planet light orbits the room once every 4 bars (left, middle, right, behind you, back to left)."""
+    r, size = ring(c, L)
+    g = bump(rdist(r, size * per(c, 16), size), 1.3)
+    return 0.07 + 0.93 * g, 0.25 + 0.6 * g
+
+
+def sp_nebula(c, L):
+    """Nebula: every lamp a slow cloud of its own (8-bar drift), the one behind glows a little deeper."""
+    k = L[0] * 5 + (17 if L[1] == BACK else 0)
+    n = noise(c["b"] / 32, k)
+    m = noise(c["b"] / 21, k + 3)
+    return (0.12 + 0.5 * n) * (1.15 if L[1] == BACK else 1.0), 0.15 + 0.7 * m
+
+
+def sp_eclipse(c, L):
+    """Eclipse: the light slowly moves from in front of you to behind you and back (8 bars each way)."""
+    s = 0.5 - 0.5 * math.cos(2 * math.pi * per(c, 64))      # 0 = front lit, 1 = behind lit
+    behind = L[1] == BACK
+    v = s if behind else 1 - s
+    return 0.06 + 0.8 * v * v, 0.3 + 0.5 * v
+
+
+def sp_gravity(c, L):
+    """Drop: bass pressure. The front is hit on the 1 and sinks over the bar; the push reaches the wall
+    behind you half a bar later, like the air moving from the speakers through the room."""
+    d = (c["b"] % 4) / 4
+    if L[1] == BACK:
+        d = ((c["b"] - 2) % 4) / 4
+    return 0.12 + 0.88 * (1 - d) ** 1.7, 0.85 - 0.5 * d
+
+
+def sp_pulsar(c, L):
+    """Drop: a pulsar beam sweeps round you, one lamp per 2 beats (a full turn every 2 bars)."""
+    r, size = ring(c, L)
+    g = bump(rdist(r, size * per(c, 8), size), 0.9)
+    return 0.1 + 0.9 * g, 0.5 + 0.5 * g
+
+
+def sp_void(c, L):
+    """Break: deep space, nearly black. One distant star glows up somewhere around you every 8 bars."""
+    blk = math.floor(c["b"] / 32)
+    who = int(hash01(blk, 13) * (c["n"] + 1))                 # the lamp behind counts as one more place
+    me = c["n"] if L[1] == BACK else L[0]
+    p = per(c, 32)
+    star = math.sin(math.pi * p) ** 2
+    return (0.03 + 0.4 * star) if me == who else 0.03, 0.9
+
+
+def sp_approach(c, L):
+    """Build: something comes closer from behind. The wall behind lights first, then the light reaches the
+    windows and grows, faster and faster towards the drop."""
+    u = c["u"]
+    rate = 8 if u < 0.5 else 4 if u < 0.8 else 2
+    pulse = 0.5 + 0.5 * math.cos(2 * math.pi * per(c, rate))
+    if L[1] == BACK:
+        return 0.2 + 0.7 * pulse * (1 - 0.5 * u), 0.4
+    return (0.05 + 0.9 * max(0.0, u - 0.15) / 0.85) * (0.5 + 0.5 * pulse), 0.5 + 0.4 * u
+
+
 def build_accumulate(c, L):
     return pn_accumulate(c, L)
 
@@ -308,6 +383,17 @@ DIRECTORS = {
         "fast_kick": "drop",
         "back": {"pos": 1.4, "lag": 0.0, "gain": 0.8, "cp": None, "why": "the aurora curtain keeps drifting past the right window over to the wall behind you"},
     },
+    "DEEP SPACE": {
+        "idea": "Space around the listener: nebula clouds, a planet light orbiting the room, an eclipse moving from in front to behind; drops are bass gravity pressing from the front to the wall behind and pulsar beams sweeping round you.",
+        "groove": [sp_orbit, sp_nebula, sp_eclipse],
+        "drop": [sp_gravity, sp_pulsar],
+        "break": [sp_void],
+        "build": [sp_approach],
+        "intro": [sp_nebula], "outro": [sp_void],
+        "fast_kick": "drop",
+        "around": True,
+        "back": {"pos": 0.5, "lag": 0.0, "gain": 1.0, "cp": None, "why": "every motif is made for the full circle: the lamp behind is part of it"},
+    },
 }
 
 
@@ -330,7 +416,10 @@ def is_back(name):
 def back_light(story, motif, c, n_front, fast):
     """What the lamp behind the listener does: the same motif as the front, seen from the room's depth.
     Each director decides how (DIRECTORS[story]["back"]): an echo, a glow, an answer, a wave that comes from behind."""
-    sp = (DIRECTORS.get(story) or {}).get("back") or {"pos": 0.5, "lag": 0.5, "gain": 0.7, "cp": None}
+    d = DIRECTORS.get(story) or {}
+    if d.get("around"):                    # made for the full circle: the motif places the lamp behind itself
+        return motif(c, (n_front, BACK, 0.5, fast))
+    sp = d.get("back") or {"pos": 0.5, "lag": 0.5, "gain": 0.7, "cp": None}
     cc = dict(c)
     if sp["lag"]:
         cc["b"] = c["b"] - sp["lag"]

@@ -67,6 +67,13 @@ PALETTES = [                       # dark club: few colours, deep and cold, lots
     {"name": "AURORA", "colours": ["#00FF80", "#00C0A0", "#4000FF"]},
     {"name": "MAGNETIC", "colours": ["#FF00A0", "#00FF80", "#4000FF"]},
     {"name": "FIRST LIGHT", "colours": ["#FF90A0", "#FFD090", "#80A0FF"]},
+    # DEEP SPACE story
+    {"name": "COSMIC DUST", "colours": ["#14062E", "#3A1A80", "#00305A"]},
+    {"name": "NEBULA", "colours": ["#2A0070", "#00186A", "#A000C0"]},
+    {"name": "PULSAR", "colours": ["#0018A0", "#0070FF", "#80E0FF"]},
+    {"name": "EVENT HORIZON", "colours": ["#08001A", "#3000A0", "#FF4000"]},
+    {"name": "RED SHIFT", "colours": ["#300010", "#A00020", "#400060"]},
+    {"name": "EARTHRISE", "colours": ["#001A40", "#0060A0", "#FF9050"]},
 ]
 
 

@@ -20,9 +20,9 @@ import random
 
 import effects as FXE
 
-SOFT = ["CLOUD", "COCOON", "AURORA", "SLOW MOTION", "LAVA", "WARM BATH"]
-DEEP = ["TIDE", "UNDERTOW", "MIRROR BREATH", "POLY DRIFT", "HAZE WOBBLE", "SUBMERGED", "MIST 3:5:8", "DUB ECHO", "SOFT KICK"]
-MID = ["OFFBEAT", "HALF TIME", "ODD / EVEN", "CHASE", "WINGS", "KICK BUMP", "LIGHTHOUSE"]
+SOFT = ["CLOUD", "COCOON", "AURORA", "SLOW MOTION", "LAVA", "CANDLELIGHT"]
+DEEP = ["TIDE", "UNDERTOW", "HALO", "POLY DRIFT", "HAZE WOBBLE", "SUBMERGED", "MIST 3:5:8", "DUB ECHO", "SOFT KICK"]
+MID = ["OFFBEAT", "HALF TIME", "ODD / EVEN", "SPIN", "WINGS", "KICK BUMP", "LIGHTHOUSE"]
 HOT = ["POLY HITS", "RUNNER", "GALLOP", "PRESSURE", "SCATTER", "PEAK TIME"]
 BUILD = ["NIGHT BUS"]
 DROP = ["PEAK TIME", "PRESSURE", "POLY HITS", "KICK BUMP"]
@@ -35,13 +35,13 @@ STORIES = {
         "acts": {"open": ["STREETLIGHT", "SODIUM"], "rise": ["TUNNEL", "STREETLIGHT", "NIGHT SHIFT"],
                  "peak": ["TAIL LIGHTS", "RED / COLD", "LASER"], "release": ["TUNNEL", "DEEP SEA"], "close": ["DAWN ROAD"]},
         "cloud": ["TUNNEL", "DEEP SEA"], "cloud_looks": ["SLOW MOTION", "AURORA", "CLOUD"],
-        "mid": ["CHASE", "RUNNER", "OFFBEAT", "WINGS", "HALF TIME"], "hot": ["RUNNER", "CHASE", "SCATTER", "PEAK TIME"],
-        "deep": ["TIDE", "NIGHT BUS", "UNDERTOW", "MIRROR BREATH"], "strobes": 5},
+        "mid": ["SPIN", "RUNNER", "OFFBEAT", "WINGS", "HALF TIME"], "hot": ["RUNNER", "SPIN", "SCATTER", "PEAK TIME"],
+        "deep": ["TIDE", "NIGHT BUS", "UNDERTOW", "HALO"], "strobes": 5},
     "EMBERS": {
         "note": "From one candle to a wildfire and back to ash: warm and close at the start, blazing red and white heat at the top, grey-blue ash with a last glow at the end.",
         "acts": {"open": ["CANDLE", "TUNGSTEN"], "rise": ["FIRE ESCAPE", "SODIUM", "BLAZE"],
                  "peak": ["BLAZE", "WHITE HEAT", "BUNKER"], "release": ["BLOOD MOON", "CANDLE"], "close": ["ASH"]},
-        "cloud": ["CANDLE", "BLOOD MOON"], "cloud_looks": ["LAVA", "CLOUD", "WARM BATH"],
+        "cloud": ["CANDLE", "BLOOD MOON"], "cloud_looks": ["LAVA", "CLOUD", "CANDLELIGHT"],
         "mid": ["KICK BUMP", "EMBERS", "HALF TIME", "ODD / EVEN"], "hot": ["PRESSURE", "KICK BUMP", "POLY HITS", "PEAK TIME"],
         "deep": ["EMBERS", "SOFT KICK", "DUB ECHO", "TIDE"], "strobes": 6},
     "DEEP SEA": {
@@ -55,16 +55,23 @@ STORIES = {
         "note": "A ritual: candles and gold, then blood red and violet incense, and at the highest moments the room is struck white like a revelation. Ends in quiet candlelight.",
         "acts": {"open": ["VIGIL", "CANDLE"], "rise": ["SACRAMENT", "INCENSE", "VIGIL"],
                  "peak": ["REVELATION", "SACRAMENT", "MONO RED"], "release": ["INCENSE", "BLOOD MOON"], "close": ["VIGIL"]},
-        "cloud": ["INCENSE", "VIGIL"], "cloud_looks": ["COCOON", "WARM BATH", "SLOW MOTION"],
-        "mid": ["LIGHTHOUSE", "WINGS", "MIRROR BREATH", "HALF TIME"], "hot": ["PRESSURE", "PEAK TIME", "WINGS", "GALLOP"],
-        "deep": ["MIRROR BREATH", "LIGHTHOUSE", "SOFT KICK", "SUBMERGED"], "strobes": 4},
+        "cloud": ["INCENSE", "VIGIL"], "cloud_looks": ["COCOON", "CANDLELIGHT", "SLOW MOTION"],
+        "mid": ["LIGHTHOUSE", "WINGS", "HALO", "HALF TIME"], "hot": ["PRESSURE", "PEAK TIME", "WINGS", "GALLOP"],
+        "deep": ["HALO", "LIGHTHOUSE", "SOFT KICK", "SUBMERGED"], "strobes": 4},
     "POLAR NIGHT": {
         "note": "Arctic night: still ice blue, the aurora starts to move in green, at the peak it bursts into magenta and violet storms, and the night ends in a soft rose first light.",
         "acts": {"open": ["POLAR NIGHT", "ICE"], "rise": ["AURORA", "POLAR NIGHT", "COLD"],
                  "peak": ["MAGNETIC", "AURORA", "UV"], "release": ["POLAR NIGHT", "AURORA"], "close": ["FIRST LIGHT"]},
         "cloud": ["POLAR NIGHT", "AURORA"], "cloud_looks": ["AURORA", "SLOW MOTION", "CLOUD"],
-        "mid": ["ODD / EVEN", "WINGS", "OFFBEAT", "CHASE"], "hot": ["SCATTER", "POLY HITS", "RUNNER", "PEAK TIME"],
+        "mid": ["ODD / EVEN", "WINGS", "OFFBEAT", "SPIN"], "hot": ["SCATTER", "POLY HITS", "RUNNER", "PEAK TIME"],
         "deep": ["MIST 3:5:8", "POLY DRIFT", "HAZE WOBBLE", "TIDE"], "strobes": 5},
+    "DEEP SPACE": {
+        "note": "Drifting through space around you: dust and violet nebulae, a planet light orbiting the room, pulsars sweeping past at the peak and the gravity of the bass pressing from front to back; ends with the earth rising.",
+        "acts": {"open": ["COSMIC DUST", "NEBULA"], "rise": ["NEBULA", "PULSAR", "ABYSS"],
+                 "peak": ["EVENT HORIZON", "PULSAR", "RED SHIFT", "UV"], "release": ["NEBULA", "COSMIC DUST"], "close": ["EARTHRISE"]},
+        "cloud": ["NEBULA", "COSMIC DUST"], "cloud_looks": ["SLOW MOTION", "CLOUD", "COCOON"],
+        "mid": ["ORBIT", "SPIN", "HALO", "LIGHTHOUSE"], "hot": ["SURROUND", "VORTEX", "PING PONG", "PRESSURE"],
+        "deep": ["TIDE", "UNDERTOW", "SUBMERGED", "MIST 3:5:8"], "strobes": 3},
 }
 STORY_NAMES = list(STORIES)
 

@@ -613,7 +613,8 @@ class Engine:
         target = math.ceil(k / 64 - 1e-6) * 64
         self.beat += target - k
         self.realigned += target - k
-        self.one_hold = self.beat + 32 * 4                    # phrase finder: hands off until then
+        self.one_hold = self.beat + 128 * 4                   # phrase finder: hands off (until a tempo change)
+        self.one_hold_spb = spb
         rv = self.state["rave"]
         if getattr(self, "rot_next", None) is not None:
             self.rot_next = target + 4 * max(1, int((rv.get("rotate") or {}).get("bars", 16)))
@@ -688,7 +689,11 @@ class Engine:
 
     def auto_one(self, d):
         """Phrase finder heard a section start off our grid: move the 1 there (whole beats).
-        Not within 32 bars of a "1" press: the person's 1 wins."""
+        After a "1" press the person's 1 wins until the tempo changes (or 128 bars)."""
+        hs = getattr(self, "one_hold_spb", None)
+        spb = 60 / max(30.0, float(self.state["rave"]["bpm"]))
+        if hs and abs(hs - spb) > hs * 0.02:
+            self.one_hold = -1e9                              # new tempo = new track: AUTO 1 may help again
         if self.beat_now() < getattr(self, "one_hold", -1e9):
             return False
         self.beat += d

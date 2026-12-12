@@ -902,15 +902,37 @@ class Engine:
             return random.choice([x for x in items if x != cur] or items)
         return items[(items.index(cur) + 1) % len(items)] if cur in items else items[0]
 
-    def _pick_look(self, looks, cur, order, deep):
-        """Next look: first DEEP or DRIVE by chance (deep % : 100 - deep %), then the next / a random one of that bank."""
-        bank = {p["name"]: p.get("bank") for p in FXE.PRESETS}
-        d = [x for x in looks if bank.get(x) == "DEEP"]
-        r = [x for x in looks if bank.get(x) != "DEEP"]
-        if d and r:
-            pool = d if random.random() * 100 < deep else r
+    @staticmethod
+    def rot_mix(ro):
+        """ROTATION triangle: chances (calm, groove, peak) in %, summing to 100. Older settings only had
+        `deep` (CALM+GROOVE share): split that half and half."""
+        m = ro.get("mix")
+        if isinstance(m, (list, tuple)) and len(m) == 3 and sum(float(x) for x in m) > 0:
+            return [max(0.0, float(x)) for x in m]
+        d = float(ro.get("deep", 50))
+        return [d / 2, d / 2, 100 - d]
+
+    @staticmethod
+    def look_kind(p):
+        """0 = CALM (soft, no beat), 1 = GROOVE (DEEP bank), 2 = PEAK (DRIVE bank)."""
+        if p.get("soft"):
+            return 0
+        return 1 if p.get("bank") == "DEEP" else 2
+
+    def _pick_look(self, looks, cur, order, mix):
+        """Next look: first CALM, GROOVE or PEAK by the triangle's chances (banks with no chosen look drop out),
+        then the next / a random one of that bank."""
+        kind = {p["name"]: self.look_kind(p) for p in FXE.PRESETS}
+        banks = [[x for x in looks if kind.get(x, 2) == k] for k in range(3)]
+        w = [mix[k] if banks[k] else 0 for k in range(3)]
+        if sum(w) > 0:
+            r, k = random.random() * sum(w), 0
+            while k < 2 and r >= w[k]:
+                r -= w[k]
+                k += 1
+            pool = banks[k] or [x for b in banks for x in b]
         else:
-            pool = d or r
+            pool = [x for b in banks for x in b]
         if not pool:
             return None
         if order == "RANDOM" or cur not in pool:
@@ -978,7 +1000,7 @@ class Engine:
             if not (first and not go and rv.get("preset") in looks and rv.get("palette") in pals):
                 what = cue.get("what") or self._what(ro)
                 look = cue.get("look") if cue.get("look") in names else \
-                    self._pick_look(looks, rv.get("preset"), order, float(ro.get("deep", 50))) if what != "COLOUR" else None
+                    self._pick_look(looks, rv.get("preset"), order, self.rot_mix(ro)) if what != "COLOUR" else None
                 if look:
                     rv["preset"] = look
                     rv["layers"] = [dict(x) for x in FXE.PRESETS[names.index(look)]["layers"]]
@@ -988,7 +1010,7 @@ class Engine:
                 if pi is not None:
                     rv["palette"] = pi
         what = self._what(ro)
-        ro["cue"] = {"look": self._pick_look(looks, rv.get("preset"), order, float(ro.get("deep", 50))) if looks and what != "COLOUR" else None,
+        ro["cue"] = {"look": self._pick_look(looks, rv.get("preset"), order, self.rot_mix(ro)) if looks and what != "COLOUR" else None,
                      "palette": self._pick(pals, rv.get("palette"), order) if pals and what != "LOOK" else None,
                      "what": what, "manual": False}
         rv["rotate"] = ro

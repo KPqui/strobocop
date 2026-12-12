@@ -80,6 +80,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 .blk.sel{outline:2px solid var(--am);outline-offset:2px}.blk.now{border-color:var(--red)}.blk.next{border-color:var(--grn)}
 .help{font:12px/1.4 system-ui;color:var(--mu)}
 #phone{font:12px var(--mono);color:var(--mu);word-break:break-all}
+.tri{width:100%;max-width:300px;margin:0 auto;display:block;touch-action:none;cursor:crosshair}
 </style>
 </head>
 <body>
@@ -194,7 +195,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
       <div class="nextcard"><span class="lbl" style="color:#2EE06A">▶ NEXT</span><b id="nextName" style="font-size:16px"></b><span class="sw" id="nextSw"></span></div>
      </div>
     </div>
-<div class="row"><span class="lbl" style="color:#9C86FF">CALM+GROOVE <b id="rotDeep2D">50</b></span><input type="range" id="rotDeep2" min="0" max="100" step="5" aria-label="chance of DEEP vs DRIVE looks in the rotation" style="flex:1;accent-color:#FF5FA4"><span class="lbl" style="color:#FF5FA4"><b id="rotDeep2R">50</b> PEAK</span></div>
+<div class="row"><svg id="rotTri2" class="tri" viewBox="0 0 240 150" role="slider" aria-label="rotation mix: drag between CALM, GROOVE and PEAK"></svg></div>
         <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
      <button class="b" id="oneBtn" title="press on the 1 of a bar: that beat becomes bar 1 of a new phrase" style="min-height:52px;border:2px solid var(--red);color:var(--red);background:transparent;font:900 22px var(--mono)">1</button>
      <button class="b" id="goNow" style="min-height:52px;border:2px solid var(--grn);color:var(--grn);background:transparent;font-size:15px">GO NOW</button></div>
@@ -364,7 +365,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
       <span class="grid" style="grid-template-columns:repeat(5,64px)" id="rotBars"></span>
       <span class="grid" style="grid-template-columns:repeat(2,90px)" id="rotOrder"></span><span id="rotMode" style="display:none"></span></div>
     <div class="row" style="justify-content:flex-start;gap:8px"><span class="lbl" style="color:#35E0FF" title="what moves on at each phrase line">CHANGE</span><span class="grid rotChange" style="grid-template-columns:repeat(4,auto)"></span></div>
-<div class="row"><span class="lbl" style="color:#9C86FF">CALM+GROOVE <b id="rotDeepD">50</b></span><input type="range" id="rotDeep" min="0" max="100" step="5" aria-label="chance of DEEP vs DRIVE looks in the rotation" style="flex:1;accent-color:#FF5FA4"><span class="lbl" style="color:#FF5FA4"><b id="rotDeepR">50</b> PEAK</span></div>
+<div class="row"><svg id="rotTri" class="tri" viewBox="0 0 240 150" role="slider" aria-label="rotation mix: drag between CALM, GROOVE and PEAK"></svg></div>
     <span class="help">Each time the rotation moves on, it first rolls DEEP or DRIVE with these odds, then takes the next (or a random) look of that kind from your picks. 75 : 25 = about 3 of 4 changes go to DEEP. It only uses the looks you ticked.</span>
     <span class="help">Tap looks and colours to put them in or take them out (<b style="color:#FFB000">✓ amber</b> = in the rotation, faded = out). <b style="color:#FF3B30">Red</b> = playing now, <b style="color:#2EE06A">green</b> = next. Each tile shows its movement.</span>
     <div style="display:flex;flex-direction:column;gap:8px" id="rotLooks"></div><span class="lbl">COLOURS</span>
@@ -518,6 +519,28 @@ function gName(k){ return k === 'ALL' ? 'ALL' : (CFG.groups[k] ? CFG.groups[k].n
 function lyColour(ly){ const c = pal().colours; return c[(ly.colour_slot||0) % c.length]; }
 function rotSet(k, v){ const ro = Object.assign({on:false, looks:[], palettes:[], bars:16, order:'NEXT', deep:50}, S.rave.rotate||{}); ro[k] = v; set(['rave','rotate'], ro); }
 function rotToggle(k, x){ const a = ((S.rave.rotate||{})[k]||[]).slice(), i = a.indexOf(x); if (i < 0) a.push(x); else a.splice(i,1); rotSet(k, a); }
+// ROTATION triangle: drag the dot towards a corner for more of that bank. CALM top, GROOVE left, PEAK right.
+const TRI = [[120,14,'CALM','#7FD6FF'],[22,136,'GROOVE','#9C86FF'],[218,136,'PEAK','#FF5FA4']];
+function rotMixOf(ro){ const m = ro.mix; if (Array.isArray(m) && m.length === 3 && m.reduce((a,b)=>a+b,0) > 0) return m.slice();
+  const d = ro.deep ?? 50; return [d/2, d/2, 100-d]; }
+function triMix(svg, ro){
+  if (!svg) return;
+  const draw = m => { const t = m.reduce((a,b)=>a+b,0) || 1, w = m.map(x => x/t);
+    const x = w.reduce((a,v,k)=>a+v*TRI[k][0],0), y = w.reduce((a,v,k)=>a+v*TRI[k][1],0);
+    svg.innerHTML = `<polygon points="${TRI.map(p=>p[0]+','+p[1]).join(' ')}" fill="#ffffff08" stroke="#ffffff30"/>` +
+      TRI.map((p,k)=>`<line x1="${x}" y1="${y}" x2="${p[0]}" y2="${p[1]}" stroke="${p[3]}" stroke-opacity="${0.15+0.6*w[k]}" stroke-width="${1+4*w[k]}"/>`).join('') +
+      TRI.map((p,k)=>`<text x="${p[0]+(k==1?-4:k==2?4:0)}" y="${p[1]+(k?14:-3)}" fill="${p[3]}" font-size="11" text-anchor="${k==1?'start':k==2?'end':'middle'}">${p[2]} ${Math.round(w[k]*100)}%</text>`).join('') +
+      `<circle cx="${x}" cy="${y}" r="8" fill="#fff" stroke="#000" stroke-width="2"/>`; };
+  if (!svg.dragging) draw(rotMixOf(ro));
+  const at = e => { const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * 240 / r.width, py = (e.clientY - r.top) * 150 / r.height;
+    const [[x1,y1],[x2,y2],[x3,y3]] = TRI, D = (y2-y3)*(x1-x3) + (x3-x2)*(y1-y3);
+    let a = ((y2-y3)*(px-x3) + (x3-x2)*(py-y3)) / D, b = ((y3-y1)*(px-x3) + (x1-x3)*(py-y3)) / D;
+    a = Math.max(0, a); b = Math.max(0, b); let c = Math.max(0, 1 - a - b); const s = a + b + c;
+    return [a, b, c].map(v => Math.round(v / s * 20) * 5); };   // 5 % steps
+  svg.onpointerdown = e => { svg.dragging = true; svg.setPointerCapture(e.pointerId); draw(at(e)); };
+  svg.onpointermove = e => { if (svg.dragging) draw(at(e)); };
+  svg.onpointerup = e => { if (!svg.dragging) return; svg.dragging = false; const m = at(e); draw(m); rotSet('mix', m); };
+}
 let rotCue = false;   // ROTATION tap mode: false = put in / take out of the bucket, true = cue as next (green)
 const LIVE = '#FF3B30', NEXT = '#2EE06A';
 function chip(label, inB, col, state, fn){ const b = document.createElement('button'); b.className = 'b'; b.textContent = label;
@@ -564,10 +587,7 @@ function renderRotation(){
   $('rotMode').appendChild(pill('TAP = IN / OUT', !rotCue, '#35E0FF', () => { rotCue = false; render(); }));
   $('rotMode').appendChild(pill('TAP = CUE NEXT', rotCue, NEXT, () => { rotCue = true; render(); }));
   $('rotMode').appendChild(pill('GO NOW', false, NEXT, () => send({op:'rot_go'})));
-  // slider position = share of DRIVE, so pulling it left (towards the DEEP label) means more DEEP
-  for (const id of ['rotDeep','rotDeep2']) { const d = ro.deep ?? 50; if (document.activeElement !== $(id)) $(id).value = 100 - d; $(id + 'D').textContent = d; $(id + 'R').textContent = 100 - d;
-    $(id).oninput = e => { const d2 = 100 - +e.target.value; for (const j of ['rotDeep','rotDeep2']) { $(j + 'D').textContent = d2; $(j + 'R').textContent = 100 - d2; if (j !== id) $(j).value = 100 - d2; } };
-    $(id).onchange = e => rotSet('deep', 100 - +e.target.value); }
+  for (const id of ['rotTri','rotTri2']) triMix($(id), ro);
   lookGrid($('rotLooks'), {cls: n => n === S.rave.preset ? 'now' : n === cue.look ? 'next' : ro.looks.includes(n) ? 'in' : 'out',
     tick: n => ro.looks.includes(n), click: n => rotToggle('looks', n)});
   palGrid($('rotPals'), {cls: i => i === S.rave.palette % S.rave.palettes.length ? 'now' : i === cue.palette ? 'next' : ro.palettes.includes(i) ? 'in' : 'out',

@@ -677,7 +677,12 @@ function renderDelays(){
   CFG.fixtures.forEach(f => { const r = document.createElement('div'); r.style.cssText = 'border:2px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:4px';
     const g = lampGrid(f), gl = {0.25:'1/16',0.5:'1/8',1:'1/4',2:'1/2',4:'1 BAR'}[g];
     r.innerHTML = `<div class="row"><span>${f.name} <span class="mu">${f.model || ''}</span></span><span>delay <input type="number" min="0" max="400" step="10" value="${f.delay_ms ?? (f.model === 'H600C' ? 150 : 0)}" style="width:64px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> ms</span></div>
-      <div class="grid" style="grid-template-columns:repeat(6,1fr)" data-hz></div><span class="mu" style="font:11px var(--mono)">hits clean up to ${lampHz(f)}/s · colour changes ~1/s → at ${S.rave.bpm} BPM hits every ${gl} note</span>`;
+      <div class="grid" style="grid-template-columns:repeat(6,1fr)" data-hz></div>
+      <label class="row" style="justify-content:flex-start;gap:8px;cursor:pointer"><input type="checkbox" data-keep ${f.keep_on ? 'checked' : ''}> KEEP ON · never below <input type="number" data-keepv min="5" max="100" step="5" value="${f.keep_on || 25}" style="width:56px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> % (e.g. light over the DJ setup)</label>
+      <span class="mu" style="font:11px var(--mono)">hits clean up to ${lampHz(f)}/s · colour changes ~1/s → at ${S.rave.bpm} BPM hits every ${gl} note</span>`;
+    const kv = () => Math.max(5, Math.min(100, +r.querySelector('[data-keepv]').value || 25));
+    r.querySelector('[data-keep]').onchange = e => { f.keep_on = e.target.checked ? kv() : 0; send({op:'fixture', id:f.id, keep_on:f.keep_on}); };
+    r.querySelector('[data-keepv]').onchange = () => { if (r.querySelector('[data-keep]').checked) { f.keep_on = kv(); send({op:'fixture', id:f.id, keep_on:f.keep_on}); } };
     r.querySelector('input').onchange = e => { f.delay_ms = Math.max(0, Math.min(400, +e.target.value || 0)); send({op:'fixture', id:f.id, delay_ms:f.delay_ms}); };
     buttons(r.querySelector('[data-hz]'), HZ.map(h => h + '/S'), HZ.indexOf(lampHz(f)), i => { f.max_hz = HZ[i]; send({op:'fixture', id:f.id, max_hz:HZ[i]}); render(); }, '#35E0FF');
     box.appendChild(r); });

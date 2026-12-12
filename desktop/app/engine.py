@@ -802,7 +802,29 @@ class Engine:
             self.sundown_w = w if s["mode"] != "mood" or waiting else 1.0
             if w > 0:   # SUNDOWN sets its own brightness: MASTER only dims the mode it is taking over from
                 out = {k: tuple(a + (b - a) * w for a, b in zip(out.get(k, (0, 0, 0)), sd[k])) for k in sd}
+        out = self._keep_on(out)
         self.last = out
+        return out
+
+    def _keep_on(self, out):
+        """KEEP ON (per lamp, e.g. the lamp over the DJ setup): never below keep_on % brightness. Dark moments
+        show the current colour, or the last colour the lamp showed, at that level. Not while SUNDOWN has
+        taken over (bedtime off stays off) and not in blackout."""
+        if self.sundown_w >= 0.5:
+            return out
+        mem = self.keep_col = getattr(self, "keep_col", {})
+        for f in self.fixtures:
+            k = float(f.get("keep_on") or 0) / 100
+            fid = f["id"]
+            if k <= 0 or fid not in out:
+                continue
+            c = out[fid]
+            mx = max(c)
+            if mx >= 12:
+                mem[fid] = tuple(x / mx for x in c)       # remember the colour (shape, not level)
+            if mx < 255 * k:
+                hue = mem.get(fid) or (1.0, 0.55, 0.25)   # never lit yet: warm white
+                out[fid] = tuple(min(255.0, x * 255 * k) for x in hue)
         return out
 
     def _sleep(self, now_clock):

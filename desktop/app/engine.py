@@ -807,11 +807,37 @@ class Engine:
         return out
 
     def _keep_on(self, out):
-        """KEEP ON (per lamp, e.g. the lamp over the DJ setup): never below keep_on % brightness. Dark moments
-        show the current colour, or the last colour the lamp showed, at that level. Not while SUNDOWN has
-        taken over (bedtime off stays off) and not in blackout."""
+        """KEEP ON (per lamp, e.g. the lamp over the DJ setup): the lamp keeps playing its program (strobes,
+        chases, dark beats all stay), but it is never left darker than keep_on % for more than about a second:
+        after 1 s below that level it fades up (0.5 s) to the level in the current, or last, colour, until the
+        program brings it back up. Not while SUNDOWN has taken over (bedtime off stays off) and not in blackout."""
         if self.sundown_w >= 0.5:
             return out
+        now = time.monotonic()
+        mem = self.keep_col = getattr(self, "keep_col", {})
+        since = self.keep_dark = getattr(self, "keep_dark", {})
+        for f in self.fixtures:
+            k = float(f.get("keep_on") or 0) / 100
+            fid = f["id"]
+            if k <= 0 or fid not in out:
+                since.pop(fid, None)
+                continue
+            c = out[fid]
+            mx = max(c)
+            if mx >= 12:
+                mem[fid] = tuple(x / mx for x in c)       # remember the colour (shape, not level)
+            if mx >= 255 * k:
+                since.pop(fid, None)                     # the program is bright enough by itself
+                continue
+            t0 = since.setdefault(fid, now)
+            u = min(1.0, max(0.0, (now - t0 - 1.0) / 0.5))   # dark beats under a second pass untouched
+            if u <= 0:
+                continue
+            u = u * u * (3 - 2 * u)
+            hue = mem.get(fid) or (1.0, 0.55, 0.25)       # never lit yet: warm white
+            floor = tuple(min(255.0, x * 255 * k) for x in hue)
+            out[fid] = tuple(max(a, a + (b - a) * u) for a, b in zip(c, floor))
+        return out
         mem = self.keep_col = getattr(self, "keep_col", {})
         for f in self.fixtures:
             k = float(f.get("keep_on") or 0) / 100

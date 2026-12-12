@@ -119,15 +119,42 @@ def pairing_key():
     return f.read_text().strip()
 
 
-def lan_ip():
+def lan_ips():
+    """This PC's addresses in the home network, best first. A VPN (Proton) adds its own adapter (10.x) and
+    takes the default route, so asking the route table gave the VPN address, which the phone can't reach.
+    Home routers (FRITZ!Box 192.168.178.x) use 192.168.x, so those come first, then 172.16-31.x, then 10.x."""
+    found = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.append(info[4][0])
+    except OSError:
+        pass
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        s.connect(("192.168.0.1", 9))      # no packet is sent; this only picks the LAN interface
-        return s.getsockname()[0]
+        s.connect(("192.168.178.1", 9))    # FRITZ!Box: no packet is sent; this only picks an interface
+        found.append(s.getsockname()[0])
     except OSError:
-        return "127.0.0.1"
+        pass
     finally:
         s.close()
+
+    def rank(ip):
+        a = [int(x) for x in ip.split(".")]
+        if a[0] == 127 or a[0] == 169:
+            return 9
+        if a[0] == 192 and a[1] == 168:
+            return 0
+        if a[0] == 172 and 16 <= a[1] <= 31:
+            return 1
+        if a[0] == 10:
+            return 2
+        return 5
+    out = sorted(dict.fromkeys(found), key=rank)
+    return [ip for ip in out if rank(ip) < 9] or ["127.0.0.1"]
+
+
+def lan_ip():
+    return lan_ips()[0]
 
 
 CFG = load_config()
@@ -604,6 +631,8 @@ async def ws_handler(request):
                     patch["delay_ms"] = max(0, min(400, int(m["delay_ms"])))
                 if "max_hz" in m:
                     patch["max_hz"] = max(0.5, min(12.0, float(m["max_hz"])))
+                if "trim" in m:                       # LEVEL per lamp: a lamp that is brighter in the room
+                    patch["trim"] = max(5, min(100, int(m["trim"])))
                 if "keep_level" in m:
                     patch["keep_level"] = max(1, min(100, int(m["keep_level"])))
                 if "keep_on" in m:                    # KEEP ON: minimum brightness in %, 0 = off
@@ -912,6 +941,7 @@ def main():
     app.router.add_get("/qr.svg", qr)
     app.router.add_get("/set/audio", set_audio)
     print(f"STROBOCOP {VERSION} on port {PORT}, driver={DRIVER.name}")
+    print("phone: this PC's home-network addresses (first one goes in the QR code): " + ", ".join(lan_ips()))
     web.run_app(app, host="0.0.0.0", port=PORT, print=None)
 
 

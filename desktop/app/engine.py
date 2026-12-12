@@ -746,7 +746,18 @@ class Engine:
         return getattr(self, "hold", None) is not None and self.state.get("mode") == getattr(self, "hold_mode", None)
 
     def frame(self, now_clock=None):
-        """Return {fixture_id: (r, g, b)} for this instant, master and blackout applied."""
+        """Return {fixture_id: (r, g, b)} for this instant, master, blackout and each lamp's LEVEL applied.
+        LEVEL (fixture "trim", %) tones down a lamp that looks brighter in the room than the others (e.g. an
+        open lamp on the wall). It scales every mode, but not the lamp tests (they measure the lamp itself)."""
+        out = self._frame(now_clock)
+        if self.testing():
+            return out
+        tr = {f["id"]: float(f.get("trim", 100) or 100) / 100 for f in self.fixtures}
+        if all(v >= 1 for v in tr.values()):
+            return out
+        return {k: (tuple(x * tr.get(k, 1.0) for x in v) if tr.get(k, 1.0) < 1 else v) for k, v in out.items()}
+
+    def _frame(self, now_clock=None):
         s = self.state
         if s["blackout"]:
             return {f["id"]: (0, 0, 0) for f in self.fixtures}

@@ -248,6 +248,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 <div class="view hide" id="viewSet">
  <div class="card">
   <div class="row"><span class="lbl" style="color:#FF2E88">SET MODE · A RECORDED SET WITH ITS OWN LIGHT SHOW</span><b class="ro" id="setInfo" style="font-size:12px"></b></div>
+  <div class="row"><span class="lbl" title="what the music does right now, read from the analysis: it decides how the lamps move">MUSIC NOW</span><b class="ro" id="setGroove" style="font-size:12px;color:#35E0FF"></b></div>
   <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:flex-start">
    <select id="setPick" style="flex:1;min-width:260px;background:var(--p2);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:10px;font:14px var(--mono)"></select>
    <button class="b" id="setLoad" style="background:#FF2E88;color:#050607;border-color:#FF2E88">LOAD</button>
@@ -1274,7 +1275,7 @@ function connect(){
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
     if (m.type && m.type.startsWith('set_')) { setMsg(m); return; }
-    if (m.type === 'frame') { if (REMOTE && m.setpos) SETA.update(m.setpos); setFrame(m); }
+    if (m.type === 'frame') { if (REMOTE && m.setpos) SETA.update(m.setpos); if ($('setGroove')) $('setGroove').textContent = m.groove ? ({PULSE:'FOUR TO THE FLOOR · sweeps, fans, kick pump', BROKEN:'BROKEN BEAT' + (m.groove.half ? ' (HALF-TIME)' : '') + ' · lamps hit on the real drums, windows swing', WASH:'PADS / NO BEAT · slow tide round the room', FLOAT:'AMBIENT · slow waves, near dark'})[m.groove.kind] || m.groove.kind : ''; setFrame(m); }
     if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; if (['localhost','127.0.0.1'].includes(location.hostname)) $('qr').src = '/qr.svg?' + Date.now(); else $('qr').style.display = 'none'; buildStatic(); render(); }
     else if (m.type === 'config') { CFG = m.config; document.querySelectorAll('#stage .keepB').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep) || {}; b.classList.toggle('on', !!f.keep_on); b.textContent = 'KEEP ' + (f.keep_on ? 'ON' : 'OFF'); }); document.querySelectorAll('#stage .keepS:not(.trimS)').forEach(sl => { const f = CFG.fixtures.find(x => x.id === sl.dataset.keeps) || {}; if (document.activeElement !== sl) { sl.value = f.keep_on || f.keep_level || 25; $('kv_' + sl.dataset.keeps).textContent = sl.value + '%'; } }); render(); }
     else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }

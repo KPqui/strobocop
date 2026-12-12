@@ -417,7 +417,7 @@ def back_light(story, motif, c, n_front, fast):
     """What the lamp behind the listener does: the same motif as the front, seen from the room's depth.
     Each director decides how (DIRECTORS[story]["back"]): an echo, a glow, an answer, a wave that comes from behind."""
     d = DIRECTORS.get(story) or {}
-    if d.get("around"):                    # made for the full circle: the motif places the lamp behind itself
+    if d.get("around") or getattr(motif, "around", False):   # made for the full circle: the motif places the lamp behind itself
         return motif(c, (n_front, BACK, 0.5, fast))
     sp = d.get("back") or {"pos": 0.5, "lag": 0.5, "gain": 0.7, "cp": None}
     cc = dict(c)
@@ -428,3 +428,124 @@ def back_light(story, motif, c, n_front, fast):
     if sp.get("cp") is not None and not isinstance(cp, tuple):
         cp = 0.6 * sp["cp"] + 0.4 * cp
     return max(0.0, m) * sp["gain"], cp
+
+
+# ---------------- GROOVE GRAMMAR: how the lamps move, chosen by what the music does (groove.py) ----------------
+# The director (story) still gives the colours. These motifs come from DJ/club lighting practice:
+# - four to the floor (PULSE): movement locked to the bar. Sweeps ("swooshes") that run round the room once a
+#   bar, fans that open from the middle out to the sides and the wall behind, a kick pump on the quick lamps.
+# - broken beats (BROKEN): light where the drums really are. Quick lamps hit on the recorded kicks, the lamp
+#   behind answers the snares/claps; the slow window lamps swing on the half-time feel and swell with the bass.
+# - pads (WASH): the room fills; a wide soft tide rolls round the listener, colours slide, no hits.
+# - meditative / ambient (FLOAT): near dark, one slow wave travels front to back over 4 bars, drifting colour.
+# All of them treat the four lamps as a ring around the listener (left, middle, right windows, the wall behind).
+
+def _ringpos(c, L):
+    r, size = ring(c, L)
+    return r, size
+
+
+def gr_sweep(c, L):
+    """PULSE: a swoosh runs round the room once a bar; every 4 bars it turns and runs the other way."""
+    r, size = _ringpos(c, L)
+    bar = math.floor(c["b"] / 4)
+    p = per(c, 4)
+    if (bar // 4) % 2:
+        p = 1 - p
+    g = bump(rdist(r, size * p, size), 1.25)
+    kick = c.get("kick", 0.0) if L[3] else 0.0
+    return 0.06 + 0.8 * g + 0.25 * kick, 0.2 + 0.7 * g
+
+
+def gr_fan(c, L):
+    """PULSE: a fan opens every bar: the middle window on the 1, the sides on 2-3, the wall behind on 4."""
+    beat = c["b"] % 4
+    if L[1] == BACK:
+        d = (beat - 3) % 4
+    elif L[1] == 0:
+        d = beat
+    else:
+        d = (beat - 1.3) % 4
+    g = math.exp(-d * 1.1)
+    return 0.07 + 0.9 * g, 0.3 + 0.6 * g
+
+
+def gr_pump(c, L):
+    """PULSE: the quick lamps pump with the real kick, the windows breathe over 2 bars, the wall behind answers
+    the offbeat."""
+    if L[3]:
+        if L[1] == BACK:
+            off = math.exp(-((c["b"] - 0.5) % 1) * c["spb"] / 0.12)
+            return 0.1 + 0.8 * off, 0.8
+        return 0.12 + 0.85 * max(c.get("kick", 0.0), math.exp(-(c["b"] % 1) * c["spb"] / 0.14) * 0.6), 0.6
+    s = 0.5 - 0.5 * math.cos(2 * math.pi * per(c, 8) + (math.pi if L[1] > 0 else 0))
+    return 0.15 + 0.6 * s, 0.25 + 0.4 * s
+
+
+def gr_hits(c, L):
+    """BROKEN: light where the drums are. Quick lamps flash on the recorded kicks, the wall behind on the snares
+    and claps; the window lamps swell with the bassline."""
+    if L[3]:
+        if L[1] == BACK:
+            return 0.06 + 0.94 * c.get("snare", 0.0), 0.95
+        return 0.06 + 0.94 * c.get("kick", 0.0), 0.7
+    lo = c.get("low", 0.5)
+    return 0.08 + 0.7 * max(0.0, lo - 0.35) / 0.65, 0.2 + 0.3 * lo
+
+
+def gr_swing(c, L):
+    """BROKEN: half-time swing. The windows lean left and right every 2 beats (the kick / snare feel); quick
+    lamps still catch the real hits."""
+    if L[3]:
+        return gr_hits(c, L)
+    side = -1 if L[1] < 0 else 1
+    p = per(c, 4 if c.get("half") else 8)
+    s = 0.5 + 0.5 * math.cos(2 * math.pi * p + (0 if side < 0 else math.pi))
+    return 0.08 + 0.8 * s, 0.3 + 0.5 * s
+
+
+def gr_tide(c, L):
+    """WASH: the room fills; a wide soft tide rolls round the listener every 4 bars, colours slide with it."""
+    r, size = _ringpos(c, L)
+    g = bump(rdist(r, size * per(c, 16), size), 2.2)
+    return 0.3 + 0.55 * g, (per(c, 64) + 0.25 * g) % 1.0
+
+
+def gr_breathe(c, L):
+    """WASH: the whole room breathes slowly (2 bars) with the pad, the wall behind half a breath later."""
+    off = 0.5 if L[1] == BACK else 0.12 * (L[1] + 1)
+    s = 0.5 - 0.5 * math.cos(2 * math.pi * (per(c, 8) - off))
+    return 0.25 + 0.6 * s, 0.2 + 0.6 * noise(c["b"] / 24, L[0] + 7)
+
+
+def gr_float(c, L):
+    """FLOAT: near dark; one slow wave travels from the windows over you to the wall behind every 4 bars."""
+    depth = 1.0 if L[1] == BACK else 0.0
+    p = per(c, 16)
+    g = bump(p - (0.25 + 0.4 * depth), 0.3)
+    return 0.04 + 0.45 * g, 0.2 + 0.6 * noise(c["b"] / 32, L[0] + 3)
+
+
+def gr_drift(c, L):
+    """FLOAT: every lamp drifts on its own (8-bar clouds), very low."""
+    k = L[0] * 5 + (17 if L[1] == BACK else 0)
+    return 0.04 + 0.35 * noise(c["b"] / 32, k), 0.1 + 0.8 * noise(c["b"] / 20, k + 3)
+
+
+GRAMMAR = {
+    "PULSE": [gr_sweep, gr_fan, gr_pump],
+    "BROKEN": [gr_hits, gr_swing],
+    "WASH": [gr_tide, gr_breathe],
+    "FLOAT": [gr_float, gr_drift],
+}
+for _pool in GRAMMAR.values():
+    for _f in _pool:
+        _f.around = True
+
+
+def grammar_for(kind, block, label):
+    """The groove's motif for this 8-bar block. Drops of a four-to-the-floor track favour the sweep and pump."""
+    pool = GRAMMAR.get(kind) or GRAMMAR["PULSE"]
+    if label == "drop" and kind == "PULSE":
+        pool = [gr_sweep, gr_pump]
+    return pool[block % len(pool)]

@@ -20,6 +20,7 @@ import math
 
 import directors as DIR
 import effects as FXE
+import groove as GR
 
 
 def _pct(xs, q):
@@ -102,6 +103,8 @@ class Score:
         except Exception:
             self.onset = b""
         self.align_grid()
+        # what kind of music plays, 8 bars at a time (four to the floor, broken, pads, ambient) + the real hits
+        self.groove = GR.Groove(n, [bg.get("beats") or [] for bg in ch.beats.values()])
         self.on_thr = []
         for tr in ch.tracks:
             a, b = int(tr["start"] * self.on_rate), int(tr["end"] * self.on_rate)
@@ -313,14 +316,22 @@ class Score:
         b0 = self.ch.beat_at(s0 + 1e-3)[0] if sec else b
         block = int(max(0.0, b - b0) // 32)                   # 8-bar blocks inside the section
         story = self.ch.story_name
-        motif = DIR.motif_for(story, lab, block, max(0, k))
+        kind, gf = self.groove.at(t)
+        if lab in ("groove", "intro", "outro") or (lab == "drop" and block > 0):
+            # the music decides how the lamps move (groove.py / directors.GRAMMAR); the story keeps the colours.
+            # The first 8 bars of a drop stay the director's own signature move.
+            motif = DIR.grammar_for(kind, block + max(0, k), lab)
+        else:
+            motif = DIR.motif_for(story, lab, block, max(0, k))
         pol = (DIR.DIRECTORS.get(story) or {}).get("fast_kick")
         # front lamps (left .. right) play the motif; a lamp behind the listener follows the director's back idea
         order = sorted([i for i in range(len(lamps)) if lamps[i][2] != DIR.BACK], key=lambda i: lamps[i][2])
         n = len(order) or 1
         order += [i for i in range(len(lamps)) if lamps[i][2] == DIR.BACK]
+        hk, hs, hl = self.groove.hits(t)
         c = {"t": t, "b": b, "spb": spb, "ride": ride, "u": u, "s0": s0, "n": n, "onset": self.onset_at(t),
-             "allfast": all(x[1] for x in lamps)}
+             "allfast": all(x[1] for x in lamps), "kick": hk, "snare": hs, "low": hl, "half": bool(gf.get("half")),
+             "kind": kind}
         # peaks, drop flip (opposite of the held break colour), shared by all directors
         j = bisect.bisect_right(self.peak_t, t) - 1
         strobe = j >= 0 and t < self.peaks[j][0] + self.peaks[j][2]

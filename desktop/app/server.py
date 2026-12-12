@@ -365,6 +365,16 @@ def stop_old_instance():
                 pass
 
 
+def groove_now():
+    """What the loaded set's music does at the playing position (groove.py), for the SET page."""
+    st = getattr(ENGINE, "set", None)
+    sh = st and st.get("show")
+    if not sh or not getattr(sh, "groove", None):
+        return None
+    k, f = sh.groove.at(ENGINE.set_pos(time.monotonic()))
+    return {"kind": k, "half": bool(f.get("half"))}
+
+
 def park_set():
     """A live RAVE choice (look, AUTO DJ, ROTATION, SHOW) while a set is paused: live RAVE gets the lamps back.
     The set stays loaded; pressing play on it takes over again."""
@@ -846,6 +856,7 @@ async def show_loop(app):
                                       + (["FILL"] if getattr(ENGINE, "fill_end", None) is not None or ENGINE.filling else []),
                              "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
                              "waiting": ENGINE.state["mode"] if ENGINE.waiting else None,
+                             "groove": groove_now(),
                              "setpos": ({"t": round(ENGINE.set_pos(time.monotonic()), 3), "playing": bool(ENGINE.set.get("playing"))}
                                         if getattr(ENGINE, "set", None) else None),
                              "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None,

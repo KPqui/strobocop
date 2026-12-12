@@ -584,16 +584,18 @@ class Engine:
         return last if b - last < grace else last + 4
 
     def mark_one(self, when=None):
-        """The "1" button. One press: the beat nearest to the press becomes beat one of a new phrase (only
-        the bar position moves). Several presses in a row, like a tap-tempo pedal (on every beat or every 1):
-        the presses also set where the beats sit, and that correction stays until the tempo changes, so an
-        auto-found beat that sat on the offbeat is moved onto the taps for good. The first press is the 1."""
+        """The "1" button: the press you just made is the 1 (beat one of a new phrase), always.
+        Several presses in a row, like a tap-tempo pedal (on every 1 or every beat), also move the beats
+        onto the presses; that correction stays until the tempo changes. A press that disagrees with the
+        earlier ones (you corrected yourself) starts a new series instead of being averaged with them.
+        After a press the automatic phrase finder leaves the 1 alone for 32 bars."""
         when = when or time.monotonic()
         spb = 60 / max(30.0, float(self.state["rave"]["bpm"]))
-        self.one_taps = [t for t in getattr(self, "one_taps", []) if when - t < 4.5 * 4 * spb] + [when]
-        taps = self.one_taps
+        taps = [t for t in getattr(self, "one_taps", []) if when - t < 4.5 * 4 * spb]
+        # keep only earlier presses that sit on the same beat position as this one (within 1/4 beat)
+        taps = [t for t in taps if abs(((when - t) / spb + 0.5) % 1 - 0.5) < 0.25][-3:] + [when]
+        self.one_taps = taps
         if len(taps) >= 2:
-            # where the presses fall against the current beat grid (circular mean, in beats)
             ph = [(self.beat_now(t) % 1.0) for t in taps]
             self.beat_now(when)
             ang = [2 * math.pi * x for x in ph]
@@ -605,14 +607,11 @@ class Engine:
                 ang = [2 * math.pi * ((t - aw) / spb) for t in taps]
                 tf = math.atan2(sum(math.sin(a) for a in ang), sum(math.cos(a) for a in ang)) / (2 * math.pi)
                 self.trim = (tf, spb)
-            first = self.beat_now(taps[0])
-            self.beat_now(when)
-            k = round(first)
-        else:
-            k = round(self.beat_now(when))
-        target = round(k / 64) * 64 if len(taps) >= 2 else math.ceil(k / 64 - 1e-6) * 64
+        k = round(self.beat_now(when))
+        target = math.ceil(k / 64 - 1e-6) * 64
         self.beat += target - k
         self.realigned += target - k
+        self.one_hold = self.beat + 32 * 4                    # phrase finder: hands off until then
         rv = self.state["rave"]
         if getattr(self, "rot_next", None) is not None:
             self.rot_next = target + 4 * max(1, int((rv.get("rotate") or {}).get("bars", 16)))
@@ -686,7 +685,10 @@ class Engine:
                 best[fid] = ((0.5 + 0.5 * u) if k % n == i or r <= step else 0.0, hot)
 
     def auto_one(self, d):
-        """Phrase finder heard a section start off our grid: move the 1 there (whole beats)."""
+        """Phrase finder heard a section start off our grid: move the 1 there (whole beats).
+        Not within 32 bars of a "1" press: the person's 1 wins."""
+        if self.beat_now() < getattr(self, "one_hold", -1e9):
+            return False
         self.beat += d
         self.one_moved = (time.monotonic(), d)
 

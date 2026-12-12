@@ -754,8 +754,8 @@ async def show_loop(app):
             except RuntimeError:                               # the audio thread was adding a block just then
                 feat = []
             d = PHRASE.update(feat, lambda t: b0 - (now - t) * bpm / 60, now)
-            if d:
-                ENGINE.auto_one(d)
+            if d and ENGINE.auto_one(d) is False:
+                PHRASE.votes = []                              # a "1" press is in charge: forget the suggestion
         ENGINE.audio = {"active": AUDIO.source in ("PC SOUND", "INPUT") and not AUDIO.error,
                         "sound_t": DET.sound_t, "beat_t": DET.beat_t}
         ENGINE.live_level = DET.level

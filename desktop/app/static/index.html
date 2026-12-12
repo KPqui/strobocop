@@ -222,6 +222,9 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <div class="row"><span class="lbl" style="color:#FF3B30" title="move the 1 by itself to where the track's sections change">AUTO 1</span><span style="display:flex;gap:8px;align-items:center"><span id="autoOneBtn"></span><b class="ro" id="oneMoved" style="font-size:12px;color:#FF3B30"></b></span></div>
     <div class="row"><span class="lbl" style="color:#35E0FF" title="what the rotation changes at each phrase line">CHANGE</span><span class="rotChange" style="display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;flex:1;margin-left:10px"></span></div>
     <div class="row"><span class="lbl" title="every look plays slower or faster than the music; bars, phrases and drops stay on the music">SPEED</span><span id="speedBtns" style="display:flex;gap:6px"></span></div>
+    <div class="row" style="flex-wrap:wrap;gap:6px"><span class="lbl" title="hue morphing on top of any look and in SET MODE">PSYCHEDELIC</span><span id="psyBtns" style="display:flex;gap:6px;flex-wrap:wrap"></span></div>
+    <div class="row" id="psyRow2" style="gap:8px"><span class="lbl" id="psyAmtL">AMOUNT</span><input type="range" id="psyAmt" min="0" max="100" step="5" style="flex:1;accent-color:#B45CFF" aria-label="psychedelic amount"><b id="psyAmtV" style="font:12px var(--mono);min-width:36px">50</b><span id="psyBars" style="display:flex;gap:4px"></span></div>
+    <div class="mu" id="psyNote" style="font:11px var(--mono)"></div>
     <div class="row"><span class="lbl">KICK</span><div class="meter" style="flex:1;position:relative"><i id="meter"></i><span title="kicks only count right of this line" style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></div><span id="kickLed" title="lights up on every kick" style="width:16px;height:16px;border-radius:50%;background:#1C242C"></span></div>
    </div>
 
@@ -543,6 +546,25 @@ function triMix(svg, ro){
   svg.onpointerdown = e => { svg.dragging = true; svg.setPointerCapture(e.pointerId); draw(at(e)); };
   svg.onpointermove = e => { if (svg.dragging) draw(at(e)); };
   svg.onpointerup = e => { if (!svg.dragging) return; svg.dragging = false; const m = at(e); draw(m); rotSet('mix', m); };
+}
+const PSY_NOTES = {DRIFT:'the whole look swings round the colour wheel and back, once per cycle · amount = how far (100 = to the opposite colour)',
+  AFTERIMAGE:'on every cycle line the lamps flip to the opposite colour for a moment: tired eyes see it extra vivid · amount = how long (1-8 beats)',
+  WHEEL:'each lamp sits on the colour wheel at its place around you (wall behind = opposite colour); the wheel turns once per cycle · amount = how wide',
+  'KICK WALK':'every kick nudges the colour on (up to 30 degrees), now and then it turns round · amount = step size'};
+function renderPsy(r){
+  const p = Object.assign({on:false, mode:'DRIFT', amount:50, bars:16}, r.psy || {});
+  const put = (k, v) => { const q = Object.assign({}, p); q[k] = v; set(['rave','psy'], q); };
+  const names = ['OFF','DRIFT','AFTERIMAGE','WHEEL','KICK WALK'];
+  buttons($('psyBtns'), names, p.on ? names.indexOf(p.mode) : 0, i => { const q = Object.assign({}, p, i ? {on:true, mode:names[i]} : {on:false}); set(['rave','psy'], q); }, '#B45CFF');
+  $('psyRow2').style.opacity = p.on ? 1 : 0.4;
+  if (document.activeElement !== $('psyAmt')) $('psyAmt').value = p.amount;
+  $('psyAmtV').textContent = p.amount;
+  $('psyAmt').oninput = e => { $('psyAmtV').textContent = e.target.value; };
+  $('psyAmt').onchange = e => put('amount', +e.target.value);
+  const BARS = [4,8,16,32];
+  buttons($('psyBars'), BARS.map(b => b + ' BARS'), BARS.indexOf(+p.bars), i => put('bars', BARS[i]), '#B45CFF');
+  $('psyBars').style.display = p.mode === 'KICK WALK' ? 'none' : 'flex';
+  $('psyNote').textContent = p.on ? PSY_NOTES[p.mode] : '';
 }
 let rotCue = false;   // ROTATION tap mode: false = put in / take out of the bucket, true = cue as next (green)
 const LIVE = '#FF3B30', NEXT = '#2EE06A';
@@ -1094,6 +1116,7 @@ function renderPlay(){
   $('speedBtns').innerHTML = [[0.25,'¼'],[0.5,'½'],[1,'1×'],[2,'2×']].map(([v,t]) =>
     `<button class="b" data-sp="${v}" style="min-width:52px;font:900 18px var(--mono);${(+(r.speed||1)) === v ? 'background:#FFB000;color:#050607' : ''}">${t}</button>`).join('');
   $('speedBtns').querySelectorAll('button').forEach(b => b.onclick = () => set(['rave','speed'], +b.dataset.sp));
+  renderPsy(r);
   $('phraseLbl').textContent = nx.src ? 'PHRASE · ' + nx.src : 'PHRASE · 16 BARS';
   const a = r.auto || {}; $('autoBadge').classList.toggle('hide', !a.on);
 }

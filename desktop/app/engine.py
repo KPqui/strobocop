@@ -9,6 +9,7 @@ import time
 import directors as DIR
 import vacation
 import effects as FXE
+import psy as PSY
 
 COLOURS = ["#35E0FF", "#FF2E88", "#FFB000", "#9DFF3A", "#7A5CFF", "#F2F6FA"]
 EASE = ["SMOOTH", "LINEAR", "STEP", "EASE IN"]
@@ -90,6 +91,7 @@ def default_state():
             "bpm_lock": False,        # True = typed/tapped tempo wins over the detected one
             "auto_one": True,
             "fills": {"mode": "CHANGE", "style": "AUTO"},   # FILL into each change (rotation / arrangement / cue)         # find the 1 by itself from where the track's sections change
+            "psy": {"on": False, "mode": "DRIFT", "amount": 50, "bars": 16},   # PSYCHEDELIC add-on (psy.py)
             "speed": 1,               # SPEED on PLAY: looks play at 1/4, 1/2, 1x or 2x the tempo
             "latency": 60,            # ms the lamps lag behind; the show runs this far ahead to land on the beat
             "floor": 0, "ceiling": 100,   # RANGE: every look is squeezed between these levels
@@ -785,6 +787,7 @@ class Engine:
             return dict(self.frozen)
         elif s["mode"] == "rave":
             out = self._rave()
+            out = self._psy(out)
         elif s["mode"] == "mood":
             out = {f["id"]: (0, 0, 0) for f in self.fixtures}   # SUNDOWN tab: lamps only come on with the program
         else:
@@ -805,6 +808,21 @@ class Engine:
         out = self._keep_on(out)
         self.last = out
         return out
+
+    def _psy(self, out):
+        """PSYCHEDELIC add-on (psy.py): hue morphing on top of the look or the set show."""
+        cfg = self.state["rave"].get("psy") or {}
+        if not cfg.get("on"):
+            return out
+        now = time.monotonic()
+        dt = now - getattr(self, "psy_t", now)
+        self.psy_t = now
+        b = getattr(self, "psy_b", 0.0)
+        if not hasattr(self, "psy"):
+            self.psy = PSY.Psy()
+        # KICK WALK steps on kicks live, on the recording's beats in SET MODE
+        kicks = int(math.floor(b)) if self.set_playing() else self.kicks
+        return self.psy.apply(out, cfg, b, self.lamp_angles(), kicks, dt)
 
     def _keep_on(self, out):
         """KEEP ON (per lamp, e.g. the lamp over the DJ setup): the lamp keeps playing its program (strobes,
@@ -1422,11 +1440,13 @@ class Engine:
             # a loaded set keeps the lamps even while paused (it sinks into its pause light): before, a pause
             # handed the lamps back to the normal RAVE looks, which kept going wild
             b, ag = self._set_mode(now)
+            self.psy_b = b
             if self.set.get("show"):
                 return self._set_show(b, ag)
         else:
             b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60   # run ahead of the lamps' lag
             ag = self._auto(now)
+            self.psy_b = b
         if self.set_playing():
             pass                                              # the choreography picks looks and colours
         elif getattr(self, "ambient_from", None) is None:

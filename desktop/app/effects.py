@@ -12,6 +12,11 @@ FORMS = ["BUMP", "PULSE", "SINE", "SWING", "RAMP UP", "RANDOM", "HOLD"]
 POLYS = {"OFF": None, "2:3": [2, 3], "3:4": [3, 4], "3:4:5": [3, 4, 5], "4:5:7": [4, 5, 7], "3:5:8": [3, 5, 8]}
 COLOUR_MODES = ["ALL", "SPREAD", "FADE", "STEP ON HIT"]
 DIRS = ["FWD", "REV", "BOUNCE"]
+# SPACE: how the lamps are laid out for a layer. ROW = in group order (the old way). The others use where each
+# lamp really is around the listener (angle: 0 = front middle, -40 left window, +40 right window, 180 behind):
+# AROUND = a circle round the listener, FRONT/BACK = windows against the wall behind, SIDES = left against right
+# (front middle and behind in between), FROM FRONT = from the middle window out and round to behind you.
+SPACES = ["ROW", "AROUND", "FRONT/BACK", "SIDES", "FROM FRONT"]
 RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32]
 RATE_LABELS = ["1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS", "8 BARS"]
 COLOUR_RATES = [0, 1, 4, 8, 16, 32]
@@ -69,84 +74,96 @@ def layer(**kw):
     base = {"on": True, "group": "ALL", "form": "BUMP", "rate": 1, "width": 50, "phase": 0, "offset": 0.0,
             "dir": "FWD", "wings": False, "odd_even": False, "blocks": 1, "per_lamp": False, "level": 100, "base": 0,
             "colour_mode": "ALL", "colour_rate": 16, "colour_slot": 0,
-            "soft": 0, "poly": "OFF", "react": 0}
+            "soft": 0, "poly": "OFF", "react": 0, "space": "ROW"}
     base.update(kw)
     return base
 
 
-# Ten looks to test with: hits, smooth movement and combinations. Each says where it comes from.
-# Two banks. DEEP: moody, low-key, drifting, still on the beat. DRIVE: percussive, for dancing.
-# All dark-room looks: low or no base light, mostly one colour at a time.
+# The looks, rebuilt (0.23) for lamps AROUND the listener: three at the windows in front, one on the wall behind.
+# Three banks by what they do (bank key / shown as):
+#   soft DEEP = CALM: no beat, very slow, into the dark and back (listening, breaks, AUTO DJ ambient)
+#   DEEP      = GROOVE: moody, moves with the beat, kicks only nudge it
+#   DRIVE     = PEAK: percussive hits for dancing
+# Space is the new instrument: light that orbits you, washes from the windows over you to the wall, or answers
+# from behind. All dark-room looks: low or no base light, mostly one colour at a time.
+A, FB, SD, FF = "AROUND", "FRONT/BACK", "SIDES", "FROM FRONT"
 PRESETS = [
-    # SOFT: cuddly DEEP looks: very slow, smooth drift all the way down to dark and back (30 s and longer)
-    {"name": "CLOUD", "bank": "DEEP", "soft": True, "note": "A warm glow that sinks into the dark and comes back. Brightness drifts gently across the lamps over 16 bars, colours melt into each other.",
-     "layers": [layer(form="SINE", rate=64, phase=120, level=90, colour_mode="FADE", colour_rate=128)]},
-    {"name": "CANDLELIGHT", "bank": "DEEP", "soft": True, "note": "Each lamp glows on its own slow loop (3:4:5), like candles in a still room.",
-     "layers": [layer(form="SINE", rate=8, poly="3:4:5", level=85, colour_mode="FADE", colour_rate=96, phase=240)]},
-    {"name": "LAVA", "bank": "DEEP", "soft": True, "note": "Two slow blobs of colour moving through each other: a 12-bar wave plus lamp-by-lamp swells.",
-     "layers": [layer(form="SINE", rate=48, phase=240, level=90, colour_mode="FADE", colour_rate=64),
+    # ---------------- CALM ----------------
+    {"name": "CLOUD", "bank": "DEEP", "soft": True, "note": "A warm glow slowly circling the room around you, one orbit every 16 bars, sinking into the dark and coming back.",
+     "layers": [layer(form="SINE", rate=64, phase=360, space=A, level=90, colour_mode="FADE", colour_rate=128)]},
+    {"name": "TIDE", "bank": "DEEP", "soft": True, "note": "Waves wash in from the windows, over you, to the wall behind, every 8 bars. Colours crossfade as they roll.",
+     "layers": [layer(form="SINE", rate=32, phase=180, space=FF, level=85, colour_mode="FADE", colour_rate=64)]},
+    {"name": "HALO", "bank": "DEEP", "soft": True, "note": "The light breathes from the windows in front to the wall behind you and back, 8 bars each way.",
+     "layers": [layer(form="SINE", rate=64, phase=360, space=FB, level=85, colour_mode="FADE", colour_rate=96)]},
+    {"name": "CANDLELIGHT", "bank": "DEEP", "soft": True, "note": "Each lamp glows on its own slow loop (3:4:5), like candles around you in a still room.",
+     "layers": [layer(form="SINE", rate=8, poly="3:4:5", level=85, colour_mode="FADE", colour_rate=96, phase=240, space=A)]},
+    {"name": "LAVA", "bank": "DEEP", "soft": True, "note": "Two slow blobs of colour orbiting through each other: a 12-bar circle plus lamp-by-lamp swells.",
+     "layers": [layer(form="SINE", rate=48, phase=360, space=A, level=90, colour_mode="FADE", colour_rate=64),
                 layer(form="SINE", rate=20, poly="3:5:8", level=40, colour_mode="FADE", colour_rate=80, colour_slot=1)]},
-    {"name": "AURORA", "bank": "DEEP", "soft": True, "note": "Light leans slowly from one side of the room to the other over 16 bars, colours shifting as it goes.",
-     "layers": [layer(form="SWING", rate=64, level=90, colour_mode="FADE", colour_rate=48, phase=180)]},
-    {"name": "WARM BATH", "bank": "DEEP", "soft": True, "note": "Outer lamps breathe slowly against the middle one (8 bars), colours changing very slowly.",
-     "layers": [layer(form="SINE", rate=32, wings=True, phase=180, level=85, colour_mode="FADE", colour_rate=192)]},
-    {"name": "SLOW MOTION", "bank": "DEEP", "soft": True, "note": "One very slow wave (32 bars) rolling once through the room. Almost still.",
-     "layers": [layer(form="SINE", rate=128, phase=360, level=90, colour_mode="FADE", colour_rate=128)]},
-    {"name": "COCOON", "bank": "DEEP", "soft": True, "note": "Outside lamps glow around a calmer middle one, 8 bars in and out. Soft and close.",
-     "layers": [layer(form="SINE", rate=32, wings=True, phase=180, level=85, colour_mode="FADE", colour_rate=96)]},
+    {"name": "AURORA", "bank": "DEEP", "soft": True, "note": "Light leans slowly from the left window to the right one over 16 bars; the middle and the wall behind stay in between.",
+     "layers": [layer(form="SWING", rate=64, space=SD, level=90, colour_mode="FADE", colour_rate=48, phase=180)]},
+    {"name": "COCOON", "bank": "DEEP", "soft": True, "note": "You in the middle: the wall behind and the side windows glow around a calmer middle window, 8 bars in and out.",
+     "layers": [layer(form="SINE", rate=32, phase=180, space=FF, level=85, colour_mode="FADE", colour_rate=96)]},
+    {"name": "SLOW MOTION", "bank": "DEEP", "soft": True, "note": "One very slow wave (32 bars) going once round the room. Almost still.",
+     "layers": [layer(form="SINE", rate=128, phase=360, space=A, level=90, colour_mode="FADE", colour_rate=128)]},
     {"name": "DRIFTWOOD", "bank": "DEEP", "soft": True, "note": "Every lamp its own colour, each drifting on a slow loop (4:5:7). Like light under water.",
      "layers": [layer(form="SINE", rate=6, poly="4:5:7", level=80, colour_mode="SPREAD", colour_rate=0)]},
-    {"name": "UNDERTOW", "bank": "DEEP", "note": "Slow side-to-side swing over 4 bars, lamps leaning left then right. Kicks push it up a little.",
-     "layers": [layer(form="SWING", rate=16, level=55, colour_mode="FADE", colour_rate=64, react=15)]},
+    # ---------------- GROOVE ----------------
+    {"name": "ORBIT", "bank": "DEEP", "note": "One glow circling you every 4 bars, left window, middle, right window, behind. Kicks push it up a little.",
+     "layers": [layer(form="SINE", rate=16, phase=360, space=A, level=55, colour_mode="FADE", colour_rate=64, react=15)]},
+    {"name": "UNDERTOW", "bank": "DEEP", "note": "Slow side-to-side swing over 4 bars between the left and right window. Kicks push it up a little.",
+     "layers": [layer(form="SWING", rate=16, space=SD, level=55, colour_mode="FADE", colour_rate=64, react=15)]},
+    {"name": "DUB ECHO", "bank": "DEEP", "note": "A soft swell at the windows on the 1; its echo answers from the wall behind you on the 3.",
+     "layers": [layer(form="BUMP", rate=4, phase=360, space=FB, width=60, soft=70, level=50, colour_rate=32)]},
+    {"name": "NIGHT BUS", "bank": "DEEP", "note": "Headlights: a glow rises at the middle window and passes over you to the wall behind, every 4 bars.",
+     "layers": [layer(form="RAMP UP", rate=16, phase=180, space=FF, soft=90, level=45, colour_rate=32)]},
+    {"name": "HAZE WOBBLE", "bank": "DEEP", "note": "Front and back trade places every bar as soft curves: the room tilts towards you and away.",
+     "layers": [layer(form="PULSE", rate=8, phase=360, space=FB, width=50, soft=90, level=45, colour_mode="SPREAD", colour_rate=32)]},
+    {"name": "LIGHTHOUSE", "bank": "DEEP", "note": "A soft beam turning round the room, one lamp every 2 bars.",
+     "layers": [layer(form="PULSE", rate=8, per_lamp=True, space=A, width=90, soft=85, level=45, colour_rate=32)]},
     {"name": "POLY DRIFT", "bank": "DEEP", "note": "Each lamp breathes on its own loop: 6, 8 and 10 beats. They drift apart and meet again every 30 bars.",
      "layers": [layer(form="SINE", rate=2, poly="3:4:5", level=50, colour_mode="SPREAD", colour_rate=0, react=10)]},
-    {"name": "SOFT KICK", "bank": "DEEP", "note": "A soft swell every 2 beats instead of a hit (FADE 80%). Turn FADE down or RATE to 1/4 to make it punchier.",
-     "layers": [layer(form="BUMP", rate=2, width=60, soft=80, level=45, colour_rate=64)]},
-    {"name": "TIDE", "bank": "DEEP", "note": "An 8-bar wave rolling through the lamps, colours crossfading, with live kicks rippling on top.",
-     "layers": [layer(form="SINE", rate=32, phase=360, level=45, colour_mode="FADE", colour_rate=32, react=20)]},
-    {"name": "HAZE WOBBLE", "bank": "DEEP", "note": "Odd and even lamps trade places every bar as soft curves: a slow wobble.",
-     "layers": [layer(form="PULSE", rate=8, phase=180, odd_even=True, width=50, soft=90, level=45, colour_mode="SPREAD", colour_rate=32)]},
-    {"name": "EMBERS", "bank": "DEEP", "note": "Random lamps glow up and fade, one bar each, like embers. Mostly dark.",
-     "layers": [layer(form="RANDOM", rate=4, width=40, soft=95, level=40, colour_rate=0, react=10)]},
-    {"name": "KICK BUMP", "bank": "DRIVE", "note": "Four-on-the-floor: every lamp hits on the kick and falls to black.",
-     "layers": [layer(form="BUMP", rate=1, width=45, colour_rate=16)]},
-    {"name": "OFFBEAT", "bank": "DRIVE", "note": "Stab on the 'and' between kicks, where the open hi-hat sits.",
-     "layers": [layer(form="BUMP", rate=1, offset=0.5, width=35, colour_rate=32)]},
-    {"name": "ODD / EVEN", "bank": "DRIVE", "note": "A/B: odd and even lamps swap on every beat.",
-     "layers": [layer(form="PULSE", rate=2, phase=180, odd_even=True, width=45, colour_mode="SPREAD", colour_rate=8)]},
-    {"name": "CHASE", "bank": "DRIVE", "note": "One lamp at a time, stepping on the beat and bouncing back.",
-     "layers": [layer(form="PULSE", rate=1, per_lamp=True, phase=360, width=85, dir="BOUNCE", colour_rate=16)]},
-    {"name": "POLY HITS", "bank": "DRIVE", "note": "Hits on 3 against 4 against 5 beats: the lamps play a polyrhythm against the kick.",
-     "layers": [layer(form="BUMP", rate=1, poly="3:4:5", width=20, colour_mode="SPREAD", colour_rate=0)]},
-    {"name": "PRESSURE", "bank": "DRIVE", "note": "Dim swing underneath, kick hits on top in the second colour. Main-floor look.",
-     "layers": [layer(form="SWING", rate=8, level=30, colour_rate=0),
-                layer(form="BUMP", rate=1, width=40, colour_slot=1, colour_rate=0, react=20)]},
-    # second set (0.11): more of both banks, same dark-room rules
-    {"name": "MIRROR BREATH", "bank": "DEEP", "note": "Outer lamps breathe together against the middle one, 4 bars in, 4 bars out.",
-     "layers": [layer(form="SINE", rate=16, wings=True, phase=180, level=45, colour_mode="FADE", colour_rate=64, react=10)]},
-    {"name": "NIGHT BUS", "bank": "DEEP", "note": "A slow glow that rises across the lamps over 4 bars and sinks back, like passing street lights.",
-     "layers": [layer(form="RAMP UP", rate=16, phase=360, soft=90, level=40, colour_rate=32)]},
-    {"name": "DUB ECHO", "bank": "DEEP", "note": "One soft swell per bar on the 1, with a quieter echo on the 3.",
-     "layers": [layer(form="BUMP", rate=4, width=60, soft=70, level=50, colour_rate=32),
-                layer(form="BUMP", rate=4, offset=2.0, width=60, soft=80, level=22, colour_slot=1, colour_rate=32)]},
+    {"name": "MIST 3:5:8", "bank": "DEEP", "note": "Each lamp breathes on its own loop of 3, 5 and 8 beats. Never repeats the same way twice.",
+     "layers": [layer(form="SINE", rate=1, poly="3:5:8", level=40, colour_mode="SPREAD", colour_rate=0, react=10)]},
     {"name": "SUBMERGED", "bank": "DEEP", "note": "A dim steady glow that the kicks push up from below. Breathes with the music, never hits.",
      "layers": [layer(form="HOLD", level=18, colour_rate=64),
                 layer(form="SINE", rate=8, level=35, colour_mode="FADE", colour_rate=64, react=35)]},
-    {"name": "LIGHTHOUSE", "bank": "DEEP", "note": "A soft beam walking from lamp to lamp and back, one step every 2 bars.",
-     "layers": [layer(form="PULSE", rate=8, per_lamp=True, phase=360, dir="BOUNCE", width=90, soft=85, level=45, colour_rate=32)]},
-    {"name": "MIST 3:5:8", "bank": "DEEP", "note": "Each lamp breathes on its own loop of 3, 5 and 8 beats. Never repeats the same way twice.",
-     "layers": [layer(form="SINE", rate=1, poly="3:5:8", level=40, colour_mode="SPREAD", colour_rate=0, react=10)]},
+    {"name": "SOFT KICK", "bank": "DEEP", "note": "A soft swell every 2 beats instead of a hit, the windows first and the wall behind a moment later.",
+     "layers": [layer(form="BUMP", rate=2, width=60, soft=80, phase=45, space=FF, level=45, colour_rate=64)]},
+    {"name": "EMBERS", "bank": "DEEP", "note": "Random lamps around you glow up and fade, one bar each, like embers. Mostly dark.",
+     "layers": [layer(form="RANDOM", rate=4, width=40, soft=95, level=40, colour_rate=0, react=10)]},
+    # ---------------- PEAK ----------------
+    {"name": "KICK BUMP", "bank": "DRIVE", "note": "Four-on-the-floor: every lamp hits on the kick and falls to black.",
+     "layers": [layer(form="BUMP", rate=1, width=45, colour_rate=16)]},
+    {"name": "SURROUND", "bank": "DRIVE", "note": "Kick in front, snare behind you: the windows hit on 1 and 3, the wall behind on 2 and 4.",
+     "layers": [layer(form="BUMP", rate=2, phase=360, space=FB, width=40, colour_rate=16)]},
+    {"name": "PING PONG", "bank": "DRIVE", "note": "The kick hits the windows, the offbeat answers from behind you: front, back, front, back.",
+     "layers": [layer(form="BUMP", rate=1, phase=360, space=FB, width=45, colour_mode="STEP ON HIT", colour_rate=0)]},
+    {"name": "SPIN", "bank": "DRIVE", "note": "One lamp at a time, going round you on every beat: left, middle, right, behind.",
+     "layers": [layer(form="PULSE", rate=1, per_lamp=True, space=A, width=85, colour_rate=16)]},
+    {"name": "RUNNER", "bank": "DRIVE", "note": "A fast spin on 8th notes, round and round the room.",
+     "layers": [layer(form="PULSE", rate=0.5, per_lamp=True, space=A, width=80, colour_rate=16)]},
+    {"name": "WINGS", "bank": "DRIVE", "note": "Hits open from the middle window out to the sides and close behind you, every 2 beats.",
+     "layers": [layer(form="BUMP", rate=2, phase=200, space=FF, width=40, colour_mode="SPREAD", colour_rate=16)]},
+    {"name": "OFFBEAT", "bank": "DRIVE", "note": "Stab on the 'and' between kicks, where the open hi-hat sits.",
+     "layers": [layer(form="BUMP", rate=1, offset=0.5, width=35, colour_rate=32)]},
+    {"name": "ODD / EVEN", "bank": "DRIVE", "note": "A/B: left window and right window against middle and behind, swapping on every beat.",
+     "layers": [layer(form="PULSE", rate=2, phase=180, odd_even=True, width=45, colour_mode="SPREAD", colour_rate=8)]},
     {"name": "HALF TIME", "bank": "DRIVE", "note": "A hit on every other kick: heavy and slow, for half-time breaks and rolling tracks.",
      "layers": [layer(form="BUMP", rate=2, width=40, colour_rate=16)]},
     {"name": "GALLOP", "bank": "DRIVE", "note": "The kick plus a short stab on the last 16th before the next one: da-DUM, da-DUM.",
      "layers": [layer(form="BUMP", rate=1, width=40, colour_rate=16),
                 layer(form="BUMP", rate=1, offset=0.75, width=20, level=60, colour_slot=1, colour_rate=16)]},
-    {"name": "WINGS", "bank": "DRIVE", "note": "Hits open from the middle lamp out to the sides and back, every 2 beats.",
-     "layers": [layer(form="BUMP", rate=2, wings=True, phase=180, width=40, colour_mode="SPREAD", colour_rate=16)]},
-    {"name": "RUNNER", "bank": "DRIVE", "note": "A fast chase on 8th notes, bouncing between the lamps. Best with the quick E14 in the middle.",
-     "layers": [layer(form="PULSE", rate=0.5, per_lamp=True, phase=360, dir="BOUNCE", width=80, colour_rate=16)]},
-    {"name": "SCATTER", "bank": "DRIVE", "note": "Random lamps hit on each beat, never the same pattern twice.",
+    {"name": "PRESSURE", "bank": "DRIVE", "note": "Dim swing between the sides underneath, kick hits on top in the second colour. Main-floor look.",
+     "layers": [layer(form="SWING", rate=8, space=SD, level=30, colour_rate=0),
+                layer(form="BUMP", rate=1, width=40, colour_slot=1, colour_rate=0, react=20)]},
+    {"name": "POLY HITS", "bank": "DRIVE", "note": "Hits on 3 against 4 against 5 beats: the lamps play a polyrhythm against the kick.",
+     "layers": [layer(form="BUMP", rate=1, poly="3:4:5", width=20, colour_mode="SPREAD", colour_rate=0)]},
+    {"name": "SCATTER", "bank": "DRIVE", "note": "Random lamps around you hit on each beat, never the same pattern twice.",
      "layers": [layer(form="RANDOM", rate=1, width=30, colour_mode="SPREAD", colour_rate=8)]},
+    {"name": "VORTEX", "bank": "DRIVE", "note": "A 16th-note spin round the room on top of the kick. For the hardest part of the set.",
+     "layers": [layer(form="BUMP", rate=1, width=45, level=70, colour_rate=16),
+                layer(form="PULSE", rate=0.25, per_lamp=True, space=A, width=60, level=55, colour_slot=1, colour_rate=16)]},
     {"name": "PEAK TIME", "bank": "DRIVE", "note": "Kick hits plus 16th flicker on top in the second colour. For the hardest part of the set.",
      "layers": [layer(form="BUMP", rate=1, width=45, colour_rate=16),
                 layer(form="PULSE", rate=0.25, width=50, level=35, colour_slot=1, colour_rate=16)]},
@@ -168,12 +185,29 @@ def _smooth(u):
     return u * u * (3 - 2 * u)
 
 
-def layer_values(ly, ids, beat, colours, kick=0.0):
+def space_pos(space, ang):
+    """Position 0..1 of a lamp for a SPACE layout, from its angle around the listener (degrees, 0 = front)."""
+    a = ((ang + 180) % 360) - 180
+    if space == "AROUND":
+        return ((a + 40) % 360) / 360               # clockwise from the left window: left, middle, right, behind
+    if space == "FRONT/BACK":
+        return 0.5 if abs(a) > 90 else 0.0
+    if space == "SIDES":
+        return 0.5 + 0.5 * math.sin(math.radians(a))
+    if space == "FROM FRONT":
+        return abs(a) / 180
+    return None
+
+
+def layer_values(ly, ids, beat, colours, kick=0.0, angles=None):
     """{fixture_id: (level 0..1, (r, g, b))} for one layer at beat position `beat`.
-    kick: 0..1 envelope of the last kick heard live (for REACT)."""
+    kick: 0..1 envelope of the last kick heard live (for REACT). angles: {id: degrees around the listener}."""
     n = len(ids)
     if not n or not ly.get("on", True):
         return {}
+    space = ly.get("space", "ROW") if angles else "ROW"
+    if space == "AROUND":                        # steps and chases go round the room in angle order
+        ids = sorted(ids, key=lambda i: space_pos("AROUND", angles.get(i, 0)))
     blocks = max(1, int(ly.get("blocks", 1)))
     cnt = math.ceil(n / blocks)
     wings = ly.get("wings")
@@ -202,7 +236,10 @@ def layer_values(ly, ids, beat, colours, kick=0.0):
     for i, fid in enumerate(ids):
         idx = i // blocks
         t = t0 / poly[idx % len(poly)] if poly else t0
-        if ly.get("odd_even"):               # A/B: every other lamp is one phase step later
+        sp = space_pos(space, angles.get(fid, 0)) if space != "ROW" and not ly.get("per_lamp") else None
+        if sp is not None:                   # where the lamp really is around the listener
+            pos = sp
+        elif ly.get("odd_even"):             # A/B: every other lamp is one phase step later
             pos = float(idx % 2)
         elif wings:                          # mirror: centre first, outsides last
             c = (cnt - 1) / 2
@@ -234,6 +271,9 @@ def layer_values(ly, ids, beat, colours, kick=0.0):
                 val = 0.5 - 0.5 * math.cos(2 * math.pi * f)
             elif form == "SWING":                # side to side: left up while right goes down, and back
                 side = 1 - 2 * (idx / (cnt - 1)) if cnt > 1 else 1
+                if space != "ROW":               # real sides: left window -1 .. right window +1, middle/behind 0
+                    side = -math.sin(math.radians(angles.get(fid, 0))) / math.sin(math.radians(40))
+                    side = max(-1.0, min(1.0, side))
                 val = 0.5 + 0.5 * math.sin(2 * math.pi * (t if ly.get("per_lamp") else x)) * side
             elif form == "PULSE":
                 val = 1.0 if f < width else 0.0

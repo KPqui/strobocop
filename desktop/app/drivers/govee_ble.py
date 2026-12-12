@@ -331,7 +331,7 @@ class GoveeBleDriver:
     def __init__(self, fixtures):
         self.bulbs = {f["id"]: _Bulb(f) for f in fixtures}
         named = [b for b in self.bulbs.values() if "fenster" in (b.fx.get("name", "") + " " + b.fx["id"]).lower()]
-        behind = ("behind", "back", "rear", "hinten", "wall")
+        behind = ("behind", "back", "rear", "hinten", "wall", "wand")
         for b in named or [b for b in self.bulbs.values() if b.fx.get("model") == "H600C"
                            and not any(w in (b.fx.get("name", "") + " " + b.fx["id"]).lower() for w in behind)]:
             b.quiet = True

@@ -1178,6 +1178,10 @@ class Engine:
             lamps.append((f["id"], self.lamp_grid(f, rv["bpm"]) <= 0.25, place))
         return lamps
 
+    def lamp_angles(self):
+        """{id: degrees around the listener}: 0 = front middle, left window -40, right window +40, behind 180."""
+        return {fid: (180.0 if place == DIR.BACK else 40.0 * place) for fid, _, place in self.set_lamps()}
+
     def _live_show(self, b, now, pal, best):
         """Live RAVE with one of the five SET MODE directors: sections from AUTO DJ (no beat = break,
         16 bars after the kicks return = drop), motif changes every 8 bars, fader ride from the input level,
@@ -1339,6 +1343,7 @@ class Engine:
         best = {f["id"]: (0.0, (0, 0, 0)) for f in self.fixtures}
         spb = 60 / rv["bpm"]
         kt = getattr(self, "kick_t", None)
+        angles = self.lamp_angles()
         for g in set(grid.values()):
             bg = math.floor(b / g + 1e-6) * g
             if g <= 0.25:
@@ -1365,13 +1370,13 @@ class Engine:
                         m *= 2
                     if m > 1:
                         ly = dict(ly, rate=cyc * m)
-                vals = FXE.layer_values(ly, ids, b if smooth else bg, pal, kick)
+                vals = FXE.layer_values(ly, ids, b if smooth else bg, pal, kick, angles)
                 for fid, (lvl, rgb) in vals.items():
                     if fid in best and grid[fid] == g and lvl >= best[fid][0]:   # HTP: highest level wins
                         if not smooth and ly.get("colour_mode") != "FADE":
                             # colour only switches on the lamp's (slow) colour grid; hits keep the colour they have
                             cg = cgrid[fid]
-                            rgb = FXE.layer_values(ly, [fid] if len(ids) == 1 else ids, math.floor(b / cg + 1e-6) * cg, pal, 0)[fid][1]
+                            rgb = FXE.layer_values(ly, [fid] if len(ids) == 1 else ids, math.floor(b / cg + 1e-6) * cg, pal, 0, angles)[fid][1]
                         best[fid] = (lvl, rgb)
         all_ids = [f["id"] for f in self.fixtures]
         # executors on top

@@ -57,7 +57,7 @@ def order_by_place(cfg):
     A group that still lists the lamps in the order they were added gets the same order."""
     def place(f):
         n = (f.get("name", "") + " " + f.get("id", "")).lower()
-        if any(w in n for w in ("behind", "back", "rear", "hinten", "wall")):
+        if any(w in n for w in ("behind", "back", "rear", "hinten", "wall", "wand")):
             return 3                                     # behind the listener: chases go round the room
         return 0 if "left" in n else 2 if "right" in n else 1 if any(w in n for w in ("middle", "centre", "center", "mid")) else None
     fx = cfg.get("fixtures", [])
@@ -354,7 +354,7 @@ async def ws_handler(request):
     await ws.send_json({"type": "hello", "version": VERSION, "state": ENGINE.state, "config": CFG,
                         "phone_url": f"http://{lan_ip()}:{PORT}/?k={KEY}", "lists": {
                             "motions": E.MOTIONS, "beat_divs": E.BEAT_DIVS, "beat_labels": E.BEAT_LABELS, "ease": E.EASE,
-                            "forms": FXE.FORMS, "colour_modes": FXE.COLOUR_MODES, "dirs": FXE.DIRS,
+                            "forms": FXE.FORMS, "colour_modes": FXE.COLOUR_MODES, "dirs": FXE.DIRS, "spaces": FXE.SPACES,
                             "rates": FXE.RATES, "rate_labels": FXE.RATE_LABELS,
                             "colour_rates": FXE.COLOUR_RATES, "colour_rate_labels": FXE.COLOUR_RATE_LABELS,
                             "presets": FXE.PRESETS, "polys": list(FXE.POLYS), "palettes": FXE.PALETTES, "new_layer": FXE.layer()},
@@ -419,7 +419,7 @@ async def ws_handler(request):
                     for ly in rv["layers"]:
                         if not ly.get("on", True):
                             continue
-                        for fid, (lvl, rgb) in FXE.layer_values(ly, ENGINE.group_ids(ly.get("group")), bt, pal, 0.0).items():
+                        for fid, (lvl, rgb) in FXE.layer_values(ly, ENGINE.group_ids(ly.get("group")), bt, pal, 0.0, ENGINE.lamp_angles()).items():
                             if fid in best and lvl >= best[fid][0]:
                                 best[fid] = (lvl, rgb)
                     for fid, (lvl, rgb) in best.items():

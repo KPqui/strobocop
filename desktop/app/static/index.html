@@ -131,11 +131,11 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
    <div class="card" id="playRave">
     <div class="row"><span class="lbl">LOOKS · <span id="tapHint">TAP = PLAY NOW</span></span>
       <span class="seg" id="tapModes"><button data-tap="0" style="--c:#FF3B30">PLAY NOW</button><button data-tap="1" style="--c:#2EE06A">CUE NEXT</button></span></div>
-    <span class="lbl" style="color:#F2B8A0">SOFT · CUDDLY, SLOW DRIFT</span>
+    <span class="lbl" style="color:#F2B8A0">CALM · NO BEAT, SLOW DRIFT INTO THE DARK AND BACK</span>
     <div class="tiles" id="presetsSoft"></div>
-    <span class="lbl" style="color:#9C86FF">DEEP</span>
+    <span class="lbl" style="color:#9C86FF">GROOVE · MOODY, MOVES WITH THE BEAT</span>
     <div class="tiles" id="presetsDeep"></div>
-    <span class="lbl" style="color:#FF5FA4">DRIVE</span>
+    <span class="lbl" style="color:#FF5FA4">PEAK · HITS FOR DANCING</span>
     <div class="tiles" id="presetsDrive"></div>
     <div class="help" id="presetNote"></div>
     <span class="lbl">COLOURS</span>
@@ -194,7 +194,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
       <div class="nextcard"><span class="lbl" style="color:#2EE06A">▶ NEXT</span><b id="nextName" style="font-size:16px"></b><span class="sw" id="nextSw"></span></div>
      </div>
     </div>
-<div class="row"><span class="lbl" style="color:#9C86FF">DEEP <b id="rotDeep2D">50</b></span><input type="range" id="rotDeep2" min="0" max="100" step="5" aria-label="chance of DEEP vs DRIVE looks in the rotation" style="flex:1;accent-color:#FF5FA4"><span class="lbl" style="color:#FF5FA4"><b id="rotDeep2R">50</b> DRIVE</span></div>
+<div class="row"><span class="lbl" style="color:#9C86FF">CALM+GROOVE <b id="rotDeep2D">50</b></span><input type="range" id="rotDeep2" min="0" max="100" step="5" aria-label="chance of DEEP vs DRIVE looks in the rotation" style="flex:1;accent-color:#FF5FA4"><span class="lbl" style="color:#FF5FA4"><b id="rotDeep2R">50</b> PEAK</span></div>
         <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
      <button class="b" id="oneBtn" title="press on the 1 of a bar: that beat becomes bar 1 of a new phrase" style="min-height:52px;border:2px solid var(--red);color:var(--red);background:transparent;font:900 22px var(--mono)">1</button>
      <button class="b" id="goNow" style="min-height:52px;border:2px solid var(--grn);color:var(--grn);background:transparent;font-size:15px">GO NOW</button></div>
@@ -306,6 +306,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
         <span class="lbl">SHAPE</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edForm"></div>
         <span class="lbl">EVERY</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edRate"></div>
         <span class="lbl">WHICH LAMPS</span><div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edGroup"></div>
+        <span class="lbl" title="ROW: in group order. The others use where each lamp is around you">SPACE · HOW IT MOVES AROUND YOU</span><div class="grid" style="grid-template-columns:repeat(5,1fr)" id="edSpace"></div>
         <div class="grid" style="grid-template-columns:repeat(3,1fr)"><button class="b" id="edChase">CHASE</button><button class="b" id="edWings">WINGS</button><button class="b" id="edOdd">ODD/EVEN</button></div>
         <div class="grid" style="grid-template-columns:repeat(3,1fr)" id="edDir"></div>
         <span class="lbl">BLOCKS · LAMPS MOVING TOGETHER</span><div class="grid" style="grid-template-columns:repeat(4,1fr)" id="edBlocks"></div>
@@ -363,7 +364,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
       <span class="grid" style="grid-template-columns:repeat(5,64px)" id="rotBars"></span>
       <span class="grid" style="grid-template-columns:repeat(2,90px)" id="rotOrder"></span><span id="rotMode" style="display:none"></span></div>
     <div class="row" style="justify-content:flex-start;gap:8px"><span class="lbl" style="color:#35E0FF" title="what moves on at each phrase line">CHANGE</span><span class="grid rotChange" style="grid-template-columns:repeat(4,auto)"></span></div>
-<div class="row"><span class="lbl" style="color:#9C86FF">DEEP <b id="rotDeepD">50</b></span><input type="range" id="rotDeep" min="0" max="100" step="5" aria-label="chance of DEEP vs DRIVE looks in the rotation" style="flex:1;accent-color:#FF5FA4"><span class="lbl" style="color:#FF5FA4"><b id="rotDeepR">50</b> DRIVE</span></div>
+<div class="row"><span class="lbl" style="color:#9C86FF">CALM+GROOVE <b id="rotDeepD">50</b></span><input type="range" id="rotDeep" min="0" max="100" step="5" aria-label="chance of DEEP vs DRIVE looks in the rotation" style="flex:1;accent-color:#FF5FA4"><span class="lbl" style="color:#FF5FA4"><b id="rotDeepR">50</b> PEAK</span></div>
     <span class="help">Each time the rotation moves on, it first rolls DEEP or DRIVE with these odds, then takes the next (or a random) look of that kind from your picks. 75 : 25 = about 3 of 4 changes go to DEEP. It only uses the looks you ticked.</span>
     <span class="help">Tap looks and colours to put them in or take them out (<b style="color:#FFB000">✓ amber</b> = in the rotation, faded = out). <b style="color:#FF3B30">Red</b> = playing now, <b style="color:#2EE06A">green</b> = next. Each tile shows its movement.</span>
     <div style="display:flex;flex-direction:column;gap:8px" id="rotLooks"></div><span class="lbl">COLOURS</span>
@@ -577,11 +578,12 @@ function renderRave(){
   sel = Math.min(sel, Math.max(0, r.layers.length-1));
   const cur = L.presets.find(p => p.name === r.preset);
   $('presetNote').textContent = cur ? cur.name + ': ' + cur.note : 'Your own look (edited in SETUP).';
-  $('presetKind').textContent = cur ? cur.bank : 'CUSTOM';
+  const BANKNAME = p => p.soft ? 'CALM' : p.bank === 'DEEP' ? 'GROOVE' : 'PEAK';
+  $('presetKind').textContent = cur ? BANKNAME(cur) : 'CUSTOM';
   renderRotation();
   if (VIEW === 'setup' && SEC === 'LOOK') {
     lookGrid($('lookPick'), {cls: n => n === r.preset ? 'now' : '', click: (n, i) => send({op:'preset', index:i})});
-    $('lookNote').textContent = cur ? cur.name + ' (' + cur.bank + '): ' + cur.note + ' Pick a look above, then shape it below.' : 'Your own look. Pick a look above to start from it.';
+    $('lookNote').textContent = cur ? cur.name + ' (' + BANKNAME(cur) + '): ' + cur.note + ' Pick a look above, then shape it below.' : 'Your own look. Pick a look above to start from it.';
   }
   $('palettes').innerHTML = '';
   r.palettes.forEach((p,i) => { const b = document.createElement('button'); b.className = 'pal' + (i === r.palette % r.palettes.length ? ' now' : '');
@@ -627,6 +629,7 @@ function renderRave(){
   $('edGridNote').textContent = 'SLOWEST LAMP: ' + gl + ' STEPS';
   [...$('edRate').children].forEach((b,i) => { const step = ly.per_lamp ? L.rates[i] : L.rates[i] / 2; if (step < slow) { b.style.opacity = .4; b.title = 'faster than your lamps can follow: they will skip steps'; } });
   buttons($('edDir'), L.dirs, L.dirs.indexOf(ly.dir), i => Q('dir', L.dirs[i]), ac);
+  buttons($('edSpace'), L.spaces || ['ROW'], (L.spaces || ['ROW']).indexOf(ly.space || 'ROW'), i => Q('space', L.spaces[i]), ac);
   buttons($('edBlocks'), ['1','2','3','4'], (ly.blocks||1)-1, i => Q('blocks', i+1), ac);
   const tg = (id, on, txt) => { const b = $(id); b.textContent = txt + (on ? 'ON' : 'OFF'); b.style.background = on ? ac : ''; b.style.color = on ? '#050607' : ''; };
   tg('edChase', ly.per_lamp, 'CHASE STEP: '); tg('edWings', ly.wings, 'WINGS: '); tg('edOdd', ly.odd_even, 'ODD/EVEN: ');
@@ -962,24 +965,38 @@ function placeWheel(){
 }
 
 /* ---------- PLAY: look tiles with a moving preview, colours, now / next ---------- */
+const BACKW = ['behind','back','rear','hinten','wall','wand'];
+function lampAngles(){   // like the engine: left window -40, middle 0, right window +40, behind 180
+  const fx = CFG.fixtures, nm = f => ((f.name || '') + ' ' + f.id).toLowerCase();
+  const front = fx.filter(f => !BACKW.some(w => nm(f).includes(w))), nf = front.length;
+  return fx.map(f => { const n = nm(f); if (BACKW.some(w => n.includes(w))) return 180;
+    if (n.includes('left')) return -40; if (n.includes('right')) return 40; if (/middle|centre|center|mid/.test(n)) return 0;
+    const k = front.indexOf(f); return nf > 1 ? -40 + 80 * k / (nf - 1) : 0; });
+}
+function spacePos(sp, a){ a = ((a + 180) % 360 + 360) % 360 - 180;
+  if (sp === 'AROUND') return (((a + 40) % 360) + 360) % 360 / 360; if (sp === 'FRONT/BACK') return Math.abs(a) > 90 ? 0.5 : 0;
+  if (sp === 'SIDES') return 0.5 + 0.5 * Math.sin(a * Math.PI / 180); if (sp === 'FROM FRONT') return Math.abs(a) / 180; return null; }
 function tileDots(p){
   const ly = p.layers[p.layers.length - 1], n = Math.max(1, Math.min(5, CFG.fixtures.length));
+  const ANG = lampAngles(), order = ANG.map((a, i) => [a, i]).sort((x, y) => (x[0] === 180) - (y[0] === 180) || x[0] - y[0]).map(x => x[1]);
   const spb = 60 / (S.rave.bpm || 128), cols = pal().colours;
   const soft = (ly.soft || 0) >= 40, f = ly.form;
   const anim = f === 'HOLD' ? '' : f === 'RANDOM' ? 'kFlick' : (f === 'SINE' || f === 'SWING' || f === 'RAMP UP' || soft) ? 'kWave' : f === 'PULSE' ? 'kGate' : 'kHit';
   const polys = {'2:3':[2,3],'3:4':[3,4],'3:4:5':[3,4,5],'4:5:7':[4,5,7],'3:5:8':[3,5,8]}[ly.poly];
   let html = '';
-  for (let i = 0; i < n; i++) {
+  for (let j = 0; j < n; j++) {
+    const i = order[j] ?? j, sp = (ly.space && ly.space !== 'ROW') ? spacePos(ly.space, ANG[i] ?? 0) : null;
     let dur = (+ly.rate || 1) / (+S.rave.speed || 1) * spb * (polys ? polys[i % polys.length] : 1);
     let delay = (+ly.offset || 0) * spb;
-    if (ly.per_lamp) { dur *= n; delay += i * dur / n; }
+    if (ly.per_lamp) { dur *= n; delay += j * dur / n; }
+    else if (sp !== null) delay += sp * (ly.phase || 0) / 360 * dur;
     else if (ly.wings) delay += Math.abs(i - (n - 1) / 2) / Math.max(1, (n - 1) / 2) * (ly.phase || 0) / 360 * dur;
     else if (ly.odd_even) delay += (i % 2) * dur / 2;
     else if (n > 1) delay += i / (n - 1) * (ly.phase || 0) / 360 * dur;
     if (f === 'RANDOM') delay += ((i * 7919) % 13) / 13 * dur;
     const c = ly.colour_mode === 'SPREAD' ? cols[i % cols.length] : cols[(ly.colour_slot || 0) % cols.length];
     const a = anim ? `animation:${anim} ${Math.max(0.12, dur).toFixed(2)}s ${anim === 'kWave' ? 'ease-in-out' : 'linear'} ${(-delay).toFixed(2)}s infinite;` : 'opacity:.6;';
-    html += `<i style="background:${c};${a}"></i>`;
+    html += (ANG[i] === 180 && n > 1 ? '<b style="width:1px;align-self:stretch;background:#3A444E;margin:0 3px" title="behind you"></b>' : '') + `<i style="background:${c};${a}"></i>`;
   }
   return html;
 }
@@ -996,7 +1013,7 @@ function lookGrid(el, o){   // o: {only, cls(name) -> 'now'|'next'|'in'|'out'|''
     const bank = grp === 'SOFT' ? 'DEEP' : grp;
     if (o.only && o.only !== bank) return;
     const h = document.createElement('span'); h.className = 'lbl'; h.style.color = {SOFT:'#F2B8A0', DEEP:'#9C86FF', DRIVE:'#FF5FA4'}[grp];
-    h.textContent = {SOFT:'SOFT · CUDDLY, SLOW DRIFT (COUNT AS DEEP)', DEEP:'DEEP · MOODY, DRIFTING', DRIVE:'DRIVE · PERCUSSIVE'}[grp]; el.appendChild(h);
+    h.textContent = {SOFT:'CALM · NO BEAT, SLOW DRIFT', DEEP:'GROOVE · MOODY, MOVES WITH THE BEAT', DRIVE:'PEAK · HITS FOR DANCING'}[grp]; el.appendChild(h);
     const g = document.createElement('div'); g.className = 'tiles'; el.appendChild(g);
     L.presets.forEach((p, i) => { if (p.bank !== bank || !!p.soft !== (grp === 'SOFT')) return;
       const b = document.createElement('button'); b.className = 'tile ' + (o.cls ? o.cls(p.name) : ''); b.title = p.note;

@@ -315,8 +315,10 @@ class Score:
         story = self.ch.story_name
         motif = DIR.motif_for(story, lab, block, max(0, k))
         pol = (DIR.DIRECTORS.get(story) or {}).get("fast_kick")
-        order = sorted(range(len(lamps)), key=lambda i: lamps[i][2])
-        n = len(lamps)
+        # front lamps (left .. right) play the motif; a lamp behind the listener follows the director's back idea
+        order = sorted([i for i in range(len(lamps)) if lamps[i][2] != DIR.BACK], key=lambda i: lamps[i][2])
+        n = len(order) or 1
+        order += [i for i in range(len(lamps)) if lamps[i][2] == DIR.BACK]
         c = {"t": t, "b": b, "spb": spb, "ride": ride, "u": u, "s0": s0, "n": n, "onset": self.onset_at(t),
              "allfast": all(x[1] for x in lamps)}
         # peaks, drop flip (opposite of the held break colour), shared by all directors
@@ -339,7 +341,10 @@ class Score:
         for rank, i in enumerate(order):
             fid, fast, place = lamps[i]
             pos = (place + 1) / 2
-            m, cp = motif(c, (rank, place, pos, fast))
+            if place == DIR.BACK:
+                m, cp = DIR.back_light(story, motif, c, n, fast)
+            else:
+                m, cp = motif(c, (rank, place, pos, fast))
             m = max(0.0, m) ** (0.55 + 1.6 * punch)            # PUNCH: deeper gaps, harder shapes; FLOW: softer, fuller
             if isinstance(cp, tuple):
                 col = cp
@@ -372,11 +377,12 @@ class Score:
                 lvl *= 0.55 + 0.45 * kick
             if strobe:
                 if fast:
+                    back = place == DIR.BACK                   # behind: strobes on the other 1/16, front-back ping-pong
                     if flicker:
-                        on = int(t * 16) % 2 == 0
+                        on = (int(t * 16) + back) % 2 == 0
                         col, lvl = (255, 0, 0), (1.0 if on else 0.0)
                     else:
-                        on = int(math.floor(b * 4)) % 2 == 0
+                        on = (int(math.floor(b * 4)) + back) % 2 == 0
                         col, lvl = (255, 255, 255), (1.0 if on else 0.0)
                 else:
                     # slow lamps: half-time strobe (on one beat, off the next), left and right in turn

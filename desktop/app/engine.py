@@ -1165,13 +1165,16 @@ class Engine:
         return b, ch.level_at(tl)
 
     def set_lamps(self):
-        """[(id, fast, place)] for the light score: place -1 left, 0 middle, 1 right."""
+        """[(id, fast, place)] for the light score: place -1 left, 0 middle, 1 right, DIR.BACK = behind the listener."""
         n, rv = len(self.fixtures), self.state["rave"]
         lamps = []
         for i, f in enumerate(self.fixtures):
             nm = (f.get("name", "") + " " + f.get("id", "")).lower()
-            place = -1 if "left" in nm else 1 if "right" in nm else 0 if any(w in nm for w in ("middle", "centre", "center", "mid")) \
-                else (2 * i / (n - 1) - 1 if n > 1 else 0)
+            front = [g for g in self.fixtures if not DIR.is_back(g.get("name", "") + " " + g.get("id", ""))]
+            k = front.index(f) if f in front else 0
+            nf = len(front)
+            place = DIR.BACK if DIR.is_back(nm) else -1 if "left" in nm else 1 if "right" in nm \
+                else 0 if any(w in nm for w in ("middle", "centre", "center", "mid")) else (2 * k / (nf - 1) - 1 if nf > 1 else 0)
             lamps.append((f["id"], self.lamp_grid(f, rv["bpm"]) <= 0.25, place))
         return lamps
 
@@ -1215,8 +1218,13 @@ class Engine:
         pol = DIR.DIRECTORS[story].get("fast_kick")
         kt = getattr(self, "kick_t", None)
         kick = math.exp(-max(0.0, now - kt) / 0.16) if kt and now >= kt else 0.0
-        for rank, (fid, fast, place) in enumerate(sorted(lamps, key=lambda x: x[2])):
-            m, cp = motif(c, (rank, place, (place + 1) / 2, fast))
+        front = sorted([x for x in lamps if x[2] != DIR.BACK], key=lambda x: x[2])
+        c["n"] = len(front) or 1
+        for rank, (fid, fast, place) in enumerate(front + [x for x in lamps if x[2] == DIR.BACK]):
+            if place == DIR.BACK:
+                m, cp = DIR.back_light(story, motif, c, len(front), fast)
+            else:
+                m, cp = motif(c, (rank, place, (place + 1) / 2, fast))
             m = max(0.0, m) ** (0.55 + 1.6 * punch)
             if isinstance(cp, tuple):
                 col = cp

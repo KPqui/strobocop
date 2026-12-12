@@ -57,6 +57,8 @@ def order_by_place(cfg):
     A group that still lists the lamps in the order they were added gets the same order."""
     def place(f):
         n = (f.get("name", "") + " " + f.get("id", "")).lower()
+        if any(w in n for w in ("behind", "back", "rear", "hinten", "wall")):
+            return 3                                     # behind the listener: chases go round the room
         return 0 if "left" in n else 2 if "right" in n else 1 if any(w in n for w in ("middle", "centre", "center", "mid")) else None
     fx = cfg.get("fixtures", [])
     if all(place(f) is not None for f in fx):

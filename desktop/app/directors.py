@@ -266,6 +266,7 @@ DIRECTORS = {
         "build": [build_speedup],
         "intro": [nd_dark_road], "outro": [nd_dark_road],
         "fast_kick": "drop",            # when the fast lamp may pump on the kick
+        "back": {"pos": 1.35, "lag": 0.5, "gain": 0.8, "cp": 1.0, "why": "the car has passed: its light reaches the wall behind you half a beat later, as a red tail"},
     },
     "EMBERS": {
         "idea": "Fire. No chases at all: every lamp flickers like a flame, the music makes the fire bigger; drops flare white-hot.",
@@ -275,6 +276,7 @@ DIRECTORS = {
         "build": [em_flame],
         "intro": [em_embers], "outro": [em_embers],
         "fast_kick": None,
+        "back": {"pos": 0.5, "lag": 0.0, "gain": 0.55, "cp": 0.0, "why": "the glow of the fire on the wall behind you: same flame, lower and warmer"},
     },
     "DEEP SEA": {
         "idea": "Water. Slow waves roll across the room; on drops ripples spread from the middle and single creatures glow.",
@@ -284,6 +286,7 @@ DIRECTORS = {
         "build": [build_speedup],
         "intro": [ds_abyss], "outro": [ds_tide],
         "fast_kick": None,
+        "back": {"pos": -0.35, "lag": 0.0, "gain": 0.75, "cp": None, "why": "waves arrive from behind first and roll over you to the windows"},
     },
     "CATHEDRAL": {
         "idea": "Ritual. Symmetry, call and response between the lamps, slow processions; drops open white from the middle.",
@@ -293,6 +296,7 @@ DIRECTORS = {
         "build": [build_accumulate],
         "intro": [ca_vigil], "outro": [ca_vigil],
         "fast_kick": None,
+        "back": {"pos": 0.5, "lag": 1.0, "gain": 0.85, "cp": None, "why": "call and response: the front calls, the wall behind answers one beat later"},
     },
     "POLAR NIGHT": {
         "idea": "Aurora. Each lamp a different colour, curtains drift across the room; drops are magnetic storms jumping between lamps.",
@@ -302,6 +306,7 @@ DIRECTORS = {
         "build": [pn_accumulate],
         "intro": [pn_still], "outro": [pn_curtain],
         "fast_kick": "drop",
+        "back": {"pos": 1.4, "lag": 0.0, "gain": 0.8, "cp": None, "why": "the aurora curtain keeps drifting past the right window over to the wall behind you"},
     },
 }
 
@@ -310,3 +315,27 @@ def motif_for(story, label, block, sec_index):
     d = DIRECTORS.get(story) or DIRECTORS["NIGHT DRIVE"]
     pool = d.get(label) or d["groove"]
     return pool[(block + sec_index) % len(pool)]
+
+
+# ---------------- the lamp behind the listener ----------------
+BACK = 2          # place value of a lamp behind the listener (front lamps: -1 left .. 1 right)
+BACK_WORDS = ("behind", "back", "rear", "hinten", "wall")
+
+
+def is_back(name):
+    n = (name or "").lower()
+    return any(w in n for w in BACK_WORDS)
+
+
+def back_light(story, motif, c, n_front, fast):
+    """What the lamp behind the listener does: the same motif as the front, seen from the room's depth.
+    Each director decides how (DIRECTORS[story]["back"]): an echo, a glow, an answer, a wave that comes from behind."""
+    sp = (DIRECTORS.get(story) or {}).get("back") or {"pos": 0.5, "lag": 0.5, "gain": 0.7, "cp": None}
+    cc = dict(c)
+    if sp["lag"]:
+        cc["b"] = c["b"] - sp["lag"]
+        cc["t"] = c["t"] - sp["lag"] * c["spb"]
+    m, cp = motif(cc, (n_front, 0.0, sp["pos"], fast))
+    if sp.get("cp") is not None and not isinstance(cp, tuple):
+        cp = 0.6 * sp["cp"] + 0.4 * cp
+    return max(0.0, m) * sp["gain"], cp

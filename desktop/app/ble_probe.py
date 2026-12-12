@@ -75,8 +75,18 @@ async def main():
     if not bulbs:
         print("No Govee bulbs found. Is Bluetooth on, are the lamps powered, and is the Govee app closed?")
         return
+    # lamps already in fixtures.json are kept exactly as they are (names, delays, speeds, groups);
+    # only new bulbs are tested and added
+    fpath = DATA / "fixtures.json"
+    old = json.loads(fpath.read_text(encoding="utf-8")) if fpath.exists() else None
+    known = {f.get("address", "").upper() for f in (old or {}).get("fixtures", [])}
     for d, m in bulbs:
-        print(" found:", m, d.address)
+        print(" found:", m, d.address, "(already set up, kept as it is)" if d.address.upper() in known else "(NEW)")
+    bulbs = [(d, m) for d, m in bulbs if d.address.upper() not in known]
+    if not bulbs:
+        print("No new bulb found. Is the new lamp switched on and NOT connected to the Govee app? (Close the app.)")
+        return
+    print("\nTip: name a lamp behind you with the word BEHIND in it (e.g. 'Behind'), so the shows know where it is.")
     results = []
     for d, m in bulbs:
         try:
@@ -92,9 +102,24 @@ async def main():
         return
     DATA.mkdir(exist_ok=True)
     fixtures = []
+    taken = {f["id"] for f in (old or {}).get("fixtures", [])}
     for i, r in enumerate(ok):
         fid = re.sub(r"[^a-z0-9]+", "_", r["name"].lower()).strip("_") or f"lamp{i + 1}"
+        while fid in taken:
+            fid += "_2"
+        taken.add(fid)
         fixtures.append({"id": fid, "name": r["name"], "model": r["model"], "address": r["address"], "color_cmd": r["color_cmd"]})
+    if old:                                           # add to the existing setup: groups get the new lamps too
+        old["fixtures"] += fixtures
+        groups = old.setdefault("groups", {})
+        for f in fixtures:
+            for g in groups.values():
+                if g.get("name") in ("ALL", f["model"]):
+                    g.setdefault("fixtures", []).append(f["id"])
+        fpath.write_text(json.dumps(old, indent=2), encoding="utf-8")
+        print(f"\nAdded {len(fixtures)} lamp(s) to {fpath}; your other lamps were not changed.")
+        print("Quit STROBOCOP (tray icon > Quit) and start it again: it then drives the new lamp too.")
+        return
     by_model = {}
     for f in fixtures:
         by_model.setdefault(f["model"], []).append(f["id"])

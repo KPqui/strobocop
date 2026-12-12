@@ -86,6 +86,17 @@ def _speed_up(client):
         return False
 
 
+def _link_interval(client):
+    """The Bluetooth connection interval Windows actually agreed with this bulb, in ms (None if unknown).
+    A command waits up to one interval for its radio slot, so this is the part of the delay that can
+    differ after every reconnect (7.5 ms fast link vs 30-50 ms default)."""
+    try:
+        cp = client._backend._requester.get_connection_parameters()
+        return round(cp.connection_interval * 1.25, 2)
+    except Exception:
+        return None
+
+
 class _Bulb:
     def delay_ms(self):
         dms = self.fx.get("delay_ms")
@@ -131,6 +142,7 @@ class _Bulb:
         self.sent_count = 0
         self.status = "offline"
         self.quiet = False        # see QUIET_UNTIL
+        self.link_ms = None
 
     async def run(self):
         from bleak import BleakClient
@@ -143,7 +155,10 @@ class _Bulb:
                 self.status = "connecting"
                 async with BleakClient(addr, timeout=15) as c:
                     fast_link = self.fast_link = _speed_up(c)
-                    self.status = "online" + (" · fast link" if fast_link else "")
+                    await asyncio.sleep(1.0)                  # let Windows settle the new link timing
+                    self.link_ms = _link_interval(c)
+                    self.status = "online" + (" · fast link" if fast_link else "") + (f" · {self.link_ms:g} ms link" if self.link_ms else "")
+                    print(time.strftime("%H:%M:%S"), self.fx.get("name", self.fx["id"]), "connected:", self.status, flush=True)
                     sent_col, sent_bri, sent_fast, is_on = None, None, None, None
                     last = 0.0
                     batch_t = 0.0
@@ -333,7 +348,8 @@ class GoveeBleDriver:
         for k, b in self.bulbs.items():
             xs = sorted(b.hit_lags)
             if xs:
-                out[k] = {"med": round(1000 * xs[len(xs) // 2]), "max": round(1000 * xs[-1]), "n": len(xs), "fast_link": b.fast_link}
+                out[k] = {"med": round(1000 * xs[len(xs) // 2]), "max": round(1000 * xs[-1]), "n": len(xs), "fast_link": b.fast_link,
+                          "link_ms": b.link_ms}
         return out
 
     def latency(self):

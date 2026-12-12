@@ -1342,7 +1342,7 @@ function setFrame(m){
   if (ZV.follow && ZV.t1 - ZV.t0 < sm.duration - 1 && (t > ZV.t1 - (ZV.t1 - ZV.t0) * 0.1 || t < ZV.t0)) { const w = ZV.t1 - ZV.t0; zSet(t - w * 0.25, t + w * 0.75); }
   else zPlan();
   { const hl = m.hitlag || {}, ks = Object.keys(hl);
-    $('hitInfo').textContent = ks.length ? 'HITS LEAVE THE PC: ' + ks.map(k => (CFG.fixtures.find(f => f.id === k) || {name:k}).name + ' ' + hl[k].med + ' ms (worst ' + hl[k].max + ')' + (hl[k].fast_link ? '' : ' · SLOW BLUETOOTH LINK')).join(' · ') : ''; }
+    $('hitInfo').textContent = ks.length ? 'HITS LEAVE THE PC: ' + ks.map(k => (CFG.fixtures.find(f => f.id === k) || {name:k}).name + ' ' + hl[k].med + ' ms (worst ' + hl[k].max + ')' + (hl[k].link_ms ? ' · radio slot every ' + hl[k].link_ms + ' ms' : '') + (hl[k].fast_link ? '' : ' · SLOW BLUETOOTH LINK')).join(' · ') : ''; }
   const sy = m.sync; $('scOn').textContent = sy ? 'STOP' : 'START'; $('scOn').style.background = sy ? '#FFB000' : '';
   $('scStep').textContent = sy ? 'STEP ' + sy.step + ' MS' : '';
   document.querySelectorAll('[data-scdiv]').forEach(b => b.style.background = (sy && +b.dataset.scdiv === sy.div) ? '#35E0FF33' : '');

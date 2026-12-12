@@ -808,8 +808,8 @@ class Engine:
 
     def _keep_on(self, out):
         """KEEP ON (per lamp, e.g. the lamp over the DJ setup): the lamp keeps playing its program (strobes,
-        chases, dark beats all stay), but it is never left darker than keep_on % for more than about a second:
-        after 1 s below that level it fades up (0.5 s) to the level in the current, or last, colour, until the
+        chases, dim moments and short blackouts all stay), but it is never left INVISIBLE for more than about a
+        second: after 1 s of (near) total darkness it fades up (0.5 s) to the level in the current, or last, colour, until the
         program brings it back up. Not while SUNDOWN has taken over (bedtime off stays off) and not in blackout."""
         if self.sundown_w >= 0.5:
             return out
@@ -826,8 +826,8 @@ class Engine:
             mx = max(c)
             if mx >= 12:
                 mem[fid] = tuple(x / mx for x in c)       # remember the colour (shape, not level)
-            if mx >= 255 * k:
-                since.pop(fid, None)                     # the program is bright enough by itself
+            if mx >= 10:                                 # visible at all (about 4 %): the program plays untouched,
+                since.pop(fid, None)                     # dim moments included; only total darkness counts
                 continue
             t0 = since.setdefault(fid, now)
             u = min(1.0, max(0.0, (now - t0 - 1.0) / 0.5))   # dark beats under a second pass untouched

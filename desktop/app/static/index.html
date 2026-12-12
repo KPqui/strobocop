@@ -82,6 +82,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 #phone{font:12px var(--mono);color:var(--mu);word-break:break-all}
 .tri{width:100%;max-width:300px;margin:0 auto;display:block;touch-action:none;cursor:crosshair}
 .keepB{font:700 10px var(--mono);padding:3px 6px;margin-top:4px;background:transparent;color:#7d8794;border:1px solid #3a424c;cursor:pointer}
+.keepS{width:90px;accent-color:#FFB000;margin-top:4px}.keepV{font:10px var(--mono);color:#7d8794}
 .keepB.on{color:#FFB000;border-color:#FFB000}
 </style>
 </head>
@@ -680,9 +681,9 @@ function renderDelays(){
     const g = lampGrid(f), gl = {0.25:'1/16',0.5:'1/8',1:'1/4',2:'1/2',4:'1 BAR'}[g];
     r.innerHTML = `<div class="row"><span>${f.name} <span class="mu">${f.model || ''}</span></span><span>delay <input type="number" min="0" max="400" step="10" value="${f.delay_ms ?? (f.model === 'H600C' ? 150 : 0)}" style="width:64px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> ms</span></div>
       <div class="grid" style="grid-template-columns:repeat(6,1fr)" data-hz></div>
-      <label class="row" style="justify-content:flex-start;gap:8px;cursor:pointer"><input type="checkbox" data-keep ${f.keep_on ? 'checked' : ''}> KEEP ON · never below <input type="number" data-keepv min="5" max="100" step="5" value="${f.keep_on || f.keep_level || 25}" style="width:56px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> % (e.g. light over the DJ setup)</label>
+      <label class="row" style="justify-content:flex-start;gap:8px;cursor:pointer"><input type="checkbox" data-keep ${f.keep_on ? 'checked' : ''}> KEEP ON · never below <input type="number" data-keepv min="1" max="100" step="5" value="${f.keep_on || f.keep_level || 25}" style="width:56px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> % (e.g. light over the DJ setup)</label>
       <span class="mu" style="font:11px var(--mono)">hits clean up to ${lampHz(f)}/s · colour changes ~1/s → at ${S.rave.bpm} BPM hits every ${gl} note</span>`;
-    const kv = () => Math.max(5, Math.min(100, +r.querySelector('[data-keepv]').value || 25));
+    const kv = () => Math.max(1, Math.min(100, +r.querySelector('[data-keepv]').value || 25));
     r.querySelector('[data-keep]').onchange = e => { f.keep_on = e.target.checked ? kv() : 0; send({op:'fixture', id:f.id, keep_on:f.keep_on}); };
     r.querySelector('[data-keepv]').onchange = () => { if (r.querySelector('[data-keep]').checked) { f.keep_on = kv(); send({op:'fixture', id:f.id, keep_on:f.keep_on}); } };
     r.querySelector('input').onchange = e => { f.delay_ms = Math.max(0, Math.min(400, +e.target.value || 0)); send({op:'fixture', id:f.id, delay_ms:f.delay_ms}); };
@@ -887,10 +888,14 @@ function renderDirect(){
 }
 
 function buildStatic(){
-  $('stage').innerHTML = CFG.fixtures.map(f => `<div class="fx"><i id="fx_${f.id}"></i><span style="color:#E8EEF2">${f.name}</span><span id="st_${f.id}" style="font-size:10px"></span><button class="keepB" data-keep="${f.id}" title="KEEP ON: this lamp never goes below its minimum (set in SETUP › LAMPS, default 25%), in its current or last colour">KEEP ${f.keep_on ? 'ON' : 'OFF'}</button></div>`).join('');
+  $('stage').innerHTML = CFG.fixtures.map(f => `<div class="fx"><i id="fx_${f.id}"></i><span style="color:#E8EEF2">${f.name}</span><span id="st_${f.id}" style="font-size:10px"></span><button class="keepB" data-keep="${f.id}" title="KEEP ON: this lamp never goes below its minimum (set in SETUP › LAMPS, default 25%), in its current or last colour">KEEP ${f.keep_on ? 'ON' : 'OFF'}</button><input type="range" class="keepS" data-keeps="${f.id}" min="1" max="60" step="1" value="${f.keep_on || f.keep_level || 25}" aria-label="minimum brightness of ${f.name}"><span class="keepV" id="kv_${f.id}">${f.keep_on || f.keep_level || 25}%</span></div>`).join('');
+  document.querySelectorAll('#stage .keepS').forEach(sl => { const id = sl.dataset.keeps;
+    sl.oninput = () => { $('kv_' + id).textContent = sl.value + '%'; };
+    sl.onchange = () => { const f = CFG.fixtures.find(x => x.id === id); const v = +sl.value; f.keep_level = v;
+      if (f.keep_on) { f.keep_on = v; send({op:'fixture', id, keep_on:v}); } else send({op:'fixture', id, keep_level:v}); }; });
   document.querySelectorAll('#stage .keepB').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep);
     b.classList.toggle('on', !!f.keep_on);
-    b.onclick = () => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep); f.keep_on = f.keep_on ? 0 : (f.keep_level || 25);
+    b.onclick = () => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep); const sl = document.querySelector(`#stage [data-keeps="${f.id}"]`); f.keep_on = f.keep_on ? 0 : (sl ? +sl.value : (f.keep_level || 25));
       b.classList.toggle('on', !!f.keep_on); b.textContent = 'KEEP ' + (f.keep_on ? 'ON' : 'OFF'); send({op:'fixture', id:f.id, keep_on:f.keep_on}); }; });
   const ex = [['STAB','#FF2E88','1-beat hit'],['STROBE','#F2F6FA','on/off: 1/16 strobe'],['BUILD','#FFB000','on/off: 8-bar riser, then DROP'],['DROP','#FF2E88','big hit + next colour'],['FILL','#2EE06A','fill into the next 1 (the look\'s own fill)'],
     ['NEXT COLOUR','#35E0FF','move every layer one palette colour on'],['FREEZE','#7A5CFF','on/off: hold the picture'],['WHITE HIT','#F2F6FA','short white flash'],['BLACKOUT','#FF4A3D','on/off: all dark']];
@@ -1244,7 +1249,7 @@ function connect(){
     if (m.type && m.type.startsWith('set_')) { setMsg(m); return; }
     if (m.type === 'frame') setFrame(m);
     if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; if (['localhost','127.0.0.1'].includes(location.hostname)) $('qr').src = '/qr.svg?' + Date.now(); else $('qr').style.display = 'none'; buildStatic(); render(); }
-    else if (m.type === 'config') { CFG = m.config; document.querySelectorAll('#stage .keepB').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep) || {}; b.classList.toggle('on', !!f.keep_on); b.textContent = 'KEEP ' + (f.keep_on ? 'ON' : 'OFF'); }); render(); }
+    else if (m.type === 'config') { CFG = m.config; document.querySelectorAll('#stage .keepB').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep) || {}; b.classList.toggle('on', !!f.keep_on); b.textContent = 'KEEP ' + (f.keep_on ? 'ON' : 'OFF'); }); document.querySelectorAll('#stage .keepS').forEach(sl => { const f = CFG.fixtures.find(x => x.id === sl.dataset.keeps) || {}; if (document.activeElement !== sl) { sl.value = f.keep_on || f.keep_level || 25; $('kv_' + sl.dataset.keeps).textContent = sl.value + '%'; } }); render(); }
     else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }
     else if (m.type === 'source') { AUDIO.source = m.source; S.audio = m.audio; render(); }
     else if (m.type === 'state') { S = m.state; render(); }

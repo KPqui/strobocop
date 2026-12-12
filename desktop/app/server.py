@@ -604,6 +604,8 @@ async def ws_handler(request):
                     patch["delay_ms"] = max(0, min(400, int(m["delay_ms"])))
                 if "max_hz" in m:
                     patch["max_hz"] = max(0.5, min(12.0, float(m["max_hz"])))
+                if "keep_level" in m:
+                    patch["keep_level"] = max(1, min(100, int(m["keep_level"])))
                 if "keep_on" in m:                    # KEEP ON: minimum brightness in %, 0 = off
                     patch["keep_on"] = max(0, min(100, int(m["keep_on"])))
                     if patch["keep_on"]:

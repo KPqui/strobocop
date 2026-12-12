@@ -223,7 +223,8 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <div class="row"><span class="lbl" style="color:#35E0FF" title="what the rotation changes at each phrase line">CHANGE</span><span class="rotChange" style="display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;flex:1;margin-left:10px"></span></div>
     <div class="row"><span class="lbl" title="every look plays slower or faster than the music; bars, phrases and drops stay on the music">SPEED</span><span id="speedBtns" style="display:flex;gap:6px"></span></div>
     <div class="row" style="flex-wrap:wrap;gap:6px"><span class="lbl" title="hue morphing on top of any look and in SET MODE">PSYCHEDELIC</span><span id="psyBtns" style="display:flex;gap:6px;flex-wrap:wrap"></span></div>
-    <div class="row" id="psyRow2" style="gap:8px"><span class="lbl" id="psyAmtL">AMOUNT</span><input type="range" id="psyAmt" min="0" max="100" step="5" style="flex:1;accent-color:#B45CFF" aria-label="psychedelic amount"><b id="psyAmtV" style="font:12px var(--mono);min-width:36px">50</b><span id="psyBars" style="display:flex;gap:4px"></span></div>
+    <div class="row" id="psyRow2" style="gap:8px"><span class="lbl" id="psyAmtL">AMOUNT</span><input type="range" id="psyAmt" min="0" max="100" step="5" style="flex:1;min-width:140px;accent-color:#B45CFF" aria-label="psychedelic amount"><b id="psyAmtV" style="font:12px var(--mono);min-width:36px">50</b></div>
+    <div class="row" style="gap:6px"><span class="lbl">CYCLE</span><span id="psyBars" style="display:flex;gap:4px;flex-wrap:wrap"></span></div>
     <div class="mu" id="psyNote" style="font:11px var(--mono)"></div>
     <div class="row"><span class="lbl">KICK</span><div class="meter" style="flex:1;position:relative"><i id="meter"></i><span title="kicks only count right of this line" style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></div><span id="kickLed" title="lights up on every kick" style="width:16px;height:16px;border-radius:50%;background:#1C242C"></span></div>
    </div>
@@ -563,7 +564,7 @@ function renderPsy(r){
   $('psyAmt').onchange = e => put('amount', +e.target.value);
   const BARS = [4,8,16,32];
   buttons($('psyBars'), BARS.map(b => b + ' BARS'), BARS.indexOf(+p.bars), i => put('bars', BARS[i]), '#B45CFF');
-  $('psyBars').style.display = p.mode === 'KICK WALK' ? 'none' : 'flex';
+  $('psyBars').parentElement.style.display = p.mode === 'KICK WALK' ? 'none' : 'flex';
   $('psyNote').textContent = p.on ? PSY_NOTES[p.mode] : '';
 }
 let rotCue = false;   // ROTATION tap mode: false = put in / take out of the bucket, true = cue as next (green)

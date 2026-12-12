@@ -37,6 +37,11 @@ class BeatDetector:
         # The repeat time that fits that pattern best is the tempo; missed or extra kicks barely matter.
         self.onset = collections.deque(maxlen=int(8 * SR / BLOCK))
         self.onset_t = 0.0
+        # beat POSITION (where the 1 and the beats sit) uses only how much louder the bass gets, in amplitude:
+        # the kick is the loudest bass hit, while an offbeat bassline or hi-hat also makes a big *relative* rise
+        # (that pulled the beat onto the offbeat). Same length as onset.
+        self.kick_on = collections.deque(maxlen=int(8 * SR / BLOCK))
+        self.prev_amp = None
         self.cand = None
         self.hist = []
         self.on_phase = None
@@ -71,6 +76,9 @@ class BeatDetector:
                 self.last = now
                 self.on_kick(self.bpm, now)
         f.append(rise)
+        amp = math.sqrt(energy)
+        self.kick_on.append(max(0.0, amp - self.prev_amp) if self.prev_amp is not None and db > -70 else 0.0)
+        self.prev_amp = amp
         # tempo: bass rises plus hats/percussion rises (when the bass is EQ'd out in a mix, the hats still keep time)
         self.ema_b = 0.995 * getattr(self, "ema_b", rise) + 0.005 * rise
         ex = getattr(self, "extra", 0.0)
@@ -118,7 +126,10 @@ class BeatDetector:
                     self.hist.append((round(now, 1), nb))
                     qe.clear()                                       # quick check starts fresh on the new tempo
             if self.bpm and self.on_phase:
-                w = x[-int(4 * SR / BLOCK):] if now < getattr(self, "hold_t", 0.0) else x
+                kx = np.array(self.kick_on)
+                if kx.max(initial=0) <= 0:
+                    kx = x
+                w = kx[-int(4 * SR / BLOCK):] if now < getattr(self, "hold_t", 0.0) else kx
                 self.on_phase(now - beat_offset(w, self.bpm) * BLOCK / SR)
 
     def feed_samples(self, mono, now=None):

@@ -428,10 +428,17 @@ class Engine:
         Pulls the clock onto the beat by itself, so nobody has to press TAP during a set."""
         if self.state["rave"].get("bpm_lock") or self.set_playing():
             return
+        spb = 60 / max(30.0, float(self.state["rave"]["bpm"]))
+        tr = getattr(self, "trim", None)
+        if tr and abs(tr[1] - spb) > spb * 0.02:
+            self.trim = tr = None                    # the tempo changed: the tapped correction no longer applies
+        if tr:
+            when += tr[0] * spb                      # the beats sit where the taps put them, not where the finder says
         b = self.beat_now(when)
         err = b - round(b)
         if abs(err) < 0.45:
             self.beat -= err * 0.2
+        self.auto_when = when - (tr[0] * spb if tr else 0.0)
 
     def tap(self):
         """TAP = 'this is beat one'. Tapping several times also sets the tempo (and switches to MANUAL)."""
@@ -577,12 +584,33 @@ class Engine:
         return last if b - last < grace else last + 4
 
     def mark_one(self, when=None):
-        """The "1" button: the beat nearest to the press becomes beat one of a new phrase.
-        Only the bar position moves; tempo and beat phase keep following the music, so a press
-        that is a little early or late still lands on the right beat."""
-        b = self.beat_now(when)
-        k = round(b)
-        target = math.ceil(k / 64 - 1e-6) * 64
+        """The "1" button. One press: the beat nearest to the press becomes beat one of a new phrase (only
+        the bar position moves). Several presses in a row, like a tap-tempo pedal (on every beat or every 1):
+        the presses also set where the beats sit, and that correction stays until the tempo changes, so an
+        auto-found beat that sat on the offbeat is moved onto the taps for good. The first press is the 1."""
+        when = when or time.monotonic()
+        spb = 60 / max(30.0, float(self.state["rave"]["bpm"]))
+        self.one_taps = [t for t in getattr(self, "one_taps", []) if when - t < 4.5 * 4 * spb] + [when]
+        taps = self.one_taps
+        if len(taps) >= 2:
+            # where the presses fall against the current beat grid (circular mean, in beats)
+            ph = [(self.beat_now(t) % 1.0) for t in taps]
+            self.beat_now(when)
+            ang = [2 * math.pi * x for x in ph]
+            f = math.atan2(sum(math.sin(a) for a in ang), sum(math.cos(a) for a in ang)) / (2 * math.pi)
+            self.beat -= f                                    # beats now land on the presses
+            self.realigned -= f
+            aw = getattr(self, "auto_when", None)
+            if aw is not None:                                # remember it against the automatic beat finder
+                ang = [2 * math.pi * ((t - aw) / spb) for t in taps]
+                tf = math.atan2(sum(math.sin(a) for a in ang), sum(math.cos(a) for a in ang)) / (2 * math.pi)
+                self.trim = (tf, spb)
+            first = self.beat_now(taps[0])
+            self.beat_now(when)
+            k = round(first)
+        else:
+            k = round(self.beat_now(when))
+        target = round(k / 64) * 64 if len(taps) >= 2 else math.ceil(k / 64 - 1e-6) * 64
         self.beat += target - k
         self.realigned += target - k
         rv = self.state["rave"]

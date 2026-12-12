@@ -606,6 +606,8 @@ async def ws_handler(request):
                     patch["max_hz"] = max(0.5, min(12.0, float(m["max_hz"])))
                 if "keep_on" in m:                    # KEEP ON: minimum brightness in %, 0 = off
                     patch["keep_on"] = max(0, min(100, int(m["keep_on"])))
+                    if patch["keep_on"]:
+                        patch["keep_level"] = patch["keep_on"]   # what the PLAY toggle turns it back on to
                 fpath = DATA / "fixtures.json"
                 disk = json.loads(fpath.read_text(encoding="utf-8"))
                 for f in CFG["fixtures"] + disk["fixtures"]:

@@ -1274,7 +1274,7 @@ function connect(){
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
     if (m.type && m.type.startsWith('set_')) { setMsg(m); return; }
-    if (m.type === 'frame') setFrame(m);
+    if (m.type === 'frame') { if (REMOTE && m.setpos) SETA.update(m.setpos); setFrame(m); }
     if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; if (['localhost','127.0.0.1'].includes(location.hostname)) $('qr').src = '/qr.svg?' + Date.now(); else $('qr').style.display = 'none'; buildStatic(); render(); }
     else if (m.type === 'config') { CFG = m.config; document.querySelectorAll('#stage .keepB').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep) || {}; b.classList.toggle('on', !!f.keep_on); b.textContent = 'KEEP ' + (f.keep_on ? 'ON' : 'OFF'); }); document.querySelectorAll('#stage .keepS:not(.trimS)').forEach(sl => { const f = CFG.fixtures.find(x => x.id === sl.dataset.keeps) || {}; if (document.activeElement !== sl) { sl.value = f.keep_on || f.keep_level || 25; $('kv_' + sl.dataset.keeps).textContent = sl.value + '%'; } }); render(); }
     else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }
@@ -1341,6 +1341,10 @@ function setMsg(m){
     $('setRootInfo').textContent = m.nights.length ? 'From ' + m.root : 'No analysed nights found in ' + m.root + ' (Track-ID writes strobocop.json per night).';
     $('setPick').innerHTML = m.nights.map(n => `<option value="${n.id}" ${n.audio ? '' : 'disabled'}>${n.kind.toUpperCase()} · ${n.name}${n.audio ? '' : ' (no audio)'}</option>`).join('');
     const cur = (S.set || {}).night; if (cur) $('setPick').value = cur;
+  } else if (m.type === 'set_cmd') {
+    if (!REMOTE) { const a = SETA; if (m.cmd === 'play') a.play(); else if (m.cmd === 'pause') a.pause(); else if (m.cmd === 'seek' && m.t != null) { a.currentTime = Math.max(0, +m.t); setReport(); } }
+  } else if (m.type === 'toast') {
+    $('setInfo').textContent = m.text;
   } else if (m.type === 'set_plan') {
     if (m.req === ZV.req) ZV.pending = false;
     ZV.plan = m; drawSetBar();
@@ -1348,7 +1352,7 @@ function setMsg(m){
     if (m.error) { $('setInfo').textContent = 'Could not load: ' + m.error; return; }
     SETUI.sum = m.summary; SETUI.night = m.night; $('setDeck').style.display = '';
     $('setInfo').textContent = m.summary.tracks.length + ' TRACKS · ' + m.summary.sections.length + ' SECTIONS · ' + fmtT(m.summary.duration);
-    const a = $('setAudio'); if (!m.keep || !a.src) a.src = m.audio || '';
+    const a = SETA; if (!REMOTE && (!m.keep || !a.src)) a.src = m.audio || '';
     if (!m.keep) { ZV.t0 = 0; ZV.t1 = m.summary.duration; }
     ZV.plan = null; ZV.pending = false;
     const gc = m.summary.grid;
@@ -1405,14 +1409,14 @@ function drawSetBar(){
   g.fillStyle = '#FF2E2E'; for (const cu of sm.cues) if (cu.k === 'STROBE') { g.fillRect(X(cu.t) - 3, 0, 8, 12); if (zoomed) { g.font = '800 18px monospace'; g.fillText('STROBE', X(cu.t) + 8, 46); } }
   if (sm.pal_strip) for (const ps of sm.pal_strip) { if (ps.e < ZV.t0 || ps.t > ZV.t1) continue; g.fillStyle = (palCols(ps.p)[1] || palCols(ps.p)[0] || '#333'); g.fillRect(X(ps.t), (zoomed ? top : H) - 8, Math.max(1, X(ps.e) - X(ps.t)), 8); }
   g.fillStyle = '#FFB000'; for (const tr of sm.tracks) if (tr.start >= ZV.t0 && tr.start <= ZV.t1) g.fillRect(X(tr.start), 0, 3, H);
-  const t = $('setAudio').currentTime || 0; g.fillStyle = '#2EE06A'; g.fillRect(X(t) - 2, 0, 4, H);
+  const t = SETA.currentTime || 0; g.fillStyle = '#2EE06A'; g.fillRect(X(t) - 2, 0, 4, H);
   $('zInfo').textContent = fmtT(ZV.t0) + ' – ' + fmtT(ZV.t1) + ' · ' + (D < 120 ? Math.round(D) + ' s' : fmtT(D)) + ' shown';
   $('zFollow').textContent = 'FOLLOW ' + (ZV.follow ? 'ON' : 'OFF'); $('zFollow').style.background = ZV.follow ? '#2EE06A33' : '';
 }
 function setFrame(m){
   if (VIEW !== 'set' || !SETUI.sum) return;
   $('setLamps').innerHTML = Object.entries(m.rgb || {}).map(([id,col]) => `<i title="${id}" style="width:26px;height:26px;border-radius:50%;background:${col};box-shadow:0 0 14px ${col}"></i>`).join('');
-  const a = $('setAudio'), t = a.currentTime || 0, sm = SETUI.sum;
+  const a = SETA, t = a.currentTime || 0, sm = SETUI.sum;
   $('setTime').textContent = fmtT(t) + ' / ' + fmtT(sm.duration);
   const tr = [...sm.tracks].reverse().find(x => x.start <= t) || sm.tracks[0];
   const se = sm.sections.find(x => x.start <= t && t < x.end);
@@ -1432,9 +1436,21 @@ function setFrame(m){
   const fl = !!(S.set || {}).flicker; $('setFlicker').textContent = fl ? 'ON' : 'OFF'; $('setFlicker').style.background = fl ? '#FF2E2E' : '';
   drawSetBar();
 }
-function setReport(){ const a = $('setAudio'); send({op:'set_pos', t: a.currentTime || 0, playing: !a.paused && !a.ended && !a.seeking && a.readyState >= 3}); }   // buffering after a click = not playing yet
+// The set's audio plays on the PC only. On the phone (a remote) SETA stands in for the player: it shows the PC's
+// position and turns play / pause / jumps into commands for the PC's window.
+const REMOTE = !['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+const SETA = REMOTE ? {
+  pc: {t: 0, at: 0, playing: false}, ended: false, seeking: false, readyState: 4, src: '',
+  get currentTime(){ const p = this.pc; return p.t + (p.playing ? (performance.now() - p.at) / 1000 : 0); },
+  set currentTime(v){ send({op:'set_cmd', cmd:'seek', t:v}); this.pc.t = v; this.pc.at = performance.now(); },
+  get paused(){ return !this.pc.playing; },
+  play(){ send({op:'set_cmd', cmd:'play'}); }, pause(){ send({op:'set_cmd', cmd:'pause'}); },
+  update(sp){ const was = this.pc.playing; this.pc = {t: sp.t, at: performance.now(), playing: sp.playing};
+    if (was !== sp.playing) { const f = sp.playing ? this.onplay : this.onpause; if (f) f(); } }
+} : document.getElementById('setAudio');
+function setReport(){ if (REMOTE) return; const a = SETA; send({op:'set_pos', t: a.currentTime || 0, playing: !a.paused && !a.ended && !a.seeking && a.readyState >= 3}); }   // buffering after a click = not playing yet
 (function(){
-  const a = $('setAudio');
+  const a = SETA;
   $('setRefresh').onclick = () => send({op:'set_list'});
   $('setLoad').onclick = () => { a.pause(); send({op:'set_load', id: $('setPick').value}); };
   $('setPlay').onclick = () => { if (a.paused) a.play(); else a.pause(); };

@@ -170,6 +170,7 @@ DET.on_phase = PHASES.append
 AUDIO = AudioInput(DET)
 KEY = pairing_key()
 CLIENTS = set()
+LOCAL = set()          # websockets of windows on the PC itself (they play the set's audio); the rest are remotes
 _dirty = {"t": 0.0}
 
 
@@ -378,6 +379,9 @@ async def ws_handler(request):
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
     CLIENTS.add(ws)
+    local = (request.remote or "") in ("127.0.0.1", "::1")   # the PC's own window; anything else (the phone) is a remote
+    if local:
+        LOCAL.add(ws)
     await ws.send_json({"type": "hello", "version": VERSION, "state": ENGINE.state, "config": CFG,
                         "phone_url": f"http://{lan_ip()}:{PORT}/?k={KEY}", "lists": {
                             "motions": E.MOTIONS, "beat_divs": E.BEAT_DIVS, "beat_labels": E.BEAT_LABELS, "ease": E.EASE,
@@ -385,7 +389,11 @@ async def ws_handler(request):
                             "rates": FXE.RATES, "rate_labels": FXE.RATE_LABELS,
                             "colour_rates": FXE.COLOUR_RATES, "colour_rate_labels": FXE.COLOUR_RATE_LABELS,
                             "presets": FXE.PRESETS, "polys": list(FXE.POLYS), "palettes": FXE.PALETTES, "new_layer": FXE.layer()},
-                        "source": AUDIO.source, "inputs": list_inputs()})
+                        "source": AUDIO.source, "inputs": list_inputs(), "remote": not local})
+    if getattr(ENGINE, "set", None) and not local:            # a phone joining: show the set the PC has loaded
+        nt = ENGINE.set["night"]
+        await ws.send_json({"type": "set_loaded", "night": nt, "summary": set_summary(), "keep": True,
+                            "audio": "/set/audio?id=" + urllib.parse.quote(nt["id"]) if nt.get("audio") else None})
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -496,8 +504,8 @@ async def ws_handler(request):
                     if night["id"] in (rvl.get("latency_set_by") or {}):
                         rvl["latency_set"] = rvl["latency_set_by"][night["id"]]
                     _dirty["t"] = time.monotonic()
-                    await ws.send_json({"type": "set_loaded", "night": night, "summary": set_summary(),
-                                        "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
+                    await broadcast({"type": "set_loaded", "night": night, "summary": set_summary(),
+                                     "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
                     await broadcast({"type": "state", "state": ENGINE.state})
                 except Exception as ex:
                     await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
@@ -564,7 +572,17 @@ async def ws_handler(request):
                 ENGINE.state.setdefault("set", {})["flicker"] = bool(m.get("on"))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "set_cmd":                     # the phone (remote): play / pause / seek the PC's player
+                live = [c for c in LOCAL if not c.closed]
+                st = getattr(ENGINE, "set", None) or {}
+                own = [c for c in live if id(c) == st.get("owner")]
+                for c in (own or live)[:1]:
+                    await c.send_json({"type": "set_cmd", "cmd": m.get("cmd"), "t": m.get("t")})
+                if not live:
+                    await ws.send_json({"type": "toast", "text": "Open STROBOCOP on the PC: the set plays there"})
             elif op == "set_pos":                     # the page's player: where it is and whether it plays
+                if ws not in LOCAL:
+                    continue                          # a remote (phone) never plays or steers the set
                 if getattr(ENGINE, "set", None):
                     now, t, playing = time.monotonic(), float(m.get("t", 0)), bool(m.get("playing"))
                     st = ENGINE.set
@@ -582,7 +600,8 @@ async def ws_handler(request):
                         ENGINE.arm("rave")
                         st["parked"] = False             # playing the set takes the lamps back
             elif op == "set_park":                    # left the SET page while the set is paused
-                park_set()
+                if ws in LOCAL:                       # the phone changing pages never changes the lamps
+                    park_set()
             elif op == "set_close":
                 ENGINE.set = None
             elif op == "sync_div":                    # SYNC TOOL: flash every 1/8, beat, 2 beats or bar
@@ -689,6 +708,7 @@ async def ws_handler(request):
                 DET.feed_bass(float(m["value"]))
     finally:
         CLIENTS.discard(ws)
+        LOCAL.discard(ws)
     return ws
 
 
@@ -826,6 +846,8 @@ async def show_loop(app):
                                       + (["FILL"] if getattr(ENGINE, "fill_end", None) is not None or ENGINE.filling else []),
                              "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
                              "waiting": ENGINE.state["mode"] if ENGINE.waiting else None,
+                             "setpos": ({"t": round(ENGINE.set_pos(time.monotonic()), 3), "playing": bool(ENGINE.set.get("playing"))}
+                                        if getattr(ENGINE, "set", None) else None),
                              "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None,
                              "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40), "div": getattr(ENGINE, "sync_div", 1.0)} if getattr(ENGINE, "sync_on", False) else None,
                              "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}

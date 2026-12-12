@@ -1084,7 +1084,8 @@ class Engine:
         go = getattr(self, "rot_go", False)
         if nxt is not None and b < nxt and nxt - b <= span and not go:
             cue = ro.get("cue") or {}
-            if not cue.get("manual") and (cue.get("look") not in looks + [None] or cue.get("palette") not in pals + [None]):
+            if not cue.get("manual") and (cue.get("look") not in looks + [None] or cue.get("palette") not in pals + [None]
+                                          or ("mix" in cue and cue["mix"] != self.rot_mix(ro))):   # triangle moved
                 ro["cue"] = None                       # bucket changed: cue again below
             if ro.get("cue"):
                 return
@@ -1108,7 +1109,7 @@ class Engine:
         what = self._what(ro)
         ro["cue"] = {"look": self._pick_look(looks, rv.get("preset"), order, self.rot_mix(ro)) if looks and what != "COLOUR" else None,
                      "palette": self._pick(pals, rv.get("palette"), order) if pals and what != "LOOK" else None,
-                     "what": what, "manual": False}
+                     "what": what, "manual": False, "mix": self.rot_mix(ro)}
         rv["rotate"] = ro
         self.rot_changed = True
 

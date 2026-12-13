@@ -159,6 +159,7 @@ class _Bulb:
                     self.link_ms = _link_interval(c)
                     self.status = "online" + (" · fast link" if fast_link else "") + (f" · {self.link_ms:g} ms link" if self.link_ms else "")
                     print(time.strftime("%H:%M:%S"), self.fx.get("name", self.fx["id"]), "connected:", self.status, flush=True)
+                    con_t, sent0 = time.monotonic(), self.sent_count
                     sent_col, sent_bri, sent_fast, is_on = None, None, None, None
                     last = 0.0
                     batch_t = 0.0
@@ -319,8 +320,12 @@ class _Bulb:
                                 self.after = None
                                 self.offer(rgb, fast, due)
                                 self.changed.set()
+                # the loop ends when the link drops by itself: say so (the E27s kept dropping during shows)
+                dur = time.monotonic() - con_t
+                print(time.strftime("%H:%M:%S"), self.fx.get("name", self.fx["id"]), "link dropped after %.0f s, %.1f packets/s" % (dur, (self.sent_count - sent0) / max(1.0, dur)), flush=True)
             except Exception as ex:  # out of range, bulb off, phone app holding it...
                 self.status = "retrying: " + type(ex).__name__
+                print(time.strftime("%H:%M:%S"), self.fx.get("name", self.fx["id"]), "error:", type(ex).__name__, str(ex)[:120], flush=True)
                 RTT.pop(self.fx["id"], None)
             await asyncio.sleep(3)
 

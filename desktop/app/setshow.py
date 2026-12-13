@@ -57,6 +57,17 @@ def _hue(c):
     return colorsys.rgb_to_hsv(*(x / 255 for x in c))[0]
 
 
+def _accent(cols):
+    """A colour that stands against the palette: its brightest colour turned to the opposite hue, full saturation
+    (blue field -> amber hits, violet -> green-yellow), or white if the palette has no hue."""
+    c = max(cols, key=_lum) if cols else (255, 255, 255)
+    h, s, v = colorsys.rgb_to_hsv(*(x / 255 for x in c))
+    if s < 0.15:
+        return (255, 255, 255)
+    r, g, b = colorsys.hsv_to_rgb((h + 0.5) % 1.0, 0.85, 1.0)
+    return (r * 255, g * 255, b * 255)
+
+
 class Score:
     ACT_ORDER = ("open", "rise", "peak", "release", "close")
 
@@ -93,7 +104,7 @@ class Score:
         arc = [ch.arc_at(self.t0 + i) for i in range(N)]
         amin, amax = min(arc), max(arc)
         self.ceil = [0.72 + 0.28 * (a - amin) / max(1e-6, amax - amin) for a in arc]
-        self.ride = [0.04 + 0.96 * (r ** 2) for r in ride]
+        self.ride = [0.06 + 0.94 * (r ** 1.4) for r in ride]   # (was r**2: grooves sat too dark, little contrast left)
         self.pos = _smooth(pos, 6)
         # --- 20 Hz onset trace for sparkle; per-track threshold ---
         sy = n.get("sync") or {}
@@ -317,7 +328,8 @@ class Score:
         block = int(max(0.0, b - b0) // 32)                   # 8-bar blocks inside the section
         story = self.ch.story_name
         kind, gf = self.groove.at(t)
-        if lab in ("groove", "intro", "outro") or (lab == "drop" and block > 0):
+        grammar = lab in ("groove", "intro", "outro") or (lab == "drop" and block > 0)
+        if grammar:
             # the music decides how the lamps move (groove.py / directors.GRAMMAR); the story keeps the colours.
             # The first 8 bars of a drop stay the director's own signature move.
             motif = DIR.grammar_for(kind, block + max(0, k), lab)
@@ -329,6 +341,7 @@ class Score:
         n = len(order) or 1
         order += [i for i in range(len(lamps)) if lamps[i][2] == DIR.BACK]
         hk, hs, hl = self.groove.hits(t)
+        accent = _accent(cols)
         c = {"t": t, "b": b, "spb": spb, "ride": ride, "u": u, "s0": s0, "n": n, "onset": self.onset_at(t),
              "allfast": all(x[1] for x in lamps), "kick": hk, "snare": hs, "low": hl, "half": bool(gf.get("half")),
              "kind": kind}
@@ -360,9 +373,17 @@ class Score:
             if isinstance(cp, tuple):
                 col = cp
             else:
+                if grammar:
+                    # colour moves on: every 8 bars the field steps on through the palette (not one colour for an act)
+                    cp = (cp + 0.37 * (block + max(0, k))) % 1.0
                 p = max(0.0, min(1.0, cp)) * (len(cols) - 1)
                 q = min(len(cols) - 2, int(p)) if len(cols) > 1 else 0
                 col = _mix(cols[q], cols[q + 1], p - q) if len(cols) > 1 else cols[0]
+            if grammar and fast:
+                # contrast (club practice: hits in a colour against the field): the drums light in the accent
+                hit = max(c["kick"], c["snare"]) if kind in ("BROKEN", "PULSE") else 0.0
+                if hit > 0.05:
+                    col = _mix(col, accent, min(1.0, 1.3 * hit))
             if lab == "break" and self.hold.get(k):
                 col = _mix(col, self.hold[k], 0.6)               # the cloud's held colour (for the drop's flip)
             lvl = m * master

@@ -489,8 +489,10 @@ def gr_hits(c, L):
         if L[1] == BACK:
             return 0.06 + 0.94 * c.get("snare", 0.0), 0.95
         return 0.06 + 0.94 * c.get("kick", 0.0), 0.7
-    lo = c.get("low", 0.5)
-    return 0.08 + 0.7 * max(0.0, lo - 0.35) / 0.65, 0.2 + 0.3 * lo
+    lo = max(0.0, c.get("low", 0.5) - 0.35) / 0.65
+    side = -1 if L[1] < 0 else 1                    # and a slow lean between the windows (4 bars), so they never stand still
+    lean = 0.5 + 0.5 * math.cos(2 * math.pi * per(c, 16) + (0 if side < 0 else math.pi))
+    return 0.06 + 0.45 * lo + 0.4 * lean, 0.15 + 0.3 * lo + 0.4 * lean
 
 
 def gr_swing(c, L):

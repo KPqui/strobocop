@@ -752,10 +752,18 @@ class Engine:
         out = self._frame(now_clock)
         if self.testing():
             return out
-        tr = {f["id"]: float(f.get("trim", 100) or 100) / 100 for f in self.fixtures}
-        if all(v >= 1 for v in tr.values()):
+        # LEVEL (trim) and COLOUR BALANCE (gain, % per red/green/blue): a lamp without a shade, or with a
+        # different shade, shows the same colour warmer or cooler than the others; its balance evens that out
+        g = {}
+        for f in self.fixtures:
+            t = float(f.get("trim", 100) or 100) / 100
+            gn = f.get("gain") or [100, 100, 100]
+            gg = tuple(t * max(0.0, min(100.0, float(x))) / 100 for x in gn[:3])
+            if any(x < 1 for x in gg):
+                g[f["id"]] = gg
+        if not g:
             return out
-        return {k: (tuple(x * tr.get(k, 1.0) for x in v) if tr.get(k, 1.0) < 1 else v) for k, v in out.items()}
+        return {k: (tuple(x * m for x, m in zip(v, g[k])) if k in g else v) for k, v in out.items()}
 
     def _frame(self, now_clock=None):
         s = self.state

@@ -660,6 +660,8 @@ async def ws_handler(request):
                     patch["delay_ms"] = max(0, min(400, int(m["delay_ms"])))
                 if "max_hz" in m:
                     patch["max_hz"] = max(0.5, min(12.0, float(m["max_hz"])))
+                if "gain" in m:                       # COLOUR BALANCE per lamp: [red, green, blue] in %
+                    patch["gain"] = [max(30, min(100, int(x))) for x in list(m["gain"])[:3]]
                 if "trim" in m:                       # LEVEL per lamp: a lamp that is brighter in the room
                     patch["trim"] = max(5, min(100, int(m["trim"])))
                 if "keep_level" in m:

@@ -59,6 +59,8 @@ def default_state():
         "master": 85,
         "snappy": False,          # True = one packet per change (faster, slightly less exact colours when dim)
         "blackout": False,
+        "power": True,            # ON/OFF on PLAY: all lamps (fade out, then the bulbs are switched off)
+        "lamp_off": [],           # ids of single lamps switched off on the PLAY stage
         "sleep": {
             "auto": False,                          # SUNDOWN ACTIVE: takes over the lamps every evening
             "bright": 100,                          # overall brightness of the whole curve, as the eye sees it (10..150 %)
@@ -752,6 +754,7 @@ class Engine:
         out = self._frame(now_clock)
         if self.testing():
             return out
+        out = self._power(out)
         # LEVEL (trim) and COLOUR BALANCE (gain, % per red/green/blue): a lamp without a shade, or with a
         # different shade, shows the same colour warmer or cooler than the others; its balance evens that out
         g = {}
@@ -764,6 +767,27 @@ class Engine:
         if not g:
             return out
         return {k: (tuple(x * m for x, m in zip(v, g[k])) if k in g else v) for k, v in out.items()}
+
+    def _power(self, out):
+        """ON/OFF: all lamps (state power) or single ones (state lamp_off) fade out in 1.5 s and in again in 1 s.
+        Lamps that have faded out completely are reported in self.off_ids, so the driver really switches them off."""
+        s = self.state
+        now = time.monotonic()
+        dt = min(0.25, max(0.0, now - getattr(self, "pw_t", now)))
+        self.pw_t = now
+        env = self.pw_env = getattr(self, "pw_env", {})
+        offs = set(s.get("lamp_off") or [])
+        self.off_ids = set()
+        res = {}
+        for fid, v in out.items():
+            on = s.get("power", True) and fid not in offs
+            e = env.get(fid, 1.0)
+            e = min(1.0, e + dt / 1.0) if on else max(0.0, e - dt / 1.5)
+            env[fid] = e
+            if e <= 0.0:
+                self.off_ids.add(fid)
+            res[fid] = v if e >= 1.0 else tuple(x * e * e for x in v)
+        return res
 
     def _frame(self, now_clock=None):
         s = self.state

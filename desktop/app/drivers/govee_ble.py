@@ -362,13 +362,13 @@ class GoveeBleDriver:
     def latency(self):
         return {k: round(v * 1000) for k, v in RTT.items()}
 
-    async def send(self, frame, fast=False, keep_on=False, unlimited=False):
+    async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=()):
         for fid, rgb in frame.items():
             b = self.bulbs.get(fid)
             if b is None:
                 continue
             rgb = tuple(round(v, 1) for v in rgb)     # keep fractions: slow dim fades step finer
-            b.keep_on = keep_on
+            b.keep_on = keep_on and fid not in off     # ON/OFF: a lamp switched off really gets the power-off command
             b.unlimited = unlimited
             dms = 0 if unlimited else b.delay_ms()
             if dms:

@@ -169,6 +169,7 @@ PHASES = collections.deque(maxlen=4)
 DET.on_phase = PHASES.append
 AUDIO = AudioInput(DET)
 KEY = pairing_key()
+MAIN_LOOP = {}         # the server's event loop (the tray icon's Quit runs in another thread)
 CLIENTS = set()
 LOCAL = set()          # websockets of windows on the PC itself (they play the set's audio); the rest are remotes
 _dirty = {"t": 0.0}
@@ -281,10 +282,27 @@ async def version_handler(request):
     return web.Response(text=VERSION)
 
 
+async def fade_and_exit():
+    """Quitting STROBOCOP: the lamps fade out (1.5 s) and are switched off before the app ends, instead of
+    staying on whatever they showed last. The saved ON/OFF state is kept as it was."""
+    keep = ENGINE.state.get("power", True)
+    ENGINE.state["power"] = False
+    await asyncio.sleep(2.6)
+    ENGINE.state["power"] = keep
+    try:
+        (DATA / "state.json").write_text(json.dumps(ENGINE.state, indent=1), encoding="utf-8")
+    except Exception:
+        pass
+    os._exit(0)
+
+
 async def quit_handler(request):
     if (request.remote or "") not in ("127.0.0.1", "::1"):
         raise web.HTTPForbidden()
-    asyncio.get_running_loop().call_later(0.3, lambda: os._exit(0))
+    if request.query.get("fade") == "1":
+        asyncio.ensure_future(fade_and_exit())
+    else:                                       # a new start stopping the old one: no fade, it takes over at once
+        asyncio.get_running_loop().call_later(0.3, lambda: os._exit(0))
     return web.Response(text="bye")
 
 
@@ -841,7 +859,8 @@ async def show_loop(app):
             await DRIVER.send(frame, fast=h["fast"], keep_on=h["keep_on"], unlimited=True)
         else:
             await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
-                              keep_on=test or (rave and dark != "OFF"), unlimited=test)
+                              keep_on=test or (rave and dark != "OFF"), unlimited=test,
+                              off=getattr(ENGINE, "off_ids", ()))
         n += 1
         if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
             await broadcast({"type": "frame",
@@ -909,7 +928,11 @@ def start_tray():
 
     def quit_all(icon, _item):
         icon.stop()
-        os._exit(0)
+        lp = MAIN_LOOP.get("loop")
+        if lp:
+            lp.call_soon_threadsafe(lambda: asyncio.ensure_future(fade_and_exit()))
+        else:
+            os._exit(0)
     try:
         img = Image.open(APP / "static" / "icon-192.png")
         icon = pystray.Icon("STROBOCOP", img, "STROBOCOP",
@@ -951,6 +974,7 @@ async def on_start(app):
     start_tray()
     if (ENGINE.state.get("vacation") or {}).get("on"):
         E.vacation.keep_awake(True)
+    MAIN_LOOP["loop"] = asyncio.get_running_loop()
     app["loop"] = asyncio.create_task(show_loop(app))
 
 

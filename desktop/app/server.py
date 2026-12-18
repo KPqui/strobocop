@@ -150,7 +150,11 @@ def lan_ips():
         if a[0] == 10:
             return 2
         return 5
-    out = sorted(dict.fromkeys(found), key=rank)
+    from drivers.wiz import lan_ip as best_lan     # the LAN cable first when it is plugged in
+    b = best_lan()
+    if b != "0.0.0.0":
+        found.insert(0, b)
+    out = sorted(dict.fromkeys(found), key=lambda ip: (ip != b, rank(ip)))
     return [ip for ip in out if rank(ip) < 9] or ["127.0.0.1"]
 
 

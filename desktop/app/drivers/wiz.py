@@ -14,7 +14,9 @@ Every setPilot gets an answer; its round trip is shown as the lamp's status and 
 import asyncio
 import collections
 import json
+import os
 import socket
+import subprocess
 import time
 
 PORT = 38899
@@ -23,10 +25,51 @@ MIN_DIM = 10          # the bulbs take dimming 10-100; darker = dimming 10 with 
 OFF_BELOW = 0.5       # brightest channel (0-255) under this = off (or the dimmest glow while keep_on)
 
 
+_ADAPTERS = None
+
+
+def adapters():
+    """[(ipv4, kind, description)] of this PC: kind 'wired', 'wifi' or 'other' (Windows only; elsewhere [])."""
+    global _ADAPTERS
+    if _ADAPTERS is not None:
+        return _ADAPTERS
+    _ADAPTERS = []
+    if os.name != "nt":
+        return _ADAPTERS
+    ps = ("Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { $a = Get-NetAdapter -InterfaceIndex $_.InterfaceIndex "
+          "-ErrorAction SilentlyContinue; if ($a -and $a.Status -eq 'Up') { $_.IPAddress + '|' + $a.PhysicalMediaType + '|' + $a.InterfaceDescription } }")
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=8,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except Exception:
+        return _ADAPTERS
+    for line in out.splitlines():
+        parts = line.strip().split("|", 2)
+        if len(parts) != 3:
+            continue
+        ip, media, desc = parts
+        d = desc.lower()
+        if any(w in d for w in ("proton", "wireguard", "wintun", "tap-", "vpn", "virtual", "hyper-v", "loopback")):
+            kind = "other"
+        elif "802.3" in media:
+            kind = "wired"
+        elif "802.11" in media or "wireless" in d or "wi-fi" in d or "wlan" in d:
+            kind = "wifi"
+        else:
+            kind = "other"
+        _ADAPTERS.append((ip, kind, desc))
+    return _ADAPTERS
+
+
 def lan_ip():
-    """This PC's home-network address (192.168.x first). Sockets are bound to it: with a VPN (Proton) on,
-    Windows sends messages to a single bulb into the VPN tunnel otherwise, where they get lost
-    (broadcasts still went out, so bulbs were found but didn't react)."""
+    """This PC's home-network address: the LAN cable first if it is plugged in, then Wi-Fi (192.168.x first).
+    Sockets are bound to it: with a VPN (Proton) on, Windows sends messages to a single bulb into the VPN tunnel
+    otherwise, where they get lost (broadcasts still went out, so bulbs were found but didn't react)."""
+    home = lambda ip: ip.startswith("192.168.") or (ip.split(".")[0] == "172" and 16 <= int(ip.split(".")[1]) <= 31)
+    for want in ("wired", "wifi"):
+        for ip, kind, _ in adapters():
+            if kind == want and home(ip):
+                return ip
     ips = set()
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
@@ -41,9 +84,8 @@ def lan_ip():
         pass
     finally:
         s.close()
-    home = sorted(ip for ip in ips if ip.startswith("192.168."))
-    other = sorted(ip for ip in ips if ip.split(".")[0] == "172" and 16 <= int(ip.split(".")[1]) <= 31)
-    return (home + other + ["0.0.0.0"])[0]
+    hs = sorted(ip for ip in ips if ip.startswith("192.168.")) + sorted(ip for ip in ips if home(ip) and not ip.startswith("192.168."))
+    return (hs + ["0.0.0.0"])[0]
 
 
 def lan_socket():
@@ -174,7 +216,9 @@ class WizDriver:
     async def start(self):
         loop = asyncio.get_running_loop()
         sock = lan_socket()
-        print(time.strftime("%H:%M:%S"), "WiZ: home network address", sock.getsockname()[0], flush=True)
+        me = sock.getsockname()[0]
+        kind = next((f"{k} ({d})" for ip, k, d in adapters() if ip == me), "")
+        print(time.strftime("%H:%M:%S"), "WiZ: sending from", me, kind, flush=True)
         self.tr, _ = await loop.create_datagram_endpoint(lambda: _Proto(self), sock=sock)
         self.tasks = [asyncio.create_task(self._find())] + [asyncio.create_task(self._run(b)) for b in self.bulbs.values()]
 

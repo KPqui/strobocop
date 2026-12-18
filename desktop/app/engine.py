@@ -949,37 +949,12 @@ class Engine:
         return self.psy.apply(out, cfg, b, self.lamp_angles(), kicks, dt)
 
     def _keep_on(self, out):
-        """KEEP ON (per lamp, e.g. the lamp over the DJ setup): the lamp keeps playing its program (strobes,
-        chases, dim moments and short blackouts all stay), but it is never left INVISIBLE for more than about a
-        second: after 1 s of (near) total darkness it fades up (0.5 s) to the level in the current, or last, colour, until the
-        program brings it back up. Not while SUNDOWN has taken over (bedtime off stays off) and not in blackout."""
+        """KEEP ON (per lamp, e.g. the lamp over the DJ mixer): the lamp never goes below its MIN level, in its
+        current or last colour; whatever the program does above that (hits, chases) stays. KP 2026-12-18: the
+        earlier "only after 1 s of total darkness" gave no usable light at the mixer.
+        Not while SUNDOWN has taken over (bedtime off stays off)."""
         if self.sundown_w >= 0.5:
             return out
-        now = time.monotonic()
-        mem = self.keep_col = getattr(self, "keep_col", {})
-        since = self.keep_dark = getattr(self, "keep_dark", {})
-        for f in self.fixtures:
-            k = float(f.get("keep_on") or 0) / 100
-            fid = f["id"]
-            if k <= 0 or fid not in out:
-                since.pop(fid, None)
-                continue
-            c = out[fid]
-            mx = max(c)
-            if mx >= 12:
-                mem[fid] = tuple(x / mx for x in c)       # remember the colour (shape, not level)
-            if mx >= 10:                                 # visible at all (about 4 %): the program plays untouched,
-                since.pop(fid, None)                     # dim moments included; only total darkness counts
-                continue
-            t0 = since.setdefault(fid, now)
-            u = min(1.0, max(0.0, (now - t0 - 1.0) / 0.5))   # dark beats under a second pass untouched
-            if u <= 0:
-                continue
-            u = u * u * (3 - 2 * u)
-            hue = mem.get(fid) or (1.0, 0.55, 0.25)       # never lit yet: warm white
-            floor = tuple(min(255.0, x * 255 * k) for x in hue)
-            out[fid] = tuple(max(a, a + (b - a) * u) for a, b in zip(c, floor))
-        return out
         mem = self.keep_col = getattr(self, "keep_col", {})
         for f in self.fixtures:
             k = float(f.get("keep_on") or 0) / 100
@@ -991,7 +966,7 @@ class Engine:
             if mx >= 12:
                 mem[fid] = tuple(x / mx for x in c)       # remember the colour (shape, not level)
             if mx < 255 * k:
-                hue = mem.get(fid) or (1.0, 0.55, 0.25)   # never lit yet: warm white
+                hue = tuple(x / mx for x in c) if mx >= 12 else (mem.get(fid) or (1.0, 0.55, 0.25))   # never lit: warm white
                 out[fid] = tuple(min(255.0, x * 255 * k) for x in hue)
         return out
 

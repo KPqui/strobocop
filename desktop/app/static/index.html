@@ -696,7 +696,7 @@ function setLy(i, k, v){ PVkey = ''; set(['rave','layers',i,k], v); if (S.rave.p
 
 /* ---------- groups ---------- */
 function sendGroups(){ send({op:'groups', groups: CFG.groups}); render(); }
-const SPEED_DEF = {H600C:8, H6008:0.5, WIZ:8};
+const SPEED_DEF = {H600C:8, H6008:0.5, WIZ:6};
 function lampHz(f){ return +(f.max_hz || SPEED_DEF[f.model] || 4); }
 function lampGrid(f){ const hz = lampHz(f), bpm = S.rave.bpm; for (const g of [0.25,0.5,1,2,4]) if (g*60/bpm >= 0.85/hz) return g; return 4; }
 $('addWiz').onclick = () => send({op:'add_wiz'});

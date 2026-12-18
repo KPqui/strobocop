@@ -548,12 +548,12 @@ class Engine:
 
     def hit(self, name):
         b = self.beat_now()
-        if name in ("SPEED TEST", "TEST COLOUR", "TEST HIT"):
+        if name in ("SPEED TEST", "TEST COLOUR", "TEST HIT", "TEST DIP"):
             if self.testing():
                 self.test_until = 0                 # pressing again stops it
             else:
                 self.test_t0 = time.monotonic()
-                self.test_kind = "HIT" if name == "TEST HIT" else "COLOUR"
+                self.test_kind = {"TEST HIT": "HIT", "TEST DIP": "DIP"}.get(name, "COLOUR")
                 self.test_until = self.test_t0 + 4 * len(self.TEST_RATES)
         elif name == "FILM TEST":
             if self.testing():
@@ -872,8 +872,11 @@ class Engine:
             return {f["id"]: c for f in self.fixtures}
         if self.testing():                     # steps 1..8 changes a second: shows where each lamp stops keeping up
             ti = self.test_info()
-            flip = int((time.monotonic() - self.test_t0) * ti["rate"]) % 2
-            if self.test_kind == "HIT":
+            ph = (time.monotonic() - self.test_t0) * ti["rate"]
+            flip = int(ph) % 2
+            if self.test_kind == "DIP" and (ph % 1) / ti["rate"] < 0.12:
+                c = (0, 0, 0)                  # DIP: 120 ms black before every colour change (hides the bulb's fade?)
+            elif self.test_kind == "HIT":
                 c = (255, 255, 255) if flip else (0, 0, 0)
             else:
                 c = (255, 0, 0) if flip else (0, 0, 255)

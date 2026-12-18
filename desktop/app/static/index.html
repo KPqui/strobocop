@@ -945,7 +945,7 @@ function renderDirect(){
 }
 
 function buildStatic(){
-  $('stage').innerHTML = CFG.fixtures.map(f => `<div class="fx"><i id="fx_${f.id}"></i><span style="color:#E8EEF2">${f.name}</span><span id="st_${f.id}" style="font-size:10px"></span><button class="keepB pwrB" data-pwr="${f.id}" title="this lamp on / off">⏻ ON</button><button class="keepB" data-keep="${f.id}" title="KEEP ON: this lamp never goes below its minimum (set in SETUP › LAMPS, default 25%), in its current or last colour">KEEP ${f.keep_on ? 'ON' : 'OFF'}</button><input type="range" class="keepS" data-keeps="${f.id}" min="1" max="60" step="1" value="${f.keep_on || f.keep_level || 25}" aria-label="minimum brightness of ${f.name}"><span class="keepV" id="kv_${f.id}">${f.keep_on || f.keep_level || 25}%</span><span class="keepV" style="margin-top:6px;color:#E8EEF2">LEVEL <b id="tv_${f.id}">${f.trim || 100}%</b></span><input type="range" class="keepS trimS" data-trim="${f.id}" min="5" max="100" step="5" value="${f.trim || 100}" style="accent-color:#E8EEF2" aria-label="level of ${f.name}"></div>`).join('');
+  $('stage').innerHTML = CFG.fixtures.map(f => `<div class="fx"><i id="fx_${f.id}"></i><span style="color:#E8EEF2">${f.name}</span><span id="st_${f.id}" style="font-size:10px;display:block;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center"></span><button class="keepB pwrB" data-pwr="${f.id}" title="this lamp on / off">⏻ ON</button><button class="keepB" data-keep="${f.id}" title="KEEP ON: this lamp never goes below its minimum (set in SETUP › LAMPS, default 25%), in its current or last colour">KEEP ${f.keep_on ? 'ON' : 'OFF'}</button><span class="keepV" style="margin-top:4px" title="never darker than this for more than a second (only while KEEP is on)">MIN <b id="kv_${f.id}">${f.keep_on || f.keep_level || 25}%</b></span><input type="range" class="keepS" data-keeps="${f.id}" min="1" max="60" step="1" value="${f.keep_on || f.keep_level || 25}" aria-label="minimum brightness of ${f.name}"><span class="keepV" style="margin-top:6px;color:#E8EEF2" title="how bright this lamp is compared to the others (100% = as the show says)">LEVEL <b id="tv_${f.id}">${f.trim || 100}%</b></span><input type="range" class="keepS trimS" data-trim="${f.id}" min="5" max="100" step="5" value="${f.trim || 100}" style="accent-color:#E8EEF2" aria-label="level of ${f.name}"></div>`).join('');
   document.querySelectorAll('#stage .pwrB').forEach(b => b.onclick = () => {
     const id = b.dataset.pwr, offs = (S.lamp_off || []).slice(), i = offs.indexOf(id);
     if (i < 0) offs.push(id); else offs.splice(i, 1);
@@ -956,7 +956,8 @@ function buildStatic(){
   document.querySelectorAll('#stage .keepS:not(.trimS)').forEach(sl => { const id = sl.dataset.keeps;
     sl.oninput = () => { $('kv_' + id).textContent = sl.value + '%'; };
     sl.onchange = () => { const f = CFG.fixtures.find(x => x.id === id); const v = +sl.value; f.keep_level = v;
-      if (f.keep_on) { f.keep_on = v; send({op:'fixture', id, keep_on:v}); } else send({op:'fixture', id, keep_level:v}); }; });
+      f.keep_on = v; send({op:'fixture', id, keep_on:v});      // moving MIN switches KEEP on
+      const kb = document.querySelector(`#stage .keepB[data-keep="${id}"]`); if (kb) { kb.classList.add('on'); kb.textContent = 'KEEP ON'; } }; });
   document.querySelectorAll('#stage .keepB[data-keep]').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep);
     b.classList.toggle('on', !!f.keep_on);
     b.onclick = () => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep); const sl = document.querySelector(`#stage [data-keeps="${f.id}"]`); f.keep_on = f.keep_on ? 0 : (sl ? +sl.value : (f.keep_level || 25));
@@ -1325,7 +1326,7 @@ function connect(){
     else if (m.type === 'rec_saved') $('recInfo').textContent = m.seconds ? 'Saved ' + m.seconds + ' s to DATA\\last30s.wav. Tell Claude.' : 'Nothing heard yet: is an input on?';
     else if (m.type === 'frame') {
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = `radial-gradient(circle, ${c} 0%, ${c}99 30%, ${c}00 70%)`; } }
-      for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) el.textContent = s; }
+      for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) { const w = String(s).split(' · ')[0]; if (el.textContent !== w) el.textContent = w; el.dataset.s = s; el.title = s; } }
       if (document.activeElement !== $('bpm')) $('bpm').value = (+m.bpm).toFixed(1);
       $('autoState').textContent = m.auto ? m.auto + (m.auto_g < 0.999 ? ' · ' + Math.round(m.auto_g * 100) + '%' : '') : '';
       $('rotLeft').textContent = m.rot_left == null ? '' : 'NEXT IN ' + Math.max(1, Math.ceil(m.rot_left / 4)) + ' BAR' + (Math.ceil(m.rot_left / 4) > 1 ? 'S' : '');
@@ -1362,7 +1363,7 @@ function connect(){
       if (film) { $('filmSec').textContent = m.test.section; $('filmT').textContent = 'T = ' + m.test.t.toFixed(1) + ' S';
         const c0 = Object.values(m.rgb)[0]; $('filmBox').style.background = c0; }
       $('testNow').textContent = film ? '' : m.test ? `NOW ${m.test.rate} CHANGES/S · ${m.test.left} S LEFT · ${m.test.kind === 'HIT' ? 'clean = full white and real black' : m.test.kind === 'DIP' ? 'clean = black, then pure red or pure blue popping in, no purple' : 'clean = pure red and pure blue, no purple'}` : '';
-      for (const [id,ms] of Object.entries(m.lag || {})) { const el = $('st_'+id); if (el) el.textContent += ' · ' + ms + ' ms'; }
+      for (const [id,ms] of Object.entries(m.lag || {})) { const el = $('st_'+id); if (el) el.title = (el.dataset.s || '') + ' · ' + ms + ' ms'; }
       $('link').textContent = on + '/' + Object.keys(m.status||{}).length;
       $('link').style.color = on === Object.keys(m.status||{}).length ? '#2EE06A' : '#FF3B30';
     }

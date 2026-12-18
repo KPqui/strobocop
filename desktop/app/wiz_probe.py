@@ -93,6 +93,14 @@ def main():
             continue
         sysc = one(sock, ip, {"method": "getSystemConfig", "params": {}}).get("result") or {}
         module = sysc.get("moduleName", "?")
+        r = one(sock, ip, {"method": "setPilot", "params": {"state": True, "r": 255, "g": 0, "b": 0, "dimming": 100}})
+        if not r:
+            print("  !! The bulb did not answer the colour command at all.")
+        elif r.get("error") or not (r.get("result") or {}).get("success", True):
+            print("  !! The bulb refused the colour command:", json.dumps(r)[:200])
+            print("     WiZ app > Settings > Security (or Privacy) > 'Allow local communication' must be ON.")
+        else:
+            print("  bulb accepted the colour command:", json.dumps(r)[:120])
         if not sysc:
             print("  !! This bulb answers the search but NOT a direct message from this PC. Usually the VPN:")
             print("     Proton > Settings > 'Allow LAN connections' ON (or pause the VPN for the setup), then run this again.")

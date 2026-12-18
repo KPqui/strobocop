@@ -80,23 +80,31 @@ def lan_broadcasts():
     return sorted(set(out)) + ["255.255.255.255"]
 
 
+LIFT = 0.6            # level -> bulb dimming: shows were made for Govee bulbs, which look brighter at low levels;
+                      # WiZ RGB light is dim at low dimming, so dark levels are lifted (perceptual curve)
+
+
 def pilot(rgb, keep_on):
-    """(r, g, b) 0..255 -> setPilot params. Colour at full strength + the bulb's own dimming, like the Govee path."""
+    """(r, g, b) 0..255 -> setPilot params. Colour at full strength + the bulb's own dimming, like the Govee path.
+    The part all three colours share goes to the bulb's white LEDs (cool + warm) (much brighter than mixed RGB white)."""
     m = max(rgb)
     if m < OFF_BELOW:
         if not keep_on:
             return {"state": False}
         return {"state": True, "r": 1, "g": 1, "b": 1, "dimming": MIN_DIM}
-    pct = m / 255 * 100
-    if pct >= MIN_DIM:
-        col = [round(c * 255 / m) for c in rgb]
-        dim = round(pct)
-    else:                                   # below the dimmest step: darker colour at dimming 10
-        col = [max(0, round(c * 255 / m * pct / MIN_DIM)) for c in rgb]
-        dim = MIN_DIM
-    if max(col) == 0:
-        col = [1, 1, 1]
-    return {"state": True, "r": col[0], "g": col[1], "b": col[2], "dimming": max(MIN_DIM, min(100, dim))}
+    pct = 100 * (m / 255) ** LIFT
+    col = [c * 255 / m for c in rgb]
+    if pct < MIN_DIM:                       # below the dimmest step: darker colour at dimming 10
+        col = [c * pct / MIN_DIM for c in col]
+        pct = MIN_DIM
+    w = min(col)
+    col = [round(c - w) for c in col]
+    p = {"state": True, "r": col[0], "g": col[1], "b": col[2], "dimming": max(MIN_DIM, min(100, round(pct)))}
+    if w >= 1:
+        p["c"] = p["w"] = round(w)          # cool + warm white together = neutral white (strobes stay white)
+    if max(col) == 0 and "w" not in p:
+        p.update(r=1, g=1, b=1)
+    return p
 
 
 def norm_mac(m):

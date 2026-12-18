@@ -177,12 +177,15 @@ class _Bulb:
         self.changed = asyncio.Event()
         self.sent_at = None          # monotonic time of the newest unanswered message
         self.last_reply = 0.0
-        self.rtt = collections.deque(maxlen=20)
+        self.rtt = collections.deque(maxlen=200)
         self.status = "searching"
         self.sent_p = None           # what the bulb was last told
         self.last_t = 0.0
         self.due = False             # a newer value waits for this bulb's speed limit
         self.align_ms = 0.0          # extra delay so quicker bulbs wait for the slowest one (from answer times)
+        self.n_sent = 0              # setPilot messages sent / answered since the last log line
+        self.n_ans = 0
+        self.again = None            # (time, params): a hit is sent a second time 20 ms later (Wi-Fi loses some)
 
     def delay_ms(self):
         return min(400.0, max(0.0, float(self.fx.get("delay_ms") or 0) + self.align_ms))
@@ -201,6 +204,7 @@ class WizDriver:
         self.bulbs = {f["id"]: _Bulb(f) for f in fixtures}
         self.tr = None
         self.tasks = []
+        self.log_t = time.monotonic()
 
     @property
     def status(self):
@@ -242,6 +246,8 @@ class WizDriver:
                     print(time.strftime("%H:%M:%S"), b.fx.get("name", b.fx["id"]), "found at", ip, flush=True)
                 b.ip = ip
                 b.last_reply = now
+                if msg.get("method") == "setPilot":
+                    b.n_ans += 1
                 if msg.get("method") == "setPilot" and b.sent_at is not None:
                     b.rtt.append(now - b.sent_at)
                     b.sent_at = None
@@ -271,6 +277,7 @@ class WizDriver:
         if b.want is None or not b.ip:
             return
         p = pilot(b.want, b.keep_on)
+        big = False
         if p == b.sent_p:
             b.due = False
             if now - b.last_t < 2.0:     # repeat the current value every 2 s: UDP can lose a message
@@ -284,8 +291,11 @@ class WizDriver:
                 b.due = True
                 return
         self._out(b.ip, {"method": "setPilot", "params": p})
+        b.n_sent += 1
         if b.sent_at is None or now - b.sent_at > 1.0:   # an answer that never came doesn't count
             b.sent_at = now
+        if p != b.sent_p and big:
+            b.again = (now + 0.02, p)
         b.sent_p, b.last_t, b.due = p, now, False
 
     def _align(self):
@@ -310,11 +320,29 @@ class WizDriver:
             for b in self.bulbs.values():
                 if b.pending:
                     b.take_due()
+                if b.again and now >= b.again[0]:
+                    if b.again[1] == b.sent_p and b.ip:    # still the newest value: say it once more
+                        self._out(b.ip, {"method": "setPilot", "params": b.again[1]})
+                        b.n_sent += 1
+                    b.again = None
                 if b.due or b.want is not None:
                     self._push(b, now)
             n += 1
             if n % 400 == 0:
                 self._align()
+            if now - self.log_t > 30:
+                self.log_t = now
+                parts = []
+                for k, b in self.bulbs.items():
+                    if not b.n_sent:
+                        continue
+                    xs = sorted(b.rtt)
+                    q = (lambda f: round(1000 * xs[min(len(xs) - 1, int(f * len(xs)))])) if xs else (lambda f: -1)
+                    parts.append(f"{b.fx.get('name', k)}: {b.n_sent} sent, {100 * b.n_ans // b.n_sent}% answered, "
+                                 f"answer {q(0.5)}/{q(0.9)}/{q(0.99)} ms, align +{b.align_ms:.0f}")
+                    b.n_sent = b.n_ans = 0
+                if parts:
+                    print(time.strftime("%H:%M:%S"), "WiZ 30 s:", " | ".join(parts), flush=True)
 
     async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=()):
         for fid, rgb in frame.items():

@@ -13,6 +13,7 @@ import json
 import re
 import socket
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -56,6 +57,22 @@ def one(sock, ip, msg):
         return {}
 
 
+def blink(ip, stop):
+    """Red/blue every half second until stop is set (own socket: the main one waits for answers)."""
+    so = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    cols = ((255, 0, 0), (0, 0, 255))
+    i = 0
+    while not stop.is_set():
+        c = cols[i % 2]
+        try:
+            so.sendto(json.dumps({"method": "setPilot", "params": {"r": c[0], "g": c[1], "b": c[2], "dimming": 100}}).encode(), (ip, PORT))
+        except OSError:
+            pass
+        i += 1
+        stop.wait(0.5)
+    so.close()
+
+
 def main():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -77,15 +94,17 @@ def main():
             continue
         sysc = one(sock, ip, {"method": "getSystemConfig", "params": {}}).get("result") or {}
         module = sysc.get("moduleName", "?")
-        print(f"\n  NEW bulb {ip}  {mac}  ({module})  -> blinking it red/blue now ...")
-        before = res
-        for col in ((255, 0, 0), (0, 0, 255), (255, 0, 0), (0, 0, 255)):
-            one(sock, ip, {"method": "setPilot", "params": {"r": col[0], "g": col[1], "b": col[2], "dimming": 100}})
-            time.sleep(0.5)
-        one(sock, ip, {"method": "setPilot", "params": {"temp": 2700, "dimming": 60}})
+        print(f"\n  NEW bulb {ip}  {mac}  ({module})  -> blinking red/blue until you type its name ...")
+        stop = threading.Event()
+        threading.Thread(target=blink, args=(ip, stop), daemon=True).start()
         names = ", ".join(f"'{x.get('name')}'" for x in cfg["fixtures"])
         print(f"  Your lamps now: {names or 'none'}")
-        name = input("  Which lamp blinked? Name it (same name as a Govee lamp = replace it; Enter = skip): ").strip()
+        try:
+            name = input("  Find the blinking lamp, then name it (same name as a Govee lamp = replace it; Enter = skip): ").strip()
+        finally:
+            stop.set()
+            time.sleep(0.5)
+            one(sock, ip, {"method": "setPilot", "params": {"temp": 2700, "dimming": 60}})
         if not name:
             continue
         n = name.lower()
@@ -110,6 +129,10 @@ def main():
                 if g.get("name") in ("ALL", "WIZ"):
                     g.setdefault("fixtures", []).append(fid)
             print(f"  Added '{name}'.")
+        if cfg.get("driver", "sim") == "sim":
+            cfg["driver"] = "live"
+        DATA.mkdir(exist_ok=True)
+        fpath.write_text(json.dumps(cfg, indent=2), encoding="utf-8")   # saved after every lamp: closing early keeps them
     if cfg.get("driver", "sim") == "sim":
         cfg["driver"] = "live"
     DATA.mkdir(exist_ok=True)

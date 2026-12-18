@@ -680,6 +680,8 @@ async def ws_handler(request):
                 patch = {}
                 if "delay_ms" in m:
                     patch["delay_ms"] = max(0, min(400, int(m["delay_ms"])))
+                if "name" in m and str(m["name"]).strip():
+                    patch["name"] = str(m["name"]).strip()[:40]
                 if "room" in m:
                     patch["room"] = str(m["room"] or "music").strip().lower()[:24] or "music"
                 if "max_hz" in m:

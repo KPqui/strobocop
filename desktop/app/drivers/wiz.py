@@ -179,9 +179,13 @@ class _Bulb:
         self.last_reply = 0.0
         self.rtt = collections.deque(maxlen=20)
         self.status = "searching"
+        self.sent_p = None           # what the bulb was last told
+        self.last_t = 0.0
+        self.due = False             # a newer value waits for this bulb's speed limit
+        self.align_ms = 0.0          # extra delay so quicker bulbs wait for the slowest one (from answer times)
 
     def delay_ms(self):
-        return min(400.0, max(0.0, float(self.fx.get("delay_ms") or 0)))
+        return min(400.0, max(0.0, float(self.fx.get("delay_ms") or 0) + self.align_ms))
 
     def take_due(self):
         now = time.monotonic()
@@ -220,7 +224,7 @@ class WizDriver:
         kind = next((f"{k} ({d})" for ip, k, d in adapters() if ip == me), "")
         print(time.strftime("%H:%M:%S"), "WiZ: sending from", me, kind, flush=True)
         self.tr, _ = await loop.create_datagram_endpoint(lambda: _Proto(self), sock=sock)
-        self.tasks = [asyncio.create_task(self._find())] + [asyncio.create_task(self._run(b)) for b in self.bulbs.values()]
+        self.tasks = [asyncio.create_task(self._find()), asyncio.create_task(self._tick())]
 
     def _out(self, ip, msg):
         try:
@@ -242,7 +246,7 @@ class WizDriver:
                     b.rtt.append(now - b.sent_at)
                     b.sent_at = None
                 ms = self.latency().get(b.fx["id"])
-                b.status = "online · wifi" + (f" · {ms} ms" if ms is not None else "")
+                b.status = "online · wifi" + (f" · {ms} ms" if ms is not None else "") + (f" · +{b.align_ms:.0f} align" if b.align_ms >= 1 else "")
                 if msg.get("error"):
                     b.status = "error: " + str(msg["error"].get("message", msg["error"]))[:40]
 
@@ -261,33 +265,56 @@ class WizDriver:
                     self._out(bc, {"method": "getPilot", "params": {}})
             await asyncio.sleep(3 if lost else 20)
 
-    async def _run(self, b):
-        sent, last = None, 0.0
+    def _push(self, b, now):
+        """Send b.want if allowed now. Hits (big jumps) go out at once, in the same moment for every bulb;
+        small steps of a fade at most max_hz a second. Called for all bulbs together, so they fire together."""
+        if b.want is None or not b.ip:
+            return
+        p = pilot(b.want, b.keep_on)
+        if p == b.sent_p:
+            b.due = False
+            if now - b.last_t < 2.0:     # repeat the current value every 2 s: UDP can lose a message
+                return
+        else:
+            o = b.sent_p or {}
+            big = o.get("state") != p.get("state") or abs(o.get("dimming", 0) - p.get("dimming", 0)) >= 25 \
+                or max(abs(o.get(k, 0) - p.get(k, 0)) for k in ("r", "g", "b")) >= 120
+            hz = CAP if (b.unlimited or big) else min(CAP, float(b.fx.get("max_hz") or CAP))
+            if now - b.last_t < 1.0 / max(0.5, hz):
+                b.due = True
+                return
+        self._out(b.ip, {"method": "setPilot", "params": p})
+        if b.sent_at is None or now - b.sent_at > 1.0:   # an answer that never came doesn't count
+            b.sent_at = now
+        b.sent_p, b.last_t, b.due = p, now, False
+
+    def _align(self):
+        """Bulbs answer at different speeds (two chip types, Wi-Fi). Quicker ones wait half the difference of
+        the typical answer time to the slowest, so hits land together. At most 40 ms."""
+        med = {}
+        for k, b in self.bulbs.items():
+            if len(b.rtt) >= 5:
+                xs = sorted(b.rtt)
+                med[k] = xs[len(xs) // 2]
+        if len(med) < 2:
+            return
+        top = max(med.values())
+        for k, v in med.items():
+            self.bulbs[k].align_ms = min(40.0, (top - v) * 1000 / 2)
+
+    async def _tick(self):
+        n = 0
         while True:
-            nxt = b.take_due()
-            try:
-                await asyncio.wait_for(b.changed.wait(), timeout=min(1.0, nxt) if nxt is not None else 1.0)
-            except asyncio.TimeoutError:
-                pass
-            b.changed.clear()
-            b.take_due()
-            if b.want is None or not b.ip:
-                continue
-            p = pilot(b.want, b.keep_on)
+            await asyncio.sleep(0.005)
             now = time.monotonic()
-            # resend the current value every 2 s as well: UDP can drop a message, and that one could be "off"
-            if p == sent and now - last < 2.0:
-                continue
-            hz = CAP if b.unlimited else min(CAP, float(b.fx.get("max_hz") or CAP))
-            wait = 1.0 / max(0.5, hz) - (now - last)
-            if wait > 0 and p != sent:
-                await asyncio.sleep(wait)
-                b.take_due()
-                p = pilot(b.want, b.keep_on)
-            self._out(b.ip, {"method": "setPilot", "params": p})
-            if b.sent_at is None or time.monotonic() - b.sent_at > 1.0:   # an answer that never came doesn't count
-                b.sent_at = time.monotonic()
-            sent, last = p, time.monotonic()
+            for b in self.bulbs.values():
+                if b.pending:
+                    b.take_due()
+                if b.due or b.want is not None:
+                    self._push(b, now)
+            n += 1
+            if n % 400 == 0:
+                self._align()
 
     async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=()):
         for fid, rgb in frame.items():
@@ -301,11 +328,14 @@ class WizDriver:
             if dms:
                 if not b.pending or b.pending[-1][1] != rgb:
                     b.pending.append((time.monotonic() + dms / 1000, rgb))
-                    b.changed.set()
             elif rgb != b.want:
                 b.pending.clear()
                 b.want = rgb
-                b.changed.set()
+        now = time.monotonic()
+        for b in self.bulbs.values():                # all bulbs in one go: hits leave together
+            if b.pending:
+                b.take_due()
+            self._push(b, now)
 
     async def stop(self):
         for t in self.tasks:

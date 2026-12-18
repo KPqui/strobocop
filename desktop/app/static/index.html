@@ -124,7 +124,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
  <div class="cols">
   <div class="main">
    <div class="card">
-    <div class="row"><span class="lbl">STAGE</span><span class="lbl" id="stepLbl"></span></div>
+    <div class="row"><span class="lbl">STAGE</span><span id="roomsBox" style="display:flex;gap:6px;flex-wrap:wrap"></span><span class="lbl" id="stepLbl"></span></div>
     <div class="stage" id="stage"></div>
    </div>
 
@@ -706,7 +706,7 @@ function renderDelays(){
   const HZ = [0.5,1,2,4,6,8];
   CFG.fixtures.forEach(f => { const r = document.createElement('div'); r.style.cssText = 'border:2px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:4px';
     const g = lampGrid(f), gl = {0.25:'1/16',0.5:'1/8',1:'1/4',2:'1/2',4:'1 BAR'}[g];
-    r.innerHTML = `<div class="row"><span>${f.name} <span class="mu">${f.model || ''}</span></span><span>delay <input type="number" min="0" max="400" step="10" value="${f.delay_ms ?? (f.model === 'H600C' ? 150 : 0)}" style="width:64px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> ms</span></div>
+    r.innerHTML = `<div class="row"><span>${f.name} <span class="mu">${f.model || ''}</span></span><span>delay <input type="number" min="0" max="400" step="10" value="${f.delay_ms ?? (f.model === 'H600C' ? 150 : 0)}" style="width:64px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> ms</span><span>room <input data-roomin value="${f.room || 'music'}" style="width:96px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"></span></div>
       <div class="grid" style="grid-template-columns:repeat(6,1fr)" data-hz></div>
       <label class="row" style="justify-content:flex-start;gap:8px;cursor:pointer"><input type="checkbox" data-keep ${f.keep_on ? 'checked' : ''}> KEEP ON · never below <input type="number" data-keepv min="1" max="100" step="5" value="${f.keep_on || f.keep_level || 25}" style="width:56px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> % (e.g. light over the DJ setup)</label>
       <div class="row" style="gap:6px;flex-wrap:wrap" data-gain><span class="mu" style="font:11px var(--mono)" title="if this lamp looks warmer/cooler than the others (other shade, no shade), pull a colour down here">COLOUR BALANCE</span></div>
@@ -722,6 +722,7 @@ function renderDelays(){
         sl.oninput = () => { lb.textContent = sl.value; };
         sl.onchange = () => { gn[i] = +sl.value; f.gain = gn.slice(); send({op:'fixture', id:f.id, gain:f.gain}); };
         gb.appendChild(w); }); }
+    r.querySelector('[data-roomin]').onchange = e => { f.room = e.target.value.trim().toLowerCase() || 'music'; send({op:'fixture', id:f.id, room:f.room}); };
     r.querySelector('input').onchange = e => { f.delay_ms = Math.max(0, Math.min(400, +e.target.value || 0)); send({op:'fixture', id:f.id, delay_ms:f.delay_ms}); };
     buttons(r.querySelector('[data-hz]'), HZ.map(h => h + '/S'), HZ.indexOf(lampHz(f)), i => { f.max_hz = HZ[i]; send({op:'fixture', id:f.id, max_hz:HZ[i]}); render(); }, '#35E0FF');
     box.appendChild(r); });
@@ -757,8 +758,22 @@ function masterTarget(){
   if (S.mode === 'rave') return {lbl:'RAVE', min:0, max:100, v: S.rave.master ?? S.master, put: v => set(['rave','master'], v)};
   return {lbl:'DIRECT', min:0, max:100, v: S.master, put: v => set(['master'], v)};
 }
+function renderRooms(){
+  const box = $('roomsBox'); if (!box || !CFG) return;
+  const rooms = [...new Set(CFG.fixtures.map(f => f.room || 'music'))];
+  if (rooms.length < 2) { box.innerHTML = ''; return; }
+  const main = rooms.includes('music') ? 'music' : rooms[0], on = S.show_rooms || ['music'], flat = S.rooms_mode === 'FLAT';
+  const key = rooms.join() + '|' + on.join() + '|' + flat;
+  if (box.dataset.k === key) return; box.dataset.k = key;
+  box.innerHTML = `<span class="lbl">SHOW IN</span>` + rooms.map(r => `<button class="b" style="${r === main || on.includes(r) ? 'background:var(--am);color:#050607;border-color:var(--am)' : ''}" data-room="${r}" ${r === main ? 'disabled title="the show is designed for this room"' : 'title="play the show in this room too"'}>${r.toUpperCase()}</button>`).join('')
+    + `<button class="b" id="roomsMode" title="COPY: every room plays the music room's show by place (you can only be in one room). WHOLE FLAT: one show runs through all rooms that are on, e.g. chases around the flat">${flat ? 'WHOLE FLAT' : 'COPY PER ROOM'}</button>`;
+  box.querySelectorAll('[data-room]').forEach(b => b.onclick = () => { const r = b.dataset.room, a = (S.show_rooms || ['music']).slice(), i = a.indexOf(r);
+    if (i >= 0) a.splice(i, 1); else a.push(r); set(['show_rooms'], a); });
+  $('roomsMode').onclick = () => set(['rooms_mode'], flat ? 'COPY' : 'FLAT');
+}
 function renderTop(){
   if (!S) return;
+  renderRooms();
   { const on = S.power !== false, b = $('pwrBtn'); b.textContent = on ? '⏻ ON' : '⏻ OFF';
     b.style.background = on ? '' : '#FF3B30'; b.style.color = on ? '' : '#050607';
     b.onclick = () => set(['power'], !on);

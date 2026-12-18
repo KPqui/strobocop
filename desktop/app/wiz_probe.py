@@ -4,6 +4,9 @@ and adds it to DATA/fixtures.json. Your other lamps stay as they are.
 If you give a WiZ bulb the name of a Govee lamp you already have (e.g. "window left"), the WiZ bulb
 takes over that lamp's place in the shows (groups, KEEP ON, LEVEL stay), and the Govee one is dropped.
 
+Each lamp gets a room (music = the room the shows are designed for; corridor, kitchen, ...). Shows can copy
+themselves into other rooms (PLAY > ROOMS), lamp by lamp by place: name kitchen lamps "kitchen window left" etc.
+
 Needs in the WiZ app: Settings > Security > "Allow local communication" ON.
 """
 import json
@@ -85,8 +88,13 @@ def main():
         name = input("  Which lamp blinked? Name it (same name as a Govee lamp = replace it; Enter = skip): ").strip()
         if not name:
             continue
+        n = name.lower()
+        guess = "kitchen" if any(w in n for w in ("kitchen", "küche", "kueche")) else \
+            "corridor" if any(w in n for w in ("corridor", "hall", "flur")) else "music"
+        rooms = sorted({x.get("room") or "music" for x in cfg["fixtures"]} | {"music", "corridor", "kitchen"})
+        room = input(f"  Room ({' / '.join(rooms)}; Enter = {guess}): ").strip().lower() or guess
         old = next((x for x in cfg["fixtures"] if x.get("name", "").lower() == name.lower() and not x.get("mac")), None)
-        new = {"driver": "wiz", "model": "WIZ", "mac": mac, "ip": ip, "module": module}
+        new = {"driver": "wiz", "model": "WIZ", "mac": mac, "ip": ip, "module": module, "room": room}
         if old:
             for k in ("address", "color_cmd", "bri_scale", "delay_ms", "max_hz", "colour_hz", "gain"):
                 old.pop(k, None)

@@ -60,7 +60,9 @@ def default_state():
         "snappy": False,          # True = one packet per change (faster, slightly less exact colours when dim)
         "blackout": False,
         "power": True,            # ON/OFF on PLAY: all lamps (fade out, then the bulbs are switched off)
-        "lamp_off": [],           # ids of single lamps switched off on the PLAY stage
+        "lamp_off": [],
+        "show_rooms": ["music"],
+        "rooms_mode": "COPY",     # COPY: every room gets the main room's show by place; FLAT: one show over all of them  # rooms the RAVE / SET shows play in (others copy the main room); lamps elsewhere keep DIRECT / SUNDOWN light           # ids of single lamps switched off on the PLAY stage
         "sleep": {
             "auto": False,                          # SUNDOWN ACTIVE: takes over the lamps every evening
             "bright": 100,                          # overall brightness of the whole curve, as the eye sees it (10..150 %)
@@ -370,7 +372,9 @@ def lane_value(lane, h):
 
 class Engine:
     def __init__(self, fixtures, groups, state=None):
-        self.fixtures = fixtures                       # list of dicts with "id"
+        self.fixtures = fixtures                       # list of dicts with "id" (only the show rooms while a show renders)
+        self.all_fixtures = fixtures
+        self.show_set = None
         self.groups = groups                           # {"A": {"fixtures": [...]}, ...}
         self.state = state or default_state()
         self.t0 = time.monotonic()
@@ -724,12 +728,80 @@ class Engine:
             ly["colour_slot"] = int(ly.get("colour_slot", 0)) + 1
 
     def group_ids(self, key):
+        ids = None
         if key in self.groups:
-            return list(self.groups[key].get("fixtures", []))
-        for g in self.groups.values():
-            if g.get("name", "").upper() == "ALL":
-                return list(g["fixtures"])
-        return [f["id"] for f in self.fixtures]
+            ids = list(self.groups[key].get("fixtures", []))
+        else:
+            for g in self.groups.values():
+                if g.get("name", "").upper() == "ALL":
+                    ids = list(g["fixtures"])
+                    break
+        if ids is None:
+            return [f["id"] for f in self.fixtures]
+        if self.show_set is not None:                  # a show only plays in its rooms
+            ids = [i for i in ids if i in self.show_set] or [f["id"] for f in self.fixtures]
+        return ids
+
+    MAIN_ROOM = "music"
+
+    def show_ids(self):
+        """Lamps of the main room: the show is designed for them (other show rooms copy it, see _show_only)."""
+        rooms = {(f.get("room") or self.MAIN_ROOM) for f in self.all_fixtures}
+        main = self.MAIN_ROOM if self.MAIN_ROOM in rooms else max(rooms, key=lambda r: sum((f.get("room") or self.MAIN_ROOM) == r for f in self.all_fixtures))
+        return {f["id"] for f in self.all_fixtures if (f.get("room") or self.MAIN_ROOM) == main}
+
+    @staticmethod
+    def _slot(f):
+        n = (f.get("name", "") + " " + f.get("id", "")).lower()
+        if DIR.is_back(n):
+            return "back"
+        return "left" if "left" in n else "right" if "right" in n else \
+            "middle" if any(w in n for w in ("middle", "centre", "center", "mid", "main")) else None
+
+    def _show_only(self, fn, now_clock):
+        """The show is designed for the main room. You can only be in one room, so other rooms that are switched
+        on for shows get a COPY of it, lamp by lamp by place (left from left, right from right, middle/main from
+        middle, corridor/behind from behind; a lamp without a place gets the room's average). Rooms that are off
+        keep their DIRECT colour, or the SUNDOWN light while that runs."""
+        self.rest_out = None
+        ids = self.show_ids()
+        allf = self.all_fixtures
+        on_rooms = set(self.state.get("show_rooms") or []) | {(f.get("room") or self.MAIN_ROOM) for f in allf if f["id"] in ids}
+        if self.state.get("rooms_mode") == "FLAT":     # WHOLE FLAT: one show over every lamp of the rooms that are on
+            ids = {f["id"] for f in allf if (f.get("room") or self.MAIN_ROOM) in on_rooms}
+        if len(ids) == len(allf):
+            return fn()
+        self.fixtures, self.show_set = [f for f in allf if f["id"] in ids] or allf, ids
+        try:
+            out = fn()
+        finally:
+            self.fixtures, self.show_set = allf, None
+        src = {}
+        for f in allf:
+            if f["id"] in ids:
+                src.setdefault(self._slot(f), []).append(out.get(f["id"], (0, 0, 0)))
+        avg = lambda xs: tuple(sum(c[i] for c in xs) / len(xs) for i in range(3)) if xs else (0, 0, 0)
+        every = [v for k in src for v in src[k]]
+        rest = []
+        for f in allf:
+            if f["id"] in ids:
+                continue
+            if (f.get("room") or self.MAIN_ROOM) in on_rooms:
+                sl = f.get("copy") or self._slot(f)
+                out[f["id"]] = avg(src.get(sl) or (src.get("middle") if sl == "back" else None) or every)
+            else:
+                rest.append(f["id"])
+        if not rest:
+            return out
+        m = self.state["master"] / 100
+        d = self._direct()
+        ro = {k: tuple(min(255.0, c * m) for c in d.get(k, (0, 0, 0))) for k in rest}
+        if self.state["sleep"].get("auto"):
+            w, sd = self._sleep(now_clock)
+            if w > 0:
+                ro = {k: tuple(a + (b - a) * w for a, b in zip(ro[k], sd.get(k, (0, 0, 0)))) for k in rest}
+        self.rest_out = ro
+        return out
 
     def palette(self):
         rv = self.state["rave"]
@@ -834,8 +906,7 @@ class Engine:
         elif self.frozen and s["mode"] == "rave":
             return dict(self.frozen)
         elif s["mode"] == "rave":
-            out = self._rave()
-            out = self._psy(out)
+            out = self._show_only(lambda: self._psy(self._rave()), now_clock)
         elif s["mode"] == "mood":
             out = {f["id"]: (0, 0, 0) for f in self.fixtures}   # SUNDOWN tab: lamps only come on with the program
         else:
@@ -843,6 +914,8 @@ class Engine:
         if not waiting:
             m = (s["rave"].get("master", s["master"]) if s["mode"] == "rave" else s["master"]) / 100   # each page has its own master
             out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
+            if s["mode"] == "rave" and getattr(self, "rest_out", None):
+                out.update(self.rest_out)                 # other rooms: not dimmed by the RAVE master
         self.sundown_w = 0.0
         # SUNDOWN runs by itself every evening (AUTO on): it takes over every mode except a RAVE that is really
         # playing; a RAVE that is only waiting (app just started, nothing picked) is taken over too

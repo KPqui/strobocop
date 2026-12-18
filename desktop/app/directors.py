@@ -405,7 +405,7 @@ def motif_for(story, label, block, sec_index):
 
 # ---------------- the lamp behind the listener ----------------
 BACK = 2          # place value of a lamp behind the listener (front lamps: -1 left .. 1 right)
-BACK_WORDS = ("behind", "back", "rear", "hinten", "wall", "wand")
+BACK_WORDS = ("behind", "back", "rear", "hinten", "wall", "wand", "corridor", "hall", "flur")
 
 
 def is_back(name):

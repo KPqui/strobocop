@@ -57,13 +57,14 @@ def order_by_place(cfg):
     A group that still lists the lamps in the order they were added gets the same order."""
     def place(f):
         n = (f.get("name", "") + " " + f.get("id", "")).lower()
-        if any(w in n for w in ("behind", "back", "rear", "hinten", "wall", "wand")):
+        if any(w in n for w in ("behind", "back", "rear", "hinten", "wall", "wand", "corridor", "hall", "flur")):
             return 3                                     # behind the listener: chases go round the room
-        return 0 if "left" in n else 2 if "right" in n else 1 if any(w in n for w in ("middle", "centre", "center", "mid")) else None
+        return 0 if "left" in n else 2 if "right" in n else 1 if any(w in n for w in ("middle", "centre", "center", "mid", "main")) else None
     fx = cfg.get("fixtures", [])
-    if all(place(f) is not None for f in fx):
+    room = lambda f: (f.get("room") or "music")
+    if all(place(f) is not None for f in fx if room(f) == "music"):
         added = [f["id"] for f in fx]
-        fx.sort(key=place)
+        fx.sort(key=lambda f: (room(f) != "music", room(f), 1.5 if place(f) is None else place(f)))
         new = [f["id"] for f in fx]
         for g in cfg.get("groups", {}).values():
             ids = g.get("fixtures", [])
@@ -679,6 +680,8 @@ async def ws_handler(request):
                 patch = {}
                 if "delay_ms" in m:
                     patch["delay_ms"] = max(0, min(400, int(m["delay_ms"])))
+                if "room" in m:
+                    patch["room"] = str(m["room"] or "music").strip().lower()[:24] or "music"
                 if "max_hz" in m:
                     patch["max_hz"] = max(0.5, min(12.0, float(m["max_hz"])))
                 if "gain" in m:                       # COLOUR BALANCE per lamp: [red, green, blue] in %

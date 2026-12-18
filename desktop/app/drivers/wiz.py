@@ -1,0 +1,230 @@
+"""
+Philips Smart LED / WiZ bulbs over your own Wi-Fi, straight from the PC (no app, no cloud).
+
+Protocol: small JSON messages over UDP to port 38899 of each bulb (same as pywizlight / Home Assistant):
+  {"method":"setPilot","params":{"r":255,"g":0,"b":0,"dimming":80}}   colour + brightness (10-100 %)
+  {"method":"setPilot","params":{"state":false}}                     off
+  {"method":"getPilot","params":{}}                                   asks; the answer carries the bulb's mac
+The WiZ app needs Settings > Security > "Allow local communication" switched on.
+
+Bulbs are found by their mac (stored in DATA/fixtures.json), so a new IP from the router doesn't matter:
+the driver asks the whole home network every 20 s while a bulb doesn't answer.
+Every setPilot gets an answer; its round trip is shown as the lamp's status and latency.
+"""
+import asyncio
+import collections
+import json
+import socket
+import time
+
+PORT = 38899
+CAP = 20.0            # messages a second per bulb at most (only the newest value is ever sent)
+MIN_DIM = 10          # the bulbs take dimming 10-100; darker = dimming 10 with a darker colour
+OFF_BELOW = 0.5       # brightest channel (0-255) under this = off (or the dimmest glow while keep_on)
+
+
+def lan_broadcasts():
+    """Broadcast addresses of this PC's home networks (a VPN adapter is skipped, it would swallow them)."""
+    ips = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except OSError:
+        pass
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.168.178.1", 9))
+        ips.add(s.getsockname()[0])
+    except OSError:
+        pass
+    finally:
+        s.close()
+    out = []
+    for ip in ips:
+        a = ip.split(".")
+        if ip.startswith("192.168.") or (a[0] == "172" and 16 <= int(a[1]) <= 31):
+            out.append(".".join(a[:3] + ["255"]))
+    return sorted(set(out)) + ["255.255.255.255"]
+
+
+def pilot(rgb, keep_on):
+    """(r, g, b) 0..255 -> setPilot params. Colour at full strength + the bulb's own dimming, like the Govee path."""
+    m = max(rgb)
+    if m < OFF_BELOW:
+        if not keep_on:
+            return {"state": False}
+        return {"state": True, "r": 1, "g": 1, "b": 1, "dimming": MIN_DIM}
+    pct = m / 255 * 100
+    if pct >= MIN_DIM:
+        col = [round(c * 255 / m) for c in rgb]
+        dim = round(pct)
+    else:                                   # below the dimmest step: darker colour at dimming 10
+        col = [max(0, round(c * 255 / m * pct / MIN_DIM)) for c in rgb]
+        dim = MIN_DIM
+    if max(col) == 0:
+        col = [1, 1, 1]
+    return {"state": True, "r": col[0], "g": col[1], "b": col[2], "dimming": max(MIN_DIM, min(100, dim))}
+
+
+def norm_mac(m):
+    return "".join(ch for ch in str(m or "").lower() if ch in "0123456789abcdef")
+
+
+class _Proto(asyncio.DatagramProtocol):
+    def __init__(self, drv):
+        self.drv = drv
+
+    def datagram_received(self, data, addr):
+        try:
+            msg = json.loads(data.decode("utf-8", "replace"))
+        except ValueError:
+            return
+        self.drv.on_reply(msg, addr[0])
+
+
+class _Bulb:
+    def __init__(self, fx):
+        self.fx = fx
+        self.mac = norm_mac(fx.get("mac"))
+        self.ip = fx.get("ip") or None
+        self.want = None
+        self.keep_on = False
+        self.unlimited = False
+        self.pending = collections.deque(maxlen=200)
+        self.changed = asyncio.Event()
+        self.sent_at = None          # monotonic time of the newest unanswered message
+        self.last_reply = 0.0
+        self.rtt = collections.deque(maxlen=20)
+        self.status = "searching"
+
+    def delay_ms(self):
+        return min(400.0, max(0.0, float(self.fx.get("delay_ms") or 0)))
+
+    def take_due(self):
+        now = time.monotonic()
+        while self.pending and self.pending[0][0] <= now:
+            self.want = self.pending.popleft()[1]
+        return self.pending[0][0] - now if self.pending else None
+
+
+class WizDriver:
+    name = "wiz"
+
+    def __init__(self, fixtures):
+        self.bulbs = {f["id"]: _Bulb(f) for f in fixtures}
+        self.tr = None
+        self.tasks = []
+
+    @property
+    def status(self):
+        return {k: b.status for k, b in self.bulbs.items()}
+
+    def latency(self):
+        out = {}
+        for k, b in self.bulbs.items():
+            if b.rtt:
+                xs = sorted(b.rtt)
+                out[k] = round(1000 * xs[len(xs) // 2])
+        return out
+
+    def hit_lag(self):
+        return {}
+
+    async def start(self):
+        loop = asyncio.get_running_loop()
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.bind(("0.0.0.0", 0))
+        self.tr, _ = await loop.create_datagram_endpoint(lambda: _Proto(self), sock=sock)
+        self.tasks = [asyncio.create_task(self._find())] + [asyncio.create_task(self._run(b)) for b in self.bulbs.values()]
+
+    def _out(self, ip, msg):
+        try:
+            self.tr.sendto(json.dumps(msg, separators=(",", ":")).encode(), (ip, PORT))
+        except OSError:
+            pass
+
+    def on_reply(self, msg, ip):
+        res = msg.get("result") or {}
+        mac = norm_mac(res.get("mac"))
+        now = time.monotonic()
+        for b in self.bulbs.values():
+            if (mac and b.mac == mac) or (not mac and b.ip == ip):
+                if b.ip != ip:
+                    print(time.strftime("%H:%M:%S"), b.fx.get("name", b.fx["id"]), "found at", ip, flush=True)
+                b.ip = ip
+                b.last_reply = now
+                if msg.get("method") == "setPilot" and b.sent_at is not None:
+                    b.rtt.append(now - b.sent_at)
+                    b.sent_at = None
+                ms = self.latency().get(b.fx["id"])
+                b.status = "online · wifi" + (f" · {ms} ms" if ms is not None else "")
+                if msg.get("error"):
+                    b.status = "error: " + str(msg["error"].get("message", msg["error"]))[:40]
+
+    async def _find(self):
+        """Ask the home network for bulbs until every lamp has answered; then check every 20 s."""
+        while True:
+            now = time.monotonic()
+            lost = [b for b in self.bulbs.values() if now - b.last_reply > 6]
+            for b in lost:
+                if b.ip:
+                    self._out(b.ip, {"method": "getPilot", "params": {}})
+                if b.last_reply and now - b.last_reply > 6:
+                    b.status = "no answer (Wi-Fi?)"
+            if any(not b.ip or now - b.last_reply > 6 for b in self.bulbs.values()):
+                for bc in lan_broadcasts():
+                    self._out(bc, {"method": "getPilot", "params": {}})
+            await asyncio.sleep(3 if lost else 20)
+
+    async def _run(self, b):
+        sent, last = None, 0.0
+        while True:
+            nxt = b.take_due()
+            try:
+                await asyncio.wait_for(b.changed.wait(), timeout=min(1.0, nxt) if nxt is not None else 1.0)
+            except asyncio.TimeoutError:
+                pass
+            b.changed.clear()
+            b.take_due()
+            if b.want is None or not b.ip:
+                continue
+            p = pilot(b.want, b.keep_on)
+            now = time.monotonic()
+            # resend the current value every 2 s as well: UDP can drop a message, and that one could be "off"
+            if p == sent and now - last < 2.0:
+                continue
+            hz = CAP if b.unlimited else min(CAP, float(b.fx.get("max_hz") or CAP))
+            wait = 1.0 / max(0.5, hz) - (now - last)
+            if wait > 0 and p != sent:
+                await asyncio.sleep(wait)
+                b.take_due()
+                p = pilot(b.want, b.keep_on)
+            self._out(b.ip, {"method": "setPilot", "params": p})
+            if b.sent_at is None or time.monotonic() - b.sent_at > 1.0:   # an answer that never came doesn't count
+                b.sent_at = time.monotonic()
+            sent, last = p, time.monotonic()
+
+    async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=()):
+        for fid, rgb in frame.items():
+            b = self.bulbs.get(fid)
+            if b is None:
+                continue
+            rgb = tuple(round(v, 1) for v in rgb)
+            b.keep_on = keep_on and fid not in off
+            b.unlimited = unlimited
+            dms = 0 if unlimited else b.delay_ms()
+            if dms:
+                if not b.pending or b.pending[-1][1] != rgb:
+                    b.pending.append((time.monotonic() + dms / 1000, rgb))
+                    b.changed.set()
+            elif rgb != b.want:
+                b.pending.clear()
+                b.want = rgb
+                b.changed.set()
+
+    async def stop(self):
+        for t in self.tasks:
+            t.cancel()
+        if self.tr:
+            self.tr.close()

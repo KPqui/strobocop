@@ -526,7 +526,7 @@ class Engine:
     # on/off hits: the E14 (H600C) stays clean up to 8 a second, the E27 (H6008) only 1 a second
     # FILM TEST video 2026-12-06: H6008 starts ~150 ms after the H600C and needs 0.5-0.8 s to go dark again,
     # so it can't show hits even at 1 a second -> pattern at quarter time; colour black is darker than the 1% step
-    SPEED_DEFAULTS = {"H600C": (8, 1), "H6008": (0.5, 0.5)}
+    SPEED_DEFAULTS = {"H600C": (8, 1), "H6008": (0.5, 0.5), "WIZ": (8, 4)}   # WIZ: first guess, LAMP TEST will tell
 
     @classmethod
     def lamp_hz(cls, fx):

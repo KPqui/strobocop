@@ -383,7 +383,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
    </div>
 
    <div class="card" data-sec="LAMPS">
-    <div class="row"><span class="lbl">LAMPS · SPEED AND DELAY</span></div>
+    <div class="row"><span class="lbl">LAMPS · SPEED AND DELAY</span><button class="b" id="addWiz" title="opens a window that finds Philips WiZ bulbs in your Wi-Fi, blinks each one and asks its name. Same name as a Govee lamp = the WiZ bulb replaces it. Restart STROBOCOP afterwards.">+ ADD WIZ BULBS</button></div>
     <div id="lampDelays" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px"></div>
     <div class="row"><span class="lbl">GROUPS · ORDER = CHASE ORDER</span><button class="b" id="grpAdd">+ NEW GROUP</button></div>
     <div id="groups" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px"></div>
@@ -696,9 +696,10 @@ function setLy(i, k, v){ PVkey = ''; set(['rave','layers',i,k], v); if (S.rave.p
 
 /* ---------- groups ---------- */
 function sendGroups(){ send({op:'groups', groups: CFG.groups}); render(); }
-const SPEED_DEF = {H600C:8, H6008:0.5};
+const SPEED_DEF = {H600C:8, H6008:0.5, WIZ:8};
 function lampHz(f){ return +(f.max_hz || SPEED_DEF[f.model] || 4); }
 function lampGrid(f){ const hz = lampHz(f), bpm = S.rave.bpm; for (const g of [0.25,0.5,1,2,4]) if (g*60/bpm >= 0.85/hz) return g; return 4; }
+$('addWiz').onclick = () => send({op:'add_wiz'});
 function renderDelays(){
   const box = $('lampDelays'); if (!box || (document.activeElement && document.activeElement.tagName === 'INPUT' && box.contains(document.activeElement))) return;
   box.innerHTML = '';

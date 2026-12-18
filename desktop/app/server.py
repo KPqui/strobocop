@@ -672,6 +672,9 @@ async def ws_handler(request):
             elif op == "groups":
                 save_groups(m["groups"])
                 await broadcast({"type": "config", "config": CFG})
+            elif op == "add_wiz":
+                if local and os.name == "nt":                # only from the PC: it opens a console window there
+                    os.startfile(str(APP / "AddWizLamp.bat"))
             elif op == "fixture":
                 patch = {}
                 if "delay_ms" in m:

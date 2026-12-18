@@ -23,6 +23,39 @@ MIN_DIM = 10          # the bulbs take dimming 10-100; darker = dimming 10 with 
 OFF_BELOW = 0.5       # brightest channel (0-255) under this = off (or the dimmest glow while keep_on)
 
 
+def lan_ip():
+    """This PC's home-network address (192.168.x first). Sockets are bound to it: with a VPN (Proton) on,
+    Windows sends messages to a single bulb into the VPN tunnel otherwise, where they get lost
+    (broadcasts still went out, so bulbs were found but didn't react)."""
+    ips = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except OSError:
+        pass
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.168.178.1", 9))
+        ips.add(s.getsockname()[0])
+    except OSError:
+        pass
+    finally:
+        s.close()
+    home = sorted(ip for ip in ips if ip.startswith("192.168."))
+    other = sorted(ip for ip in ips if ip.split(".")[0] == "172" and 16 <= int(ip.split(".")[1]) <= 31)
+    return (home + other + ["0.0.0.0"])[0]
+
+
+def lan_socket():
+    so = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    so.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    try:
+        so.bind((lan_ip(), 0))
+    except OSError:
+        so.bind(("0.0.0.0", 0))
+    return so
+
+
 def lan_broadcasts():
     """Broadcast addresses of this PC's home networks (a VPN adapter is skipped, it would swallow them)."""
     ips = set()
@@ -132,9 +165,8 @@ class WizDriver:
 
     async def start(self):
         loop = asyncio.get_running_loop()
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        sock.bind(("0.0.0.0", 0))
+        sock = lan_socket()
+        print(time.strftime("%H:%M:%S"), "WiZ: home network address", sock.getsockname()[0], flush=True)
         self.tr, _ = await loop.create_datagram_endpoint(lambda: _Proto(self), sock=sock)
         self.tasks = [asyncio.create_task(self._find())] + [asyncio.create_task(self._run(b)) for b in self.bulbs.values()]
 

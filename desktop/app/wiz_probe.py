@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from drivers.wiz import PORT, lan_broadcasts, norm_mac   # noqa: E402
+from drivers.wiz import PORT, lan_broadcasts, lan_socket, norm_mac   # noqa: E402
 
 DATA = Path(__file__).resolve().parent.parent / "DATA"
 
@@ -59,13 +59,13 @@ def one(sock, ip, msg):
 
 def blink(ip, stop):
     """Red/blue every half second until stop is set (own socket: the main one waits for answers)."""
-    so = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    so = lan_socket()
     cols = ((255, 0, 0), (0, 0, 255))
     i = 0
     while not stop.is_set():
         c = cols[i % 2]
         try:
-            so.sendto(json.dumps({"method": "setPilot", "params": {"r": c[0], "g": c[1], "b": c[2], "dimming": 100}}).encode(), (ip, PORT))
+            so.sendto(json.dumps({"method": "setPilot", "params": {"state": True, "r": c[0], "g": c[1], "b": c[2], "dimming": 100}}).encode(), (ip, PORT))
         except OSError:
             pass
         i += 1
@@ -74,10 +74,9 @@ def blink(ip, stop):
 
 
 def main():
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-    sock.bind(("0.0.0.0", 0))
+    sock = lan_socket()
     sock.settimeout(0.3)
+    print("PC address in the home network:", sock.getsockname()[0])
     print("Looking for WiZ bulbs in your Wi-Fi ...")
     found = ask_all(sock, {"method": "getPilot", "params": {}})
     if not found:
@@ -94,6 +93,9 @@ def main():
             continue
         sysc = one(sock, ip, {"method": "getSystemConfig", "params": {}}).get("result") or {}
         module = sysc.get("moduleName", "?")
+        if not sysc:
+            print("  !! This bulb answers the search but NOT a direct message from this PC. Usually the VPN:")
+            print("     Proton > Settings > 'Allow LAN connections' ON (or pause the VPN for the setup), then run this again.")
         print(f"\n  NEW bulb {ip}  {mac}  ({module})  -> blinking red/blue until you type its name ...")
         stop = threading.Event()
         threading.Thread(target=blink, args=(ip, stop), daemon=True).start()
@@ -104,7 +106,7 @@ def main():
         finally:
             stop.set()
             time.sleep(0.5)
-            one(sock, ip, {"method": "setPilot", "params": {"temp": 2700, "dimming": 60}})
+            one(sock, ip, {"method": "setPilot", "params": {"state": True, "temp": 2700, "dimming": 60}})
         if not name:
             continue
         n = name.lower()

@@ -257,16 +257,45 @@ def sundown_times(sl, lt=None):
     bt = hhmm(sl["bedtime"])
     if bt <= ss:
         bt += 24
-    if h < ss - 6:              # early morning still belongs to last night
+    early = h < ss - 6
+    if early:                   # early morning still belongs to last night
         h += 24
-    return {"start": start, "sunset": ss, "dark": max(dark, ss + 0.1), "bed": bt, "now": h}
+    t = {"start": start, "sunset": ss, "dark": max(dark, ss + 0.1), "bed": bt, "base_bed": bt, "now": h,
+         "day": evening_day(lt, early), "ah": ss, "au": 0.0}
+    tn = sl.get("tonight") or {}
+    if tn.get("day") == t["day"] and tn.get("bed"):
+        # LATER / EARLIER TONIGHT: bedtime moved for this evening only. From the moment it was moved the rest of
+        # the curve is stretched (or squeezed) to the new bedtime, so nothing jumps and the deep late colours last longer
+        t["bed"] = float(tn["bed"])
+        t["ah"], t["au"] = float(tn.get("ah", ss)), float(tn.get("au", 0.0))
+    return t
+
+
+def evening_day(lt, early):
+    """Which evening it is ("2026-12-19"); after midnight it is still yesterday's evening."""
+    sec = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 12, 0, 0, 0, 0, -1)) - (86400 if early else 0)
+    return time.strftime("%Y-%m-%d", time.localtime(sec))
+
+
+def sundown_u(t, h=None):
+    """Position on the stops (0 = sunset, 1 = bedtime) at hour h, following tonight's moved bedtime if any."""
+    h = t["now"] if h is None else h
+    ss, ah, au, bed = t["sunset"], t["ah"], t["au"], t["bed"]
+    if h >= ah:
+        return au + (1 - au) * (h - ah) / max(1e-6, bed - ah)
+    return au * (h - ss) / max(1e-6, ah - ss) if ah > ss else (h - ss) / max(1e-6, bed - ss)
+
+
+def sundown_du(t):
+    """How fast u moves near bedtime (per hour): the lights-out fade continues at this speed."""
+    return (1 - t["au"]) / max(1e-6, t["bed"] - t["ah"])
 
 
 def sundown_phase(sl, lt=None):
     """(phase, weight, u): how much SUNDOWN owns the lamps right now (0..1) and where it is on the stops."""
     t = sundown_times(sl, lt)
     h = t["now"]
-    u = (h - t["sunset"]) / (t["bed"] - t["sunset"])
+    u = sundown_u(t)
     if h < t["start"]:
         return "WAITING", 0.0, u
     if h < t["dark"]:
@@ -292,7 +321,7 @@ def sundown_level(sl, lt):
         _, i0 = sleep_colour(sl, 0.99)
         s1, s0 = (i1 / 100) ** (1 / GAMMA), (i0 / 100) ** (1 / GAMMA)
         t = sundown_times(sl, lt)
-        per_out = (s0 - s1) / 0.01 / (t["bed"] - t["sunset"]) * sl.get("out_min", 20) / 60
+        per_out = (s0 - s1) / 0.01 * sundown_du(t) * sl.get("out_min", 20) / 60
         m0 = -min(3.0, per_out / max(1e-6, s1))
         x = 1.0 - w
         f = (2 * x ** 3 - 3 * x * x + 1) + (x ** 3 - 2 * x * x + x) * m0
@@ -480,6 +509,35 @@ class Engine:
     def bed_now(self, minutes=None):
         mins = minutes or self.state["sleep"].get("fade_min", 25)
         self.fade = (time.monotonic(), mins * 60, dict(self.last))
+
+    def bed_shift(self, minutes=0, reset=False):
+        """LATER / EARLIER TONIGHT: move tonight's bedtime by minutes (or back to the usual one). The curve from now
+        on is stretched to the new bedtime, starting from exactly where it is, so the lamps don't jump; a later
+        bedtime gives the deep late colours more time and the lights peter out later."""
+        sl = self.state["sleep"]
+        t = sundown_times(sl)
+        h = t["now"]
+        target = t["base_bed"] if reset else t["bed"] + minutes / 60
+        target = max(t["base_bed"] - 3, min(t["base_bed"] + 6, target))   # up to 3 h earlier, 6 h later
+        target = max(target, t["sunset"] + 1, h + 0.25)                  # never in the past
+        phase, _, u = sundown_phase(sl)
+        if h <= t["sunset"]:
+            ah, au = t["sunset"], 0.0
+        elif phase in ("LIGHTS OUT", "BEDTIME") or sl.get("asleep") or u >= 1:
+            if minutes <= 0 and not reset:
+                return
+            ah, au = h, 0.9                       # already past bedtime: back to the deep late colours
+            target = max(target, h + 0.5)
+            sl["asleep"] = False
+            sl["done"] = False
+            self.fade = None
+            self.bed_wake = time.time()           # lights come back with a slow fade, not a switch
+        else:
+            ah, au = h, max(0.0, min(0.99, u))
+        if reset and abs(target - t["base_bed"]) < 1e-3 and au == 0.0:
+            sl.pop("tonight", None)
+        else:
+            sl["tonight"] = {"day": t["day"], "bed": round(target, 4), "ah": round(ah, 4), "au": round(au, 4)}
 
     def cancel_fade(self):
         self.fade = None
@@ -1058,6 +1116,7 @@ class Engine:
         if phase == "WAITING":
             sl["asleep"] = False                  # a new day: tonight's program runs again
             sl["done"] = False
+            sl.pop("tonight", None)               # a moved bedtime is for one evening only
         elif phase == "BEDTIME" and not sl.get("done"):
             sl["asleep"] = True                   # bedtime: lights off until touched or tomorrow
             sl["done"] = True
@@ -1073,7 +1132,7 @@ class Engine:
             _, i0 = sleep_colour(sl, 0.99)
             s1, s0 = (i1 / 100) ** (1 / GAMMA), (i0 / 100) ** (1 / GAMMA)
             t = sundown_times(sl, now_clock)
-            per_out = (s0 - s1) / 0.01 / (t["bed"] - t["sunset"]) * sl.get("out_min", 20) / 60
+            per_out = (s0 - s1) / 0.01 * sundown_du(t) * sl.get("out_min", 20) / 60
             m0 = -min(3.0, per_out / max(1e-6, s1))        # starting speed, as a share of what is left
             x = 1.0 - w
             f = (2 * x ** 3 - 3 * x * x + 1) + (x ** 3 - 2 * x * x + x) * m0   # smooth start and smooth landing at 0
@@ -1082,6 +1141,9 @@ class Engine:
         elif phase == "FADING IN" and self.state["mode"] == "mood":
             inten *= w ** GAMMA                   # from dark: even fade-in as the eye sees it
             w = 1.0
+        k = (time.time() - getattr(self, "bed_wake", 0)) / 12
+        if 0 <= k < 1:                            # woken by LATER TONIGHT after bedtime: 12 s fade up
+            inten *= ease(k, "SMOOTH") ** GAMMA
         out = {f["id"]: tuple(c * inten / 100 for c in rgb) for f in self.fixtures}
         return w, self._breathe(out, sl)
 

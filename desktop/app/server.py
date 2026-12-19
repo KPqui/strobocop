@@ -464,6 +464,10 @@ async def ws_handler(request):
             elif op == "bed_now":
                 ENGINE.state["blackout"] = False
                 ENGINE.bed_now(m.get("minutes"))
+            elif op == "bed_shift":                   # LATER / EARLIER TONIGHT
+                ENGINE.bed_shift(float(m.get("minutes") or 0), bool(m.get("reset")))
+                _dirty["t"] = time.monotonic()
+                await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "go":                          # leave INTERMISSION
                 ENGINE.go()
             elif op == "tap":
@@ -813,7 +817,8 @@ def sleep_info():
     phase, w, u = E.sundown_phase(sl)
     f = ENGINE.fade
     return {"u": u, "phase": phase, "weight": round(w, 3), "auto": bool(sl.get("auto")),
-            "start": _hm(t["start"]), "sunset": _hm(t["sunset"]), "dark": _hm(t["dark"]), "bedtime": sl["bedtime"],
+            "start": _hm(t["start"]), "sunset": _hm(t["sunset"]), "dark": _hm(t["dark"]), "bedtime": _hm(t["bed"]),
+            "bed_shift": int(round((t["bed"] - t["base_bed"]) * 60)), "usual_bed": sl["bedtime"],
             "fade_left": max(0, int(f[1] - (time.monotonic() - f[0]))) if f else 0,
             "asleep": bool(ENGINE.state["sleep"].get("asleep"))}
 

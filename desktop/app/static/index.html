@@ -183,6 +183,13 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <svg id="sunPlay" viewBox="0 0 800 200" style="width:100%;height:auto;background:#0A0D10;border-radius:8px" role="img" aria-label="tonight's light curve"></svg>
     <div class="row" style="flex-wrap:wrap"><span class="mu" id="slPlan2" style="font:12px var(--mono)"></span>
       <span style="display:flex;gap:6px"><button class="b" id="slGo2" style="background:#FF6A1E;color:#050607;border-color:#FF6A1E">FADE TO SLEEP</button><button class="b" id="slStop2">CANCEL</button></span></div>
+    <div class="row" style="gap:8px;align-items:center" title="tonight only: moves bedtime and stretches the rest of the evening to it, starting from where the light is now (no jump). Tomorrow it's back to the usual bedtime">
+      <span class="lbl">BEDTIME TONIGHT</span>
+      <button class="b" id="bedMinus" aria-label="bedtime 30 minutes earlier tonight" style="min-width:52px;font:900 18px var(--mono)">−</button>
+      <b class="ro" id="bedTonight" style="font:900 20px var(--mono);min-width:64px;text-align:center">--:--</b>
+      <button class="b" id="bedPlus" aria-label="bedtime 30 minutes later tonight" style="min-width:52px;font:900 18px var(--mono)">+</button>
+      <span class="mu" id="bedShiftLbl" style="font:12px var(--mono);flex:1"></span>
+      <button class="b hide" id="bedReset">AS USUAL</button></div>
     <div class="row" style="gap:10px" title="each lamp drifts very slowly and a little in brightness and warmth, never in step with the others"><button class="b" id="sdBreathe">BREATHING OFF</button><span class="lbl">SUBTLE</span><input type="range" id="sdBreatheA" min="10" max="100" step="5" style="flex:1"><span class="lbl">MORE</span></div>
    </div>
   </div>
@@ -1011,6 +1018,9 @@ function buildStatic(){
   $('workLvl').onchange = e => set(['work'], Object.assign({ids: [], level: 100, kelvin: 3600}, S.work || {}, {level: +e.target.value}));
   $('workK').onchange = e => set(['work'], Object.assign({ids: [], level: 100, kelvin: 3600}, S.work || {}, {kelvin: +e.target.value}));
   $('goBtn').onclick = () => send({op:'go'});
+  $('bedPlus').onclick = () => send({op:'bed_shift', minutes: 30});
+  $('bedMinus').onclick = () => send({op:'bed_shift', minutes: -30});
+  $('bedReset').onclick = () => send({op:'bed_shift', reset: true});
   $('lookPunch').oninput = e => { $('lookPunchV').textContent = e.target.value + '%'; set(['rave','look_punch'], e.target.value / 100); };
   $('showPunch').oninput = e => { const r = S.rave; if (!r.show) return; $('showPunchV').textContent = e.target.value + '%'; set(['rave','show_punch'], Object.assign({}, r.show_punch || {}, {[r.show]: e.target.value / 100})); };
   $('vacOn').onclick = () => send({op:'vacation', on: !((S.vacation || {}).on)});
@@ -1372,6 +1382,10 @@ function connect(){
           : 'AFTER BEDTIME';
         $('slNow').textContent = $('slNow2').textContent = st; $('sdState').textContent = (live || sp.auto) ? st : '';
         SUN_U = sp.u;
+        { const bs = sp.bed_shift || 0, a = Math.abs(bs);
+          $('bedTonight').textContent = sp.bedtime;
+          $('bedShiftLbl').textContent = bs ? (bs > 0 ? '+' : '−') + Math.floor(a/60) + ':' + String(a%60).padStart(2,'0') + ' · ONLY TONIGHT · USUAL ' + sp.usual_bed : 'USUAL';
+          $('bedTonight').style.color = bs ? '#FF6A1E' : ''; $('bedReset').classList.toggle('hide', !bs); }
         $('slPlan2').textContent = 'fade in ' + sp.start + ' · sunset ' + sp.sunset + ' · dark ' + sp.dark + ' · bed ' + sp.bedtime;
         $('slPlan').textContent = 'TONIGHT: fade in ' + sp.start + ' · sunset ' + sp.sunset + ' · fully on by dark ' + sp.dark + ' · warm → dark red · off at ' + sp.bedtime; }
       $('drv').textContent = m.blackout ? 'BLACKOUT · TAP BLACKOUT TO TURN ON' : (CFG.driver === 'sim' ? 'SIMULATOR' : 'LIVE LAMPS');

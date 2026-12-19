@@ -145,7 +145,12 @@ def pilot(rgb, keep_on):
     col = [round(c - w) for c in col]
     p = {"state": True, "r": col[0], "g": col[1], "b": col[2], "dimming": max(MIN_DIM, min(100, round(pct)))}
     if w >= 1:
-        p["c"] = p["w"] = round(w)          # cool + warm white together = neutral white (strobes stay white)
+        # warm colours (SUNDOWN, candle tones) use only the warm-white LED: the cool one made them yellowish and
+        # less cosy (KP 2026-12-19). Cool / neutral whites (strobes) add the cool LED as the colour gets bluer.
+        cool = min(1.0, rgb[2] / max(1e-6, rgb[0])) ** 2
+        p["w"] = round(w)
+        if cool * w >= 1:
+            p["c"] = round(w * cool)
     if max(col) == 0 and "w" not in p:
         p.update(r=1, g=1, b=1)
     return p

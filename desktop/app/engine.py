@@ -61,6 +61,7 @@ def default_state():
         "blackout": False,
         "power": True,            # ON/OFF on PLAY: all lamps (fade out, then the bulbs are switched off)
         "lamp_off": [],
+        "work": {"ids": [], "level": 100, "kelvin": 3600},   # WORK LIGHT lamps: bright cooler white, out of every show
         "show_rooms": ["music"],
         "rooms_mode": "COPY",     # COPY: every room gets the main room's show by place; FLAT: one show over all of them  # rooms the RAVE / SET shows play in (others copy the main room); lamps elsewhere keep DIRECT / SUNDOWN light           # ids of single lamps switched off on the PLAY stage
         "sleep": {
@@ -375,6 +376,7 @@ class Engine:
         self.fixtures = fixtures                       # list of dicts with "id" (only the show rooms while a show renders)
         self.all_fixtures = fixtures
         self.show_set = None
+        self.work_full = set()
         self.groups = groups                           # {"A": {"fixtures": [...]}, ...}
         self.state = state or default_state()
         self.t0 = time.monotonic()
@@ -848,11 +850,14 @@ class Engine:
         out = self._frame(now_clock)
         if self.testing():
             return out
+        out = self._work(out)
         out = self._power(out)
         # LEVEL (trim) and COLOUR BALANCE (gain, % per red/green/blue): a lamp without a shade, or with a
         # different shade, shows the same colour warmer or cooler than the others; its balance evens that out
         g = {}
         for f in self.fixtures:
+            if f["id"] in self.work_full:
+                continue                                  # WORK LIGHT is its own fixed white
             t = float(f.get("trim", 100) or 100) / 100
             gn = f.get("gain") or [100, 100, 100]
             gg = tuple(t * max(0.0, min(100.0, float(x))) / 100 for x in gn[:3])
@@ -861,6 +866,37 @@ class Engine:
         if not g:
             return out
         return {k: (tuple(x * m for x, m in zip(v, g[k])) if k in g else v) for k, v in out.items()}
+
+    WORK_RGB = (255, 200, 145)          # about 3600 K: bright, clearly cooler, still homely (not office 5000 K)
+
+    def _work(self, out):
+        """WORK LIGHT per lamp (e.g. kitchen main over the counter): that lamp leaves the show / SUNDOWN and gives a
+        bright, cooler white to work by. Fades in over 1.5 s and back out the same way, no jumps. Once it is
+        fully on, the WiZ driver uses the bulb's own white (temperature) instead of mixing it."""
+        ws = self.state.get("work") or {}
+        ids = set(ws.get("ids") or [])
+        lvl = max(0.1, min(1.0, float(ws.get("level", 100)) / 100))
+        kk = float(ws.get("kelvin", 3600))
+        u = max(0.0, min(1.0, (kk - 2700) / 2800))          # 2700 K .. 5500 K
+        self.WORK_RGB = (255, round(170 + 60 * u), round(100 + 120 * u))
+        now = time.monotonic()
+        dt = min(0.25, max(0.0, now - getattr(self, "wk_t", now)))
+        self.wk_t = now
+        env = self.wk_env = getattr(self, "wk_env", {})
+        self.work_full = set()
+        res = dict(out)
+        for fid, v in out.items():
+            e = env.get(fid, 0.0)
+            e = min(1.0, e + dt / 1.5) if fid in ids else max(0.0, e - dt / 1.5)
+            env[fid] = e
+            if e <= 0:
+                continue
+            k = e * e * (3 - 2 * e)
+            tgt = tuple(c * lvl for c in self.WORK_RGB)
+            res[fid] = tuple(a + (b - a) * k for a, b in zip(v, tgt))
+            if e >= 1:
+                self.work_full.add(fid)
+        return res
 
     def _power(self, out):
         """ON/OFF: all lamps (state power) or single ones (state lamp_off) fade out in 1.5 s and in again in 1 s.

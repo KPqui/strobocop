@@ -874,7 +874,9 @@ async def show_loop(app):
         else:
             await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
                               keep_on=test or (rave and dark != "OFF"), unlimited=test,
-                              off=getattr(ENGINE, "off_ids", ()))
+                              off=getattr(ENGINE, "off_ids", ()),
+                              work=(getattr(ENGINE, "work_full", set()) - set(getattr(ENGINE, "off_ids", ()))),
+                              work_white=ENGINE.state.get("work") or {})
         n += 1
         if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
             await broadcast({"type": "frame",

@@ -362,7 +362,7 @@ class GoveeBleDriver:
     def latency(self):
         return {k: round(v * 1000) for k, v in RTT.items()}
 
-    async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=()):
+    async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=(), work=(), work_white=None):
         for fid, rgb in frame.items():
             b = self.bulbs.get(fid)
             if b is None:

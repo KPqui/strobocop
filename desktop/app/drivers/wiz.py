@@ -221,6 +221,7 @@ class WizDriver:
         self.tr = None
         self.tasks = []
         self.log_t = time.perf_counter()
+        self.work, self.work_white = set(), {}
 
     @property
     def status(self):
@@ -292,7 +293,12 @@ class WizDriver:
         small steps of a fade at most max_hz a second. Called for all bulbs together, so they fire together."""
         if b.want is None or not b.ip:
             return
-        p = pilot(b.want, b.keep_on, float(b.fx.get("tint") or 0) / 100)
+        if b.fx["id"] in self.work:              # WORK LIGHT: the bulb's own white, much better than mixed RGB
+            ww = self.work_white
+            p = {"state": True, "temp": int(max(2200, min(6500, float(ww.get("kelvin", 3600))))),
+                 "dimming": int(max(MIN_DIM, min(100, float(ww.get("level", 100)))))}
+        else:
+            p = pilot(b.want, b.keep_on, float(b.fx.get("tint") or 0) / 100)
         big = False
         if p == b.sent_p:
             b.due = False
@@ -363,7 +369,8 @@ class WizDriver:
                 if parts:
                     print(time.strftime("%H:%M:%S"), "WiZ 30 s:", " | ".join(parts), flush=True)
 
-    async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=()):
+    async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=(), work=(), work_white=None):
+        self.work, self.work_white = set(work or ()), work_white or {}
         for fid, rgb in frame.items():
             b = self.bulbs.get(fid)
             if b is None:

@@ -13,7 +13,7 @@ class SimDriver:
     def latency(self):
         return {}
 
-    async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=()):
+    async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=(), work=(), work_white=None):
         pass
 
     async def stop(self):

@@ -449,13 +449,28 @@ class Engine:
         self.auto_when = when - (tr[0] * spb if tr else 0.0)
 
     def tap(self):
-        """TAP = 'this is beat one'. Tapping several times also sets the tempo (and switches to MANUAL)."""
+        """TAP = 'this is beat one'. Tapping several times also sets the tempo (and switches to MANUAL).
+        Taps may come on every beat, every 2 beats or on every 1 (every bar): the tempo is read from the steps
+        between them (the one that fits 90-180 BPM nearest the current tempo). A tap far off the others starts over."""
         now = time.monotonic()
-        self.taps = [t for t in self.taps if now - t < 2.5] + [now]
+        taps = [t for t in self.taps if now - t < 9.0]
+        if len(taps) >= 2:
+            iv = [b - a for a, b in zip(taps, taps[1:])]
+            m = sum(iv) / len(iv)
+            if abs((now - taps[-1]) - m) > 0.3 * m:     # not the same rhythm as before: start a new series
+                taps = [taps[-1]] if abs((now - taps[-1]) - m) < 2 * m else []
+        self.taps = (taps + [now])[-8:]
+        info = {"t": now, "n": len(self.taps), "bpm": None}
         if len(self.taps) >= 3:
             iv = [b - a for a, b in zip(self.taps, self.taps[1:])]
-            self.state["rave"]["bpm"] = round(60 / (sum(iv) / len(iv)) * 2) / 2
+            m = sum(iv) / len(iv)
+            cur = float(self.state["rave"]["bpm"])
+            opts = [60 * k / m for k in (1, 2, 4) if 90 <= 60 * k / m <= 180] or [60 / m]
+            bpm = min(opts, key=lambda x: abs(x - cur))
+            self.state["rave"]["bpm"] = round(bpm * 2) / 2
             self.state["rave"]["bpm_lock"] = True
+            info["bpm"] = self.state["rave"]["bpm"]
+        self.tap_info = info
         b = self.beat_now(now)
         self.beat = round(b / 4) * 4               # nearest bar line = now
         self.realigned += self.beat - b
@@ -603,6 +618,13 @@ class Engine:
         # keep only earlier presses that sit on the same beat position as this one (within 1/4 beat)
         taps = [t for t in taps if abs(((when - t) / spb + 0.5) % 1 - 0.5) < 0.25][-3:] + [when]
         self.one_taps = taps
+        est = None
+        if len(taps) >= 3:                                    # what tempo the presses suggest (shown up top)
+            iv = [b - a for a, b in zip(taps, taps[1:])]
+            m = sum(iv) / len(iv)
+            nb = max(1, round(m / spb))
+            est = round(60 * nb / m * 2) / 2
+        self.tap_info = {"t": when, "n": len(taps), "bpm": est, "one": True}
         if len(taps) >= 2:
             ph = [(self.beat_now(t) % 1.0) for t in taps]
             self.beat_now(when)
@@ -909,7 +931,7 @@ class Engine:
         elif self.frozen and s["mode"] == "rave":
             return dict(self.frozen)
         elif s["mode"] == "rave":
-            out = self._show_only(lambda: self._psy(self._rave()), now_clock)
+            out = self._show_only(lambda: self._psy(self._flow(self._rave())), now_clock)
         elif s["mode"] == "mood":
             out = {f["id"]: (0, 0, 0) for f in self.fixtures}   # SUNDOWN tab: lamps only come on with the program
         else:
@@ -932,6 +954,27 @@ class Engine:
         out = self._keep_on(out)
         self.last = out
         return out
+
+    def _flow(self, out):
+        """PUNCH <-> FLOW for the looks (rotation, AUTO DJ, tapped looks): PUNCH = every change as it comes,
+        FLOW = lamps glide into a change and fade out of it (rises faster than falls, like a light desk's fade times).
+        SET MODE and the live SHOWS have their own PUNCH/FLOW."""
+        rv = self.state["rave"]
+        p = float(rv.get("look_punch", 1.0))
+        now = time.monotonic()
+        dt = min(0.2, max(0.0, now - getattr(self, "flow_t", now)))
+        self.flow_t = now
+        prev = self.flow_prev = getattr(self, "flow_prev", {})
+        if p >= 0.99 or self.set_playing() or rv.get("show"):
+            prev.clear()
+            return out
+        up, down = 0.03 + (1 - p) * 0.25, 0.05 + (1 - p) * 0.9      # seconds
+        res = {}
+        for fid, c in out.items():
+            o = prev.get(fid, c)
+            res[fid] = tuple(a + (b - a) * (1 - math.exp(-dt / (up if b > a else down))) for a, b in zip(o, c))
+        self.flow_prev = res
+        return res
 
     def _psy(self, out):
         """PSYCHEDELIC add-on (psy.py): hue morphing on top of the look or the set show."""
@@ -1002,7 +1045,29 @@ class Engine:
         elif phase == "FADING IN" and self.state["mode"] == "mood":
             inten *= w ** GAMMA                   # from dark: even fade-in as the eye sees it
             w = 1.0
-        return w, {f["id"]: tuple(c * inten / 100 for c in rgb) for f in self.fixtures}
+        out = {f["id"]: tuple(c * inten / 100 for c in rgb) for f in self.fixtures}
+        return w, self._breathe(out, sl)
+
+    def _breathe(self, out, sl):
+        """SUNDOWN BREATHING (optional): each lamp drifts very slowly and a little in brightness and warmth,
+        like candle-light seen from far away or a room that breathes. Several slow waves with unrelated periods
+        (13-47 s) per lamp, so it never repeats visibly and lamps never move in step. Never a jump."""
+        br = sl.get("breathe") or {}
+        if not br.get("on"):
+            return out
+        a = max(0.0, min(1.0, float(br.get("amount", 40)) / 100))
+        t = time.time()
+        res = {}
+        for i, (fid, c) in enumerate(out.items()):
+            ph = (hash(fid) % 1000) / 1000 * 6.283
+            n = (0.55 * math.sin(t * 6.283 / (23 + 7 * (i % 3)) + ph) + 0.30 * math.sin(t * 6.283 / 47.0 + 2 * ph)
+                 + 0.15 * math.sin(t * 6.283 / (13 + 2 * (i % 4)) + 3 * ph))          # -1..1, organic
+            m = math.sin(t * 6.283 / 61.0 + 1.7 * ph)                                   # warmth, even slower
+            k = 1 + 0.18 * a * n                                                        # +-18 % at full amount
+            warm = 0.06 * a * m                                                         # a touch warmer / cooler
+            r, g, b = c
+            res[fid] = (min(255.0, r * k), max(0.0, g * k * (1 - warm)), max(0.0, b * k * (1 - 2 * warm)))
+        return res
 
     def _direct(self):
         dr = self.state.get("direct", {})

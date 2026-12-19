@@ -144,6 +144,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <span class="lbl" style="color:#FF5FA4">PEAK · HITS FOR DANCING</span>
     <div class="tiles" id="presetsDrive"></div>
     <div class="help" id="presetNote"></div>
+    <div class="row" style="gap:10px" title="how the looks move: FLOW = lamps glide into every change and fade out softly, PUNCH = every change hard, as it comes"><span class="lbl">FLOW</span><input type="range" id="lookPunch" min="0" max="100" style="flex:1"><span class="lbl">PUNCH</span><b class="ro" id="lookPunchV" style="width:48px;text-align:right"></b></div>
     <span class="lbl">COLOURS</span>
     <div class="pals" id="playPals"></div>
    </div>
@@ -181,6 +182,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <svg id="sunPlay" viewBox="0 0 800 200" style="width:100%;height:auto;background:#0A0D10;border-radius:8px" role="img" aria-label="tonight's light curve"></svg>
     <div class="row" style="flex-wrap:wrap"><span class="mu" id="slPlan2" style="font:12px var(--mono)"></span>
       <span style="display:flex;gap:6px"><button class="b" id="slGo2" style="background:#FF6A1E;color:#050607;border-color:#FF6A1E">FADE TO SLEEP</button><button class="b" id="slStop2">CANCEL</button></span></div>
+    <div class="row" style="gap:10px" title="each lamp drifts very slowly and a little in brightness and warmth, never in step with the others"><button class="b" id="sdBreathe">BREATHING OFF</button><span class="lbl">SUBTLE</span><input type="range" id="sdBreatheA" min="10" max="100" step="5" style="flex:1"><span class="lbl">MORE</span></div>
    </div>
   </div>
 
@@ -502,7 +504,7 @@ function render(){
   $('viewSet').classList.toggle('hide', VIEW !== 'set');
   if (VIEW === 'set' && !SETUI.listed) { SETUI.listed = true; send({op:'set_list'}); }
   $('setLat').textContent = (S.rave.latency_set ?? 120) + ' MS';
-  $('playRave').classList.toggle('hide', !rave); $('playShows').classList.toggle('hide', !rave); $('phraseCard').classList.toggle('hide', !rave);
+  $('playRave').classList.toggle('hide', !rave); $('playShows').classList.toggle('hide', !rave || !(S.rave && S.rave.show)); $('phraseCard').classList.toggle('hide', !rave);
   $('playMood').classList.toggle('hide', S.mode !== 'mood');
   $('directPanel').classList.toggle('hide', S.mode !== 'direct');
   renderNav(); placeWheel();
@@ -774,6 +776,9 @@ function renderRooms(){
 }
 function renderTop(){
   if (!S) return;
+  { const bz = (S.sleep && S.sleep.breathe) || {}, el = $('sdBreathe'); if (el) { el.textContent = 'BREATHING ' + (bz.on ? 'ON' : 'OFF');
+      el.style.background = bz.on ? '#FF6A1E' : ''; el.style.color = bz.on ? '#050607' : '';
+      if (document.activeElement !== $('sdBreatheA')) $('sdBreatheA').value = bz.amount ?? 40; } }
   renderRooms();
   { const on = S.power !== false, b = $('pwrBtn'); b.textContent = on ? '⏻ ON' : '⏻ OFF';
     b.style.background = on ? '' : '#FF3B30'; b.style.color = on ? '' : '#050607';
@@ -986,6 +991,7 @@ function buildStatic(){
   document.querySelectorAll('.tabs button[data-mode]').forEach(b => b.onclick = () => { if (VIEW === 'set') { send({op:'set_park'}); VIEW = 'play'; localStorage.setItem('sc_view', VIEW); } set(['mode'], b.dataset.mode); render(); });
   $('autoStart').onclick = () => send({op:'autostart', on: !((S.app || {}).autostart !== false)});
   $('quitApp').onclick = () => { fetch('/api/quit').catch(() => {}); document.body.innerHTML = '<p style="padding:40px;font:16px monospace">STROBOCOP stopped. Start it again with Strobocop.bat.</p>'; };
+  $('lookPunch').oninput = e => { $('lookPunchV').textContent = e.target.value + '%'; set(['rave','look_punch'], e.target.value / 100); };
   $('showPunch').oninput = e => { const r = S.rave; if (!r.show) return; $('showPunchV').textContent = e.target.value + '%'; set(['rave','show_punch'], Object.assign({}, r.show_punch || {}, {[r.show]: e.target.value / 100})); };
   $('vacOn').onclick = () => send({op:'vacation', on: !((S.vacation || {}).on)});
   $('vacTv').onclick = () => send({op:'vacation', tv: (S.vacation || {}).tv === false});
@@ -1014,6 +1020,8 @@ function buildStatic(){
     .forEach(([id,k]) => $(id).oninput = e => set(['direct','motion',k], +e.target.value));
   $('sdAuto').onclick = $('sdAuto2').onclick = () => set(['sleep','auto'], !S.sleep.auto);
   $('slBr').oninput = e => set(['sleep','bright'], +e.target.value);
+  $('sdBreathe').onclick = () => { const b = Object.assign({amount: 40}, S.sleep.breathe || {}); b.on = !b.on; set(['sleep','breathe'], b); };
+  $('sdBreatheA').onchange = e => { const b = Object.assign({amount: 40}, S.sleep.breathe || {}); b.amount = +e.target.value; set(['sleep','breathe'], b); };
   $('slWm').oninput = e => set(['sleep','warm'], +e.target.value);
   $('slElev').onchange = e => set(['sleep','start_elev'], Math.max(0, Math.min(30, +e.target.value || 0)));
   $('slBed').onchange = e => { if (e.target.value) set(['sleep','bedtime'], e.target.value); };
@@ -1145,6 +1153,7 @@ function renderPlay(){
     $('showPick').innerHTML = SH.map(([nm, note]) => `<button class="b" data-show="${nm}" style="display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:10px;text-align:left;${r.show === nm ? 'border-color:#FF2E88;box-shadow:0 0 0 2px #FF2E88 inset' : ''}"><b style="font:900 14px var(--mono)">${nm}</b><span style="font:11px var(--mono);opacity:.75;white-space:normal">${note}</span></button>`).join('') + `<button class="b" data-show="" style="${!r.show ? 'border-color:#8A97A3' : ''}">NO SHOW · LOOKS ONLY</button>`;
     $('showPick').querySelectorAll('[data-show]').forEach(b => b.onclick = () => set(['rave','show'], b.dataset.show || null));
     $('showNow').textContent = r.show ? 'PLAYING: ' + r.show : '';
+    if (document.activeElement !== $('lookPunch')) { const lp = Math.round(100 * (r.look_punch ?? 1)); $('lookPunch').value = lp; $('lookPunchV').textContent = lp + '%'; }
     if (document.activeElement !== $('showPunch')) { const pv = Math.round(100 * ((r.show_punch || {})[r.show] ?? 0.5)); $('showPunch').value = pv; $('showPunchV').textContent = pv + '%'; }
     $('showPunch').disabled = !r.show; }
   $('playPals').innerHTML = '';
@@ -1171,7 +1180,8 @@ function onFrame(m){
     if (m.waiting) wb.textContent = m.waiting === 'direct' ? 'LIGHTS UNCHANGED · PICK A COLOUR OR KELVIN TO TAKE OVER'
       : m.waiting === 'rave' ? 'LIGHTS UNCHANGED · PICK A LOOK, A PAD, OR SWITCH AUTO DJ / ROTATION ON'
       : 'LIGHTS UNCHANGED · CHANGE A SUNDOWN SETTING TO TAKE OVER'; }
-  $('hearing').textContent = m.hearing ? 'HEARS ' + m.hearing : '';
+  $('hearing').textContent = m.tapinfo ? ((m.tapinfo.one ? '1 × ' : 'TAP ') + m.tapinfo.n + (m.tapinfo.bpm ? ' · ' + m.tapinfo.bpm : ' · 1 SET')) : m.hearing ? 'HEARS ' + m.hearing : '';
+  $('hearing').style.color = m.tapinfo ? '#FFB000' : '';
   $('oneMoved').textContent = m.one_moved ? '1 MOVED ' + (m.one_moved > 0 ? '+' : '') + m.one_moved + ' BEATS' : '';
   $('syncBox').classList.toggle('hide', !m.sync);
   if (m.sync) document.querySelectorAll('[data-syncdiv]').forEach(b => { const on = +b.dataset.syncdiv === (m.sync.div || 1); b.style.background = on ? '#FFB000' : ''; b.style.color = on ? '#050607' : ''; });

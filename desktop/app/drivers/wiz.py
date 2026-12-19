@@ -22,6 +22,8 @@ import time
 PORT = 38899
 CAP = 20.0            # messages a second per bulb at most (only the newest value is ever sent)
 MIN_DIM = 10          # the bulbs take dimming 10-100; darker = dimming 10 with a darker colour
+AWAKE = 0.04          # a tiny "how are you" every 40 ms to every bulb that got nothing else: test 2026-12-19 whether
+                      # this keeps the bulbs' Wi-Fi from napping between router beacons (answers took 110-200 ms)
 OFF_BELOW = 0.5       # brightest channel (0-255) under this = off (or the dimmest glow while keep_on)
 
 
@@ -185,13 +187,14 @@ class _Bulb:
         self.align_ms = 0.0          # extra delay so quicker bulbs wait for the slowest one (from answer times)
         self.n_sent = 0              # setPilot messages sent / answered since the last log line
         self.n_ans = 0
+        self.ping_t = 0.0
         self.again = None            # (time, params): a hit is sent a second time 20 ms later (Wi-Fi loses some)
 
     def delay_ms(self):
         return min(400.0, max(0.0, float(self.fx.get("delay_ms") or 0) + self.align_ms))
 
     def take_due(self):
-        now = time.monotonic()
+        now = time.perf_counter()
         while self.pending and self.pending[0][0] <= now:
             self.want = self.pending.popleft()[1]
         return self.pending[0][0] - now if self.pending else None
@@ -204,7 +207,7 @@ class WizDriver:
         self.bulbs = {f["id"]: _Bulb(f) for f in fixtures}
         self.tr = None
         self.tasks = []
-        self.log_t = time.monotonic()
+        self.log_t = time.perf_counter()
 
     @property
     def status(self):
@@ -239,7 +242,7 @@ class WizDriver:
     def on_reply(self, msg, ip):
         res = msg.get("result") or {}
         mac = norm_mac(res.get("mac"))
-        now = time.monotonic()
+        now = time.perf_counter()
         for b in self.bulbs.values():
             if (mac and b.mac == mac) or (not mac and b.ip == ip):
                 if b.ip != ip:
@@ -259,7 +262,7 @@ class WizDriver:
     async def _find(self):
         """Ask the home network for bulbs until every lamp has answered; then check every 20 s."""
         while True:
-            now = time.monotonic()
+            now = time.perf_counter()
             lost = [b for b in self.bulbs.values() if now - b.last_reply > 6]
             for b in lost:
                 if b.ip:
@@ -316,7 +319,7 @@ class WizDriver:
         n = 0
         while True:
             await asyncio.sleep(0.005)
-            now = time.monotonic()
+            now = time.perf_counter()
             for b in self.bulbs.values():
                 if b.pending:
                     b.take_due()
@@ -327,6 +330,9 @@ class WizDriver:
                     b.again = None
                 if b.due or b.want is not None:
                     self._push(b, now)
+                if AWAKE and b.ip and now - b.last_t > AWAKE and now - b.ping_t > AWAKE:
+                    self._out(b.ip, {"method": "getPilot", "params": {}})
+                    b.ping_t = now
             n += 1
             if n % 400 == 0:
                 self._align()
@@ -355,11 +361,11 @@ class WizDriver:
             dms = 0 if unlimited else b.delay_ms()
             if dms:
                 if not b.pending or b.pending[-1][1] != rgb:
-                    b.pending.append((time.monotonic() + dms / 1000, rgb))
+                    b.pending.append((time.perf_counter() + dms / 1000, rgb))
             elif rgb != b.want:
                 b.pending.clear()
                 b.want = rgb
-        now = time.monotonic()
+        now = time.perf_counter()
         for b in self.bulbs.values():                # all bulbs in one go: hits leave together
             if b.pending:
                 b.take_due()

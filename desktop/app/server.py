@@ -892,7 +892,7 @@ async def show_loop(app):
                              "groove": groove_now(),
                              "setpos": ({"t": round(ENGINE.set_pos(time.monotonic()), 3), "playing": bool(ENGINE.set.get("playing"))}
                                         if getattr(ENGINE, "set", None) else None),
-                             "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None,
+                             "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None, "tapinfo": (lambda ti: {"n": ti["n"], "bpm": ti["bpm"], "one": ti.get("one", False)} if ti and time.monotonic() - ti["t"] < 5 else None)(getattr(ENGINE, "tap_info", None)),
                              "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40), "div": getattr(ENGINE, "sync_div", 1.0)} if getattr(ENGINE, "sync_on", False) else None,
                              "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}
                                      if getattr(ENGINE, "arr_pos", None) is not None and ENGINE.arr_pos < len(ENGINE.state["rave"].get("arrange", {}).get("steps", [])) else None)})
@@ -916,7 +916,9 @@ def find_window_browser():
 def open_window():
     """Own window, like an installed program: no tabs, no address bar. Closing it only closes the window:
     STROBOCOP keeps running in the background (SUNDOWN), the tray icon opens it again or quits."""
-    url = f"http://127.0.0.1:{PORT}/"
+    # own address name: Edge groups --app windows in the taskbar by host, so 127.0.0.1 windows of KP's other apps
+    # (Crate Boy) landed under STROBOCOP's icon. *.localhost always means this PC (no DNS, no network).
+    url = f"http://strobocop.localhost:{PORT}/"
     exe = find_window_browser()
     if not exe:
         webbrowser.open(url)

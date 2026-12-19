@@ -823,6 +823,33 @@ def sleep_info():
             "asleep": bool(ENGINE.state["sleep"].get("asleep"))}
 
 
+BOOT = {"t": None, "held": False}
+BOOT_HOLD, BOOT_FADE = 3.0, 6.0
+
+
+def boot_blend(frame):
+    """A restart doesn't flash the lamps: for the first seconds every lamp keeps what it was showing (read from
+    the bulb), then glides over 6 s into what STROBOCOP wants now. RAVE, which waits for a choice after start,
+    keeps the lamps as they were instead of going dark."""
+    if BOOT["t"] is None:
+        BOOT["t"] = time.monotonic()
+    el = time.monotonic() - BOOT["t"]
+    if el > BOOT_HOLD + BOOT_FADE + 1 or not hasattr(DRIVER, "seen"):
+        return frame
+    seen = DRIVER.seen()
+    if el >= BOOT_HOLD and not BOOT["held"]:
+        BOOT["held"] = True
+        if ENGINE.waiting and ENGINE.hold_mode == "rave" and seen:
+            ENGINE.hold = {k: seen.get(k, v) for k, v in ENGINE.hold.items()}
+    k = min(1.0, max(0.0, (el - BOOT_HOLD) / BOOT_FADE))
+    k = k * k * (3 - 2 * k)
+    out = dict(frame)
+    for fid, s0 in seen.items():
+        if fid in out:
+            out[fid] = tuple(a + (b - a) * k for a, b in zip(s0, out[fid]))
+    return out
+
+
 def logt(msg):
     print(time.strftime("%Y-%m-%d %H:%M:%S"), msg)
 
@@ -868,7 +895,7 @@ async def show_loop(app):
         ENGINE.audio = {"active": AUDIO.source in ("PC SOUND", "INPUT") and not AUDIO.error,
                         "sound_t": DET.sound_t, "beat_t": DET.beat_t}
         ENGINE.live_level = DET.level
-        frame = ENGINE.frame()
+        frame = boot_blend(ENGINE.frame())
         if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
             ENGINE.rot_changed = False
             _dirty["t"] = time.monotonic()

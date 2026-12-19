@@ -33,6 +33,12 @@ class MultiDriver:
             out.update(d.hit_lag() if hasattr(d, "hit_lag") else {})
         return out
 
+    def seen(self):
+        out = {}
+        for d in self.parts:
+            out.update(d.seen() if hasattr(d, "seen") else {})
+        return out
+
     async def start(self):
         for d in self.parts:
             await d.start()

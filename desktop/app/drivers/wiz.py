@@ -168,6 +168,25 @@ def norm_mac(m):
     return "".join(ch for ch in str(m or "").lower() if ch in "0123456789abcdef")
 
 
+BOOT_WAIT = 3.0     # s after start: a bulb isn't told anything before its own state was read (or this passed)
+
+
+def from_pilot(res):
+    """What a bulb shows now, from its getPilot answer, as the rgb STROBOCOP would send for it (inverse of pilot)."""
+    if not res.get("state"):
+        return (0.0, 0.0, 0.0)
+    dim = max(MIN_DIM, min(100, float(res.get("dimming", 100))))
+    if "r" in res or "g" in res or "b" in res:
+        w, c = float(res.get("w", 0)), float(res.get("c", 0))
+        col = [float(res.get(k, 0)) + w * f + c * g for k, f, g in (("r", 1.0, 0.85), ("g", 0.66, 0.9), ("b", 0.35, 1.0))]
+    else:                                     # white by temperature or a WiZ scene: call it warm white
+        tk = float(res.get("temp", 2700))
+        col = [255.0, 170.0 + min(60.0, (tk - 2700) / 40), 90.0 + min(140.0, (tk - 2700) / 20)]
+    mx = max(col) or 1.0
+    m = 255 * (dim / 100) ** (1 / 0.6)
+    return tuple(round(v / mx * m, 1) for v in col)
+
+
 class _Proto(asyncio.DatagramProtocol):
     def __init__(self, drv):
         self.drv = drv
@@ -202,6 +221,7 @@ class _Bulb:
         self.n_ans = 0
         self.ping_t = 0.0
         self.again = None            # (time, params): a hit is sent a second time 20 ms later (Wi-Fi loses some)
+        self.seen = None             # what the bulb was showing when STROBOCOP started (from its first answer)
 
     def delay_ms(self):
         return min(400.0, max(0.0, float(self.fx.get("delay_ms") or 0) + self.align_ms))
@@ -222,6 +242,7 @@ class WizDriver:
         self.tasks = []
         self.log_t = time.perf_counter()
         self.work, self.work_white = set(), {}
+        self.t0 = time.perf_counter()
 
     @property
     def status(self):
@@ -238,6 +259,10 @@ class WizDriver:
     def hit_lag(self):
         return {}
 
+    def seen(self):
+        """Each bulb's state at start (read before anything was sent), so a restart can carry on from it."""
+        return {k: b.seen for k, b in self.bulbs.items() if b.seen is not None}
+
     async def start(self):
         loop = asyncio.get_running_loop()
         sock = lan_socket()
@@ -245,6 +270,7 @@ class WizDriver:
         kind = next((f"{k} ({d})" for ip, k, d in adapters() if ip == me), "")
         print(time.strftime("%H:%M:%S"), "WiZ: sending from", me, kind, flush=True)
         self.tr, _ = await loop.create_datagram_endpoint(lambda: _Proto(self), sock=sock)
+        self.t0 = time.perf_counter()
         self.tasks = [asyncio.create_task(self._find()), asyncio.create_task(self._tick())]
 
     def _out(self, ip, msg):
@@ -263,6 +289,8 @@ class WizDriver:
                     print(time.strftime("%H:%M:%S"), b.fx.get("name", b.fx["id"]), "found at", ip, flush=True)
                 b.ip = ip
                 b.last_reply = now
+                if b.seen is None and b.sent_p is None and msg.get("method") == "getPilot" and "state" in res:
+                    b.seen = from_pilot(res)
                 if msg.get("method") == "setPilot":
                     b.n_ans += 1
                 if msg.get("method") == "setPilot" and b.sent_at is not None:
@@ -293,6 +321,8 @@ class WizDriver:
         small steps of a fade at most max_hz a second. Called for all bulbs together, so they fire together."""
         if b.want is None or not b.ip:
             return
+        if b.seen is None and now - self.t0 < BOOT_WAIT:
+            return                               # first read what it shows, so a restart doesn't flash it
         if b.fx["id"] in self.work:              # WORK LIGHT: the bulb's own white, much better than mixed RGB
             ww = self.work_white
             p = {"state": True, "temp": int(max(2200, min(6500, float(ww.get("kelvin", 3600))))),

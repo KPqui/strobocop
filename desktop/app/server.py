@@ -690,6 +690,8 @@ async def ws_handler(request):
                     patch["room"] = str(m["room"] or "music").strip().lower()[:24] or "music"
                 if "max_hz" in m:
                     patch["max_hz"] = max(0.5, min(12.0, float(m["max_hz"])))
+                if "tint" in m:                       # WARM TINT per lamp (WiZ): warm-white light partly as copper
+                    patch["tint"] = max(0, min(100, int(m["tint"])))
                 if "gain" in m:                       # COLOUR BALANCE per lamp: [red, green, blue] in %
                     patch["gain"] = [max(30, min(100, int(x))) for x in list(m["gain"])[:3]]
                 if "trim" in m:                       # LEVEL per lamp: a lamp that is brighter in the room

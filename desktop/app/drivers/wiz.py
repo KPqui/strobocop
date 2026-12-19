@@ -128,7 +128,7 @@ LIFT = 0.6            # level -> bulb dimming: shows were made for Govee bulbs, 
                       # WiZ RGB light is dim at low dimming, so dark levels are lifted (perceptual curve)
 
 
-def pilot(rgb, keep_on):
+def pilot(rgb, keep_on, tint=0.0):
     """(r, g, b) 0..255 -> setPilot params. Colour at full strength + the bulb's own dimming, like the Govee path.
     The part all three colours share goes to the bulb's white LEDs (cool + warm) (much brighter than mixed RGB white)."""
     m = max(rgb)
@@ -149,6 +149,14 @@ def pilot(rgb, keep_on):
         # less cosy (KP 2026-12-19). Cool / neutral whites (strobes) add the cool LED as the colour gets bluer.
         cool = min(1.0, rgb[2] / max(1e-6, rgb[0])) ** 2
         p["w"] = round(w)
+        if tint > 0 and cool < 0.5:
+            # WARM TINT (per lamp): part of the warm-white LED's light goes to red/amber instead. Only light that
+            # uses the white LED (warm tones, whites) changes: a bulb whose warm white is yellower than the others
+            # (KP's E27s next to the E14 candles) gets copper, saturated colours stay exactly as they were.
+            x = w * tint * (1 - 2 * cool)
+            p["w"] = round(w - x)
+            p["r"] = min(255, p["r"] + round(x))
+            p["g"] = min(255, p["g"] + round(x * 0.42))
         if cool * w >= 1:
             p["c"] = round(w * cool)
     if max(col) == 0 and "w" not in p:
@@ -284,7 +292,7 @@ class WizDriver:
         small steps of a fade at most max_hz a second. Called for all bulbs together, so they fire together."""
         if b.want is None or not b.ip:
             return
-        p = pilot(b.want, b.keep_on)
+        p = pilot(b.want, b.keep_on, float(b.fx.get("tint") or 0) / 100)
         big = False
         if p == b.sent_p:
             b.due = False

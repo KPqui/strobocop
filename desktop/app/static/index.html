@@ -723,7 +723,14 @@ function renderDelays(){
         const sl = w.querySelector('input'), lb = w.querySelector('b');
         sl.oninput = () => { lb.textContent = sl.value; };
         sl.onchange = () => { gn[i] = +sl.value; f.gain = gn.slice(); send({op:'fixture', id:f.id, gain:f.gain}); };
-        gb.appendChild(w); }); }
+        gb.appendChild(w); });
+      if (f.model === 'WIZ') { const w = document.createElement('label'); w.style.cssText = 'display:flex;align-items:center;gap:3px;font:11px var(--mono);color:#FF8A3D';
+        w.title = 'only warm tones and whites: part of the bulb\'s warm-white light becomes copper. Use this instead of pulling G down when a bulb looks more yellow than the others; other colours stay untouched';
+        w.innerHTML = `WARM TINT<input type="range" min="0" max="100" step="5" value="${f.tint || 0}" style="width:80px;accent-color:#FF8A3D"><b>${f.tint || 0}</b>`;
+        const sl = w.querySelector('input'), lb = w.querySelector('b');
+        sl.oninput = () => { lb.textContent = sl.value; };
+        sl.onchange = () => { f.tint = +sl.value; send({op:'fixture', id:f.id, tint:f.tint}); };
+        gb.appendChild(w); } }
     r.querySelector('[data-namein]').onchange = e => { const v = e.target.value.trim(); if (v) { f.name = v; send({op:'fixture', id:f.id, name:v}); } };
     r.querySelector('[data-roomin]').onchange = e => { f.room = e.target.value.trim().toLowerCase() || 'music'; send({op:'fixture', id:f.id, room:f.room}); };
     r.querySelector('[data-delayin]').onchange = e => { f.delay_ms = Math.max(0, Math.min(400, +e.target.value || 0)); send({op:'fixture', id:f.id, delay_ms:f.delay_ms}); };

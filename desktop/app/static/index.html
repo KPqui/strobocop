@@ -189,6 +189,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 
   <div class="side">
    <div class="card" id="phraseCard">
+    <button class="b hide" id="goBtn" title="INTERMISSION: the beat was gone, the lights rest. GO brings the show back" style="min-height:72px;font:900 22px var(--mono);background:#2EE06A;color:#050607;border-color:#2EE06A">▶ GO · SHOW BACK ON</button>
     <div class="row"><span class="lbl" id="phraseLbl">PHRASE</span><b class="ro" id="rotLeft" style="font-size:13px"></b></div>
     <div style="display:flex;gap:14px;align-items:center">
      <svg id="ringSvg" width="124" height="124" viewBox="0 0 124 124" role="img" aria-label="phrase progress, pumps on every beat" style="flex:none;overflow:visible">
@@ -1009,6 +1010,7 @@ function buildStatic(){
   $('quitApp').onclick = () => { fetch('/api/quit').catch(() => {}); document.body.innerHTML = '<p style="padding:40px;font:16px monospace">STROBOCOP stopped. Start it again with Strobocop.bat.</p>'; };
   $('workLvl').onchange = e => set(['work'], Object.assign({ids: [], level: 100, kelvin: 3600}, S.work || {}, {level: +e.target.value}));
   $('workK').onchange = e => set(['work'], Object.assign({ids: [], level: 100, kelvin: 3600}, S.work || {}, {kelvin: +e.target.value}));
+  $('goBtn').onclick = () => send({op:'go'});
   $('lookPunch').oninput = e => { $('lookPunchV').textContent = e.target.value + '%'; set(['rave','look_punch'], e.target.value / 100); };
   $('showPunch').oninput = e => { const r = S.rave; if (!r.show) return; $('showPunchV').textContent = e.target.value + '%'; set(['rave','show_punch'], Object.assign({}, r.show_punch || {}, {[r.show]: e.target.value / 100})); };
   $('vacOn').onclick = () => send({op:'vacation', on: !((S.vacation || {}).on)});
@@ -1227,6 +1229,7 @@ function onFrame(m){
     $('rotLeft').textContent = 'BAR ' + (Math.floor((((b % span) + span) % span) / 4) + 1) + ' / ' + span / 4;
     $('autoBadge').textContent = 'AUTO DJ · ' + (m.auto || 'FOLLOWING THE MUSIC') + (m.auto_g < 0.999 ? ' · ' + Math.round(m.auto_g * 100) + '%' : '');
     $('autoBadge').style.color = m.auto ? '#FFB000' : '#2EE06A';
+    $('goBtn').classList.toggle('hide', !(m.auto || '').startsWith('INTERMISSION'));
     const ai = m.arr ? m.arr.i : null;
     if ((ARR ? ARR.i : null) !== ai) { ARR = m.arr; renderPlay(); renderArrange(); } else ARR = m.arr;
   }

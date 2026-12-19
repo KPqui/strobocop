@@ -967,7 +967,7 @@ class Engine:
         elif self.frozen and s["mode"] == "rave":
             return dict(self.frozen)
         elif s["mode"] == "rave":
-            out = self._show_only(lambda: self._psy(self._flow(self._rave())), now_clock)
+            out = self._show_only(lambda: self._intermission(self._psy(self._flow(self._rave()))), now_clock)
         elif s["mode"] == "mood":
             out = {f["id"]: (0, 0, 0) for f in self.fixtures}   # SUNDOWN tab: lamps only come on with the program
         else:
@@ -981,7 +981,8 @@ class Engine:
         # SUNDOWN runs by itself every evening (AUTO on): it takes over every mode except a RAVE that is really
         # playing; a RAVE that is only waiting (app just started, nothing picked) is taken over too
         set_loaded = getattr(self, "set", None) is not None and s["mode"] == "rave"   # SET MODE is never taken over
-        if (s["mode"] == "mood" and not waiting) or (s["sleep"].get("auto") and not set_loaded
+        direct_pick = s["mode"] == "direct" and getattr(self, "direct_pick", False)   # a colour you just picked wins
+        if (s["mode"] == "mood" and not waiting) or (s["sleep"].get("auto") and not set_loaded and not direct_pick
                                                      and (s["mode"] != "rave" or waiting)):
             w, sd = self._sleep(now_clock)
             self.sundown_w = w if s["mode"] != "mood" or waiting else 1.0
@@ -1332,6 +1333,16 @@ class Engine:
         beat_t = max(A.get("beat_t") or 0.0, getattr(self, "kick2_t", 0.0) or 0.0)
         nobeat = now - beat_t if beat_t else 1e9
         drop = now - (getattr(self, "kick2_t", 0.0) or 0.0) < 0.3
+        # INTERMISSION (KP 2026-12-19): the beat has been gone for a while (or the sound stopped): the show is over
+        # but the magic stays, like a cinema's low house lights. It stays until you press GO, whatever the music does.
+        im_s = float(au.get("intermission_s", 30))
+        if not getattr(self, "intermission", False) and (nobeat > im_s or quiet > max(bar, 8.0)):
+            self.intermission = True
+            self.im_t = now
+        if getattr(self, "intermission", False):
+            self.auto_state = "INTERMISSION · PRESS GO"
+            self.auto_g = g = 1.0
+            return 1.0
         if quiet > bar:                                   # silence: the set is over (or a long pause)
             g = max(0.0, g - dt / (max(1, au.get("fade_bars", 16)) * bar))
             self.auto_state = "FADING OUT" if g > 0 else "ASLEEP · WAITING FOR SOUND"
@@ -1360,6 +1371,44 @@ class Engine:
             self.auto_state = "AMBIENT · NO BEAT"
         self.auto_g = g
         return g * g * (3 - 2 * g)                        # smoothstep: soft start and soft landing
+
+    def go(self):
+        """GO: leave INTERMISSION; the show fades back in over 4 bars from the next kick on."""
+        if getattr(self, "intermission", False):
+            self.intermission = False
+            self.im_out_t = time.monotonic()
+            self.auto_g = 0.0                              # _auto fades it in over 4 bars
+            if getattr(self, "ambient_from", None):
+                self._ambient(False)
+
+    def _intermission(self, out):
+        """Low house lights: each lamp a slow, barely moving glow (about 12 %) in the deep colours of the palette.
+        No pulses, no colour jumps: periods of 40-90 s. Fades in over 8 s from whatever was playing, and back out
+        over 4 s after GO."""
+        now = time.monotonic()
+        on = getattr(self, "intermission", False)
+        if on:
+            k = min(1.0, (now - getattr(self, "im_t", now)) / 8.0)
+        else:
+            k = 1.0 - min(1.0, (now - getattr(self, "im_out_t", 0.0)) / 4.0)
+        if k <= 0:
+            return out
+        k = k * k * (3 - 2 * k)
+        pal = [FXE.hex_rgb(c) for c in self.palette()] or [(255, 60, 0)]
+        deep = sorted(pal, key=lambda c: 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
+        deep = [c for c in deep if max(c) > 20][:2] or [(255, 70, 10)]
+        t = time.time()
+        res = {}
+        for i, (fid, v) in enumerate(out.items()):
+            ph = i * 1.7
+            a = 0.5 + 0.5 * math.sin(t * 6.283 / (53 + 11 * (i % 3)) + ph)            # which deep colour
+            c1, c2 = deep[0], deep[-1]
+            col = tuple(x + (y - x) * a for x, y in zip(c1, c2))
+            m = max(col) or 1
+            lvl = 0.12 * (1 + 0.25 * math.sin(t * 6.283 / (71 + 13 * (i % 4)) + 2 * ph))
+            tgt = tuple(c / m * 255 * lvl for c in col)
+            res[fid] = tuple(x + (y - x) * k for x, y in zip(v, tgt))
+        return res
 
     def _ambient(self, on):
         rv = self.state["rave"]

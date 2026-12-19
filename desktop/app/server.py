@@ -435,10 +435,13 @@ async def ws_handler(request):
             op = m.get("op")
             if op == "set":
                 pth, val = m["path"], m["value"]
+                if pth == ["mode"]:
+                    ENGINE.direct_pick = False                               # SUNDOWN may take over again
                 if pth == ["mode"] and val != ENGINE.state.get("mode"):
                     ENGINE.hold_mode, ENGINE.hold = val, dict(ENGINE.last)   # a new tab keeps the lights as they are
                 elif pth[0] == "direct":
                     ENGINE.arm("direct")                                     # until you pick a colour / kelvin there
+                    ENGINE.direct_pick = True                                # and a pick wins over SUNDOWN
                 elif pth[0] == "sleep":
                     ENGINE.arm("mood")
                 elif pth[:2] in (["rave", "auto"], ["rave", "rotate"]) and isinstance(val, dict) and val.get("on"):
@@ -461,6 +464,8 @@ async def ws_handler(request):
             elif op == "bed_now":
                 ENGINE.state["blackout"] = False
                 ENGINE.bed_now(m.get("minutes"))
+            elif op == "go":                          # leave INTERMISSION
+                ENGINE.go()
             elif op == "tap":
                 ENGINE.tap()
                 await broadcast({"type": "state", "state": ENGINE.state})

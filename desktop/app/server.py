@@ -527,6 +527,14 @@ def follow_clock(c):
         logt(f"FOLLOW: Crate Boy plays a set, map loaded ({len(ch.tracks) if hasattr(ch, 'tracks') else '?'} tracks)")
     playing = c.get("state") in ("playing", "test")
     now = time.monotonic()
+    if playing:
+        FOLLOW.paused_at = None
+    elif getattr(FOLLOW, "took", False):          # paused in Crate Boy: after 20 s the lamps go back (play takes them again)
+        FOLLOW.paused_at = getattr(FOLLOW, "paused_at", None) or now
+        if now - FOLLOW.paused_at > 20:
+            FOLLOW.took, FOLLOW.paused_at = False, None
+            prev = getattr(FOLLOW, "prev", None)
+            hand_back(prev if prev and prev != "rave" else "mood", "Crate Boy paused")
     t = FOLLOW.pos(c)
     if c.get("seq") != FOLLOW.seq or not playing or not st.get("playing"):
         FOLLOW.seq = c.get("seq")                          # seek / play / pause / new set: jump, no smoothing
@@ -722,6 +730,12 @@ async def ws_handler(request):
                 await ws.send_json({"type": "rec_saved", "seconds": round(sec, 1), "path": str(DATA / "last30s.wav")})
             elif op == "sync":                        # SYNC TOOL on / off
                 ENGINE.sync_on = bool(m.get("on"))
+                if ENGINE.sync_on and not ENGINE.set_playing():
+                    park_set()                            # a paused set held the lamps: the check runs live
+                    if ENGINE.state.get("mode") != "rave":
+                        ENGINE.state["mode"] = "rave"
+                    ENGINE.arm("rave")
+                    await broadcast({"type": "state", "state": ENGINE.state})
                 # already synced before (this set / this input): start with fine 10 ms steps, so a check
                 # only fine-tunes the saved delay instead of throwing it around
                 rvs, st_ = ENGINE.state["rave"], getattr(ENGINE, "set", None)

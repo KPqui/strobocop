@@ -91,7 +91,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 <div id="waitBanner" style="display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;background:#FFB000;color:#050607;font:800 13px var(--mono);letter-spacing:.08em;padding:10px 16px;border-radius:8px;box-shadow:0 4px 20px #0008"></div>
 <header>
   <h1>STROBOCOP</h1>
-  <div class="seg" id="views"><button data-view="play" style="--c:#FFB000">PLAY</button><button data-view="setup" style="--c:#FFB000">SETUP</button></div>
+  <div class="seg" id="views"><button data-view="home" style="--c:#C89B5A">HOME</button><button data-view="play" style="--c:#FFB000">PLAY</button><button data-view="setup" style="--c:#FFB000">SETUP</button></div>
   <div class="seg tabs"><button data-mode="direct" style="--c:#35E0FF">DIRECT</button><button data-mode="mood" style="--c:#FF8A2A">☾ SUNDOWN</button><button data-mode="rave" style="--c:#FF2E88">RAVE</button><button id="setViewBtn" style="--c:#FF2E88;border-left:1px solid #FF2E8855" title="RAVE with a recorded set and its own light show">▸ SET</button></div>
   <button class="b" id="pwrBtn" title="all lamps on / off (they fade out and are switched off; the show keeps its place)" style="min-width:86px;font:900 15px var(--mono)">⏻ ON</button>
   <span id="roomPwr" style="display:flex;gap:6px;flex-wrap:wrap" title="one tap: a whole room on / off"></span>
@@ -117,8 +117,115 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
    <span class="lbl" id="latNow" title="the lamp delay in use right now; it is saved and comes back after a restart" style="font-size:10px;white-space:nowrap"></span></span>
   <span id="beatPips" style="display:flex;gap:4px" aria-label="beat in the bar"><i></i><i></i><i></i><i></i></span>
   <span class="lbl">LAMPS <b class="ro" id="link" style="font-size:14px">--</b></span>
-  <span class="lbl">v<span id="ver">-</span> · <span id="drv">-</span></span>
+  <span class="lbl keepH">v<span id="ver">-</span> · <span id="drv">-</span></span>
 </header>
+
+<!-- ================= HOME (BASIC face) ================= -->
+<style>
+html:has(body.homeMode){background:#0D0F1A}
+body.homeMode{background:#0D0F1A radial-gradient(ellipse 1400px 900px at 20% 0%,#1E1A2E 0%,#0D0F1A 70%) no-repeat;color:#EDE6DA}
+body.homeMode header{border-bottom-color:#2A2436}
+body.homeMode header > *:not(h1):not(#views):not(.keepH){display:none!important}
+body.homeMode header h1{color:#E2B877}
+body.homeMode #views{background:#17141F}
+body.homeMode #views button.on{background:#C89B5A;color:#1A1426}
+#viewHome{--br:#C89B5A;--brl:#F3D3A0;--ink:#EDE6DA;--soft:#B9AE9C;--edge:#3A3248;--card:#16131F;
+  font:400 15px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--ink);max-width:1400px;margin:0 auto;width:100%}
+#viewHome .serif{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-weight:600}
+#viewHome h2,#viewHome h3{margin:0}
+#viewHome .hTop{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+#viewHome .hTop h2{font-size:30px;color:#F3E6CF;letter-spacing:.3px}
+#viewHome .hTop p{margin:2px 0 0;color:var(--soft);font-size:14px;min-height:20px}
+#viewHome .pill{min-height:48px;padding:0 20px;border-radius:24px;border:1px solid #4A4256;background:#17141F;color:var(--ink);font:500 15px "Segoe UI",system-ui,sans-serif;cursor:pointer}
+#viewHome .pill.gold{background:var(--br);border-color:var(--br);color:#1A1426;font-weight:600}
+#viewHome .pill.red{background:#5A1E1E;border-color:#A04040;color:#FFD9D0}
+#viewHome .hGrid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:22px;align-items:start}
+#viewHome .hRooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+#viewHome .room{border-radius:22px;padding:20px;background:linear-gradient(160deg,#20222C 0%,#15151D 80%);border:1px solid #3A3A4A;display:flex;flex-direction:column;gap:14px;position:relative;overflow:hidden;min-height:200px}
+#viewHome .room.big{grid-row:span 2;background:linear-gradient(160deg,#2A1E24 0%,#18141E 70%);border-color:#4E3A32}
+#viewHome .room.off{background:#121118;border-color:#2A2733}
+#viewHome .room .glow{position:absolute;width:240px;height:240px;border-radius:50%;opacity:.14;filter:blur(60px);top:30px;left:30px;pointer-events:none;transition:background .6s}
+#viewHome .room.off .glow{opacity:0}
+#viewHome .rHead{display:flex;justify-content:space-between;align-items:center;gap:10px;position:relative}
+#viewHome .rHead h3{font-size:23px}
+#viewHome .tog{width:60px;height:34px;border-radius:17px;border:none;background:#3A3546;position:relative;cursor:pointer;flex:none}
+#viewHome .tog i{position:absolute;left:4px;top:4px;width:26px;height:26px;border-radius:50%;background:#8E8494;transition:left .2s}
+#viewHome .tog.on{background:var(--br)}#viewHome .tog.on i{left:30px;background:#1A1426}
+#viewHome .lamps{display:flex;flex-wrap:wrap;gap:14px 20px;position:relative;padding:14px 12px;border-radius:16px;background:#120F18aa;border:1px solid #33283A}
+#viewHome .room.big .lamps{flex:1;align-content:center;justify-content:space-around;min-height:150px}
+#viewHome .lamp{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:62px;font-size:12px;color:var(--soft);background:none;border:0;cursor:pointer;padding:4px;border-radius:12px}
+#viewHome .lamp:focus-visible{outline:2px solid var(--br)}
+#viewHome .lamp b{width:22px;height:22px;border-radius:50%;background:#2A2733;transition:background .25s,box-shadow .25s}
+#viewHome .lamp.off b{background:#24212C!important;box-shadow:none!important;border:1px dashed #4A4256}
+#viewHome .rState{font-size:12px;font-weight:600;letter-spacing:1px;color:#1A1426;background:#F3E6CF;border-radius:10px;padding:4px 10px}
+#viewHome .rBtns{display:flex;gap:8px;flex-wrap:wrap;position:relative;margin-top:auto}
+#viewHome .sb{flex:1;min-width:110px;min-height:44px;border-radius:12px;border:1px solid #4A4256;background:#1D1C26;color:var(--ink);font:400 14px "Segoe UI",system-ui,sans-serif;cursor:pointer;padding:0 10px}
+#viewHome .sb.gold{border-color:var(--br);background:#2A2018;color:var(--brl)}
+#viewHome .side{display:flex;flex-direction:column;gap:18px;min-width:0}
+#viewHome .panel{border-radius:22px;padding:22px;background:var(--card);border:1px solid var(--edge);display:flex;flex-direction:column;gap:12px}
+#viewHome .panel h3{font-size:20px}
+#viewHome .bed{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#viewHome .rnd{width:44px;height:44px;border-radius:50%;border:1px solid #4A4256;background:#1D1A26;color:var(--ink);font-size:20px;cursor:pointer}
+#viewHome .bedT{font-size:26px;color:#F2B46A;min-width:76px;text-align:center}
+#viewHome .note{font-size:13px;color:var(--soft)}
+#viewHome .scenes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#viewHome .scene{min-height:64px;border-radius:14px;border:1px solid;text-align:left;padding:8px 14px;cursor:pointer;font:400 15px "Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;justify-content:center;gap:2px}
+#viewHome .scene small{font-size:12px;opacity:.75}
+#viewHome .scene.on{outline:2px solid var(--brl);outline-offset:2px}
+#viewHome .show{background:linear-gradient(135deg,#1E1430,#14101E);border-color:#6B4B8A;flex-direction:row;align-items:center;justify-content:space-between}
+#viewHome .show p{margin:4px 0 0}
+#viewHome .linkb{background:none;border:0;color:#E2B877;font:400 14px "Segoe UI",system-ui,sans-serif;cursor:pointer;text-decoration:underline;padding:6px 0;text-align:left}
+/* steampunk brass: double brass rule + four rivets on every plate */
+#viewHome .room,#viewHome .panel{box-shadow:inset 0 0 0 4px #0D0B12,inset 0 0 0 5px #C89B5A33,0 10px 30px #0006}
+#viewHome .room::before,#viewHome .panel::before{content:"";position:absolute;inset:9px;pointer-events:none;
+  background:radial-gradient(circle at 0 0,#E2B877 0 2.5px,#5A4430 3px,transparent 4px) top left/12px 12px no-repeat,
+  radial-gradient(circle at 100% 0,#E2B877 0 2.5px,#5A4430 3px,transparent 4px) top right/12px 12px no-repeat,
+  radial-gradient(circle at 0 100%,#E2B877 0 2.5px,#5A4430 3px,transparent 4px) bottom left/12px 12px no-repeat,
+  radial-gradient(circle at 100% 100%,#E2B877 0 2.5px,#5A4430 3px,transparent 4px) bottom right/12px 12px no-repeat;opacity:.75}
+#viewHome .panel{position:relative}
+#viewHome .tog{background:linear-gradient(#2A2433,#1A1622);box-shadow:inset 0 0 0 1px #5A4430}
+#viewHome .tog i{background:radial-gradient(circle at 35% 30%,#B8A890,#5A5060)}
+#viewHome .tog.on{background:linear-gradient(#D9AE6A,#9A7238)}
+#viewHome .tog.on i{background:radial-gradient(circle at 35% 30%,#4A3A50,#140F1C)}
+#viewHome .lamp b{box-shadow:0 0 0 3px #2A2030,0 0 0 4px #7A5A36}
+@media (max-width:900px){#viewHome .hGrid{grid-template-columns:1fr}}
+@media (max-width:560px){#viewHome .hRooms{grid-template-columns:1fr}#viewHome .room.big{grid-row:auto}#viewHome .hTop h2{font-size:25px}}
+@media (prefers-reduced-motion:reduce){#viewHome *{transition:none!important}}
+</style>
+<div class="view hide" id="viewHome">
+ <div class="hTop">
+  <div><h2 class="serif" id="hHello">Good evening</h2><p id="hLine"></p></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+   <button class="pill" id="hPower" aria-label="All lights on or off">All off</button>
+   <button class="pill" id="hAdv" title="every control: looks, shows, sets, setup">ADVANCED ▸</button>
+  </div>
+ </div>
+ <div class="hGrid">
+  <section class="hRooms" id="hRooms" aria-label="rooms"></section>
+  <aside class="side">
+   <section class="panel">
+    <div class="rHead"><h3 class="serif">Tonight</h3><button class="tog" id="hSunTog" aria-label="Sundown every evening"><i></i></button></div>
+    <svg id="hSun" viewBox="0 0 360 120" role="img" aria-label="tonight's light curve from sunset to bedtime" style="width:100%;height:auto"></svg>
+    <div class="note" id="hSunNote"></div>
+    <div class="bed"><span class="note" style="font-size:14px">Bedtime</span>
+     <div style="display:flex;align-items:center;gap:10px">
+      <button class="rnd" id="hBedM" aria-label="Bedtime 30 minutes earlier, tonight only">−</button>
+      <span class="bedT serif" id="hBed">--:--</span>
+      <button class="rnd" id="hBedP" aria-label="Bedtime 30 minutes later, tonight only">+</button></div></div>
+    <button class="linkb hide" id="hBedR">Back to the usual bedtime</button>
+   </section>
+   <section class="panel">
+    <h3 class="serif">Scenes for the flat</h3>
+    <div class="scenes" id="hScenes"></div>
+    <button class="linkb hide" id="hSceneOff">Back to Sundown</button>
+   </section>
+   <section class="panel show">
+    <div><h3 class="serif">Listening tonight?</h3><p class="note">The lights follow the music</p></div>
+    <button class="pill gold" id="hShow">Start show</button>
+   </section>
+  </aside>
+ </div>
+</div>
 
 <!-- ================= PLAY ================= -->
 <div class="view" id="viewPlay">
@@ -483,7 +590,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 <script>
 const $ = id => document.getElementById(id);
 let S = null, CFG = null, L = null, sel = 0, ws, lastKicks = null, kickT = null;
-let VIEW = localStorage.getItem('sc_view') || 'play', SEC = localStorage.getItem('sc_sec') || 'LOOK', tapCue = false, arrSel = 0, ARR = null, PVkey = '';
+let VIEW = new URLSearchParams(location.search).get('view') || 'home', SEC = localStorage.getItem('sc_sec') || 'LOOK', tapCue = false, arrSel = 0, ARR = null, PVkey = '';
 const COLV = {cy:'#35E0FF'};
 
 function send(o){ if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
@@ -512,6 +619,8 @@ function render(){
   { const on = (S.app || {}).autostart !== false; $('autoStart').textContent = 'START WITH WINDOWS: ' + (on ? 'ON' : 'OFF'); $('autoStart').style.background = on ? '#2EE06A33' : ''; }
   $('viewPlay').classList.toggle('hide', VIEW !== 'play'); $('viewSetup').classList.toggle('hide', VIEW !== 'setup');
   $('viewSet').classList.toggle('hide', VIEW !== 'set');
+  $('viewHome').classList.toggle('hide', VIEW !== 'home'); document.body.classList.toggle('homeMode', VIEW === 'home');
+  if (VIEW === 'home') homeRender();
   if (VIEW === 'set' && !SETUI.listed) { SETUI.listed = true; send({op:'set_list'}); }
   $('setLat').textContent = (S.rave.latency_set ?? 120) + ' MS';
   $('playRave').classList.toggle('hide', !rave); $('playShows').classList.toggle('hide', !rave || !(S.rave && S.rave.show)); $('phraseCard').classList.toggle('hide', !rave);
@@ -979,7 +1088,139 @@ function renderDirect(){
   wheelSync();
 }
 
+// ================= HOME (BASIC face): rooms, quick lights, tonight, scenes =================
+const HOME = {rgb: {}};
+const hScene = () => S.mode === 'direct' ? S.home_scene || null : null;   // shared by PC and phone
+const hEsc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const HSCENES = [
+  {n:'Hearth', d:'warm firelight', bg:'linear-gradient(135deg,#3A2416,#1E1612)', bd:'#5A4430', tx:'#F3D3A0',
+   lamp: i => i % 2 ? {type:'colour', colour:'#FF6A1E', intensity:45} : {type:'white', kelvin:2200, intensity:60}},
+  {n:'Moonlight', d:'cool and low', bg:'linear-gradient(135deg,#16223A,#121520)', bd:'#2E3E5A', tx:'#BFD4F5',
+   lamp: i => i % 3 ? {type:'colour', colour:'#3D5BFF', intensity:30} : {type:'white', kelvin:4200, intensity:22}},
+  {n:'Velvet', d:'deep red and violet', bg:'linear-gradient(135deg,#3A1424,#1A1218)', bd:'#5A2A3A', tx:'#F5BFD0',
+   lamp: i => i % 2 ? {type:'colour', colour:'#B0124A', intensity:40} : {type:'colour', colour:'#6A1FD0', intensity:35}},
+  {n:'Daylight', d:'bright, to get things done', bg:'linear-gradient(135deg,#1E2A20,#141A16)', bd:'#3A4A3A', tx:'#CFE8CF',
+   lamp: () => ({type:'white', kelvin:4500, intensity:100})},
+];
+const hRooms = () => [...new Set(CFG.fixtures.map(f => f.room || 'music'))];
+const hIds = r => CFG.fixtures.filter(f => (f.room || 'music') === r).map(f => f.id);
+const hName = r => r.charAt(0).toUpperCase() + r.slice(1) + (r === 'music' ? ' room' : '');
+const hRoomOn = r => hIds(r).some(i => !(S.lamp_off || []).includes(i));
+function hToggleRoom(r){ const ids = hIds(r), cur = (S.lamp_off || []).slice(), on = ids.some(i => !cur.includes(i));
+  if (!on && S.power === false) set(['power'], true);
+  set(['lamp_off'], on ? [...new Set(cur.concat(ids))] : cur.filter(i => !ids.includes(i))); }
+
+function homeBuild(){
+  const rooms = hRooms(), big = rooms.includes('music') ? 'music' : rooms[0];
+  rooms.sort((a, b) => (b === big) - (a === big));
+  $('hRooms').innerHTML = rooms.map(r => `
+   <article class="room${r === big ? ' big' : ''}" data-hroom="${hEsc(r)}">
+    <div class="glow"></div>
+    <div class="rHead"><h3 class="serif">${hEsc(hName(r))}</h3>
+     <span style="display:flex;align-items:center;gap:10px"><span class="rState hide"></span>
+     <button class="tog" data-htog="${hEsc(r)}" aria-label="${hEsc(hName(r))} on or off"><i></i></button></span></div>
+    <div class="lamps">${CFG.fixtures.filter(f => (f.room || 'music') === r).map(f =>
+      `<button class="lamp" data-hlamp="${hEsc(f.id)}" aria-label="${hEsc(f.name || f.id)} on or off"><b id="hl_${hEsc(f.id)}"></b>${hEsc(f.name || f.id)}</button>`).join('')}</div>
+    <div class="rBtns">
+     <button class="sb" data-hq="glow" data-s="90">Glow · 90 s</button>
+     <button class="sb" data-hq="${r === 'corridor' ? 'bright' : 'light'}" data-s="600">${r === 'corridor' ? 'Bright' : 'Light'} · 10 min</button>
+     <button class="sb gold hide" data-hq="off">Back to normal</button>
+    </div>
+   </article>`).join('');
+  $('hRooms').querySelectorAll('[data-htog]').forEach(b => b.onclick = () => hToggleRoom(b.dataset.htog));
+  $('hRooms').querySelectorAll('[data-hlamp]').forEach(b => b.onclick = () => {
+    const id = b.dataset.hlamp, offs = (S.lamp_off || []).slice(), i = offs.indexOf(id);
+    if (i < 0) offs.push(id); else { offs.splice(i, 1); if (S.power === false) set(['power'], true); }
+    set(['lamp_off'], offs); });
+  $('hRooms').querySelectorAll('[data-hq]').forEach(b => b.onclick = () => {
+    const room = b.closest('[data-hroom]').dataset.hroom;
+    if (b.dataset.hq === 'off') send({op:'quick', room, off: true});
+    else send({op:'quick', room, what: b.dataset.hq, s: +b.dataset.s}); });
+  $('hScenes').innerHTML = HSCENES.map((s, k) =>
+    `<button class="scene" data-hsc="${k}" style="background:${s.bg};border-color:${s.bd};color:${s.tx}">${s.n}<small>${s.d}</small></button>`).join('');
+  $('hScenes').querySelectorAll('[data-hsc]').forEach(b => b.onclick = () => {
+    const sc = HSCENES[+b.dataset.hsc], assign = {};
+    CFG.fixtures.forEach((f, i) => assign[f.id] = sc.lamp(i));
+    if (S.power === false) set(['power'], true);
+    set(['mode'], 'direct'); set(['direct', 'assign'], assign);
+    set(['home_scene'], sc.n); });
+  $('hSceneOff').onclick = () => { set(['home_scene'], null);
+    if (!S.sleep.auto) set(['sleep', 'auto'], true); set(['mode'], 'mood'); };
+  $('hPower').onclick = () => set(['power'], S.power === false);
+  $('hAdv').onclick = () => { VIEW = 'play'; localStorage.setItem('sc_view', VIEW); render(); };
+  $('hShow').onclick = () => { VIEW = 'play'; localStorage.setItem('sc_view', VIEW); set(['mode'], 'rave'); render(); };
+  $('hSunTog').onclick = () => set(['sleep', 'auto'], !S.sleep.auto);
+  $('hBedP').onclick = () => send({op:'bed_shift', minutes: 30});
+  $('hBedM').onclick = () => send({op:'bed_shift', minutes: -30});
+  $('hBedR').onclick = () => send({op:'bed_shift', reset: true});
+}
+
+function homeRender(){
+  if (!S || !CFG) return;
+  const h = new Date().getHours();
+  $('hHello').textContent = h >= 5 && h < 12 ? 'Good morning' : h < 17 && h >= 12 ? 'Good afternoon' : h >= 17 && h < 22 ? 'Good evening' : 'Good night';
+  const pw = S.power !== false;
+  $('hPower').textContent = pw ? 'All off' : 'All on'; $('hPower').classList.toggle('red', !pw);
+  document.querySelectorAll('#hRooms [data-hroom]').forEach(el => { const r = el.dataset.hroom, on = pw && hRoomOn(r);
+    el.classList.toggle('off', !on); el.querySelector('.tog').classList.toggle('on', on); });
+  document.querySelectorAll('#hRooms [data-hlamp]').forEach(b => b.classList.toggle('off', !pw || (S.lamp_off || []).includes(b.dataset.hlamp)));
+  $('hSunTog').classList.toggle('on', !!S.sleep.auto);
+  document.querySelectorAll('#hScenes [data-hsc]').forEach(b => b.classList.toggle('on', HSCENES[+b.dataset.hsc].n === hScene()));
+  $('hSceneOff').classList.toggle('hide', S.mode !== 'direct');
+  homeSun();
+}
+
+function hLeft(s){ return s >= 60 ? Math.ceil(s / 60) + ' MIN' : s + ' S'; }
+function homeFrame(m){
+  if (VIEW !== 'home') return;
+  const offs = S.lamp_off || [], pw = S.power !== false;
+  for (const [id, c] of Object.entries(m.rgb || {})) { const el = $('hl_' + id); if (!el) continue;
+    const lit = parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16) > 24;
+    el.style.background = lit ? c : '#2A2733';
+    el.style.boxShadow = lit ? `0 0 0 3px #2A2030,0 0 0 4px #7A5A36,0 0 26px 9px ${c}99` : ''; HOME.rgb[id] = c; }
+  const q = m.quick || {};
+  document.querySelectorAll('#hRooms [data-hroom]').forEach(el => {
+    const ids = hIds(el.dataset.hroom), left = Math.max(0, ...ids.map(i => q[i] || 0)), st = el.querySelector('.rState');
+    st.classList.toggle('hide', !left); if (left) st.textContent = 'QUICK · ' + hLeft(left);
+    el.querySelector('[data-hq="off"]').classList.toggle('hide', !left);
+    const lit = ids.filter(i => !offs.includes(i)).map(i => HOME.rgb[i]).find(c => c && c !== '#000000');
+    el.querySelector('.glow').style.background = lit || 'transparent'; });
+  const sp = m.sleep; if (!sp) return;
+  $('hBed').textContent = sp.bedtime;
+  $('hBed').style.color = sp.bed_shift ? '#FF8A4A' : '';
+  $('hBedR').classList.toggle('hide', !sp.bed_shift);
+  if (sp.bed_shift) $('hBedR').textContent = 'Only tonight · back to the usual ' + sp.usual_bed;
+  const sunOwns = sp.auto && S.mode !== 'rave';
+  $('hLine').textContent = !pw ? 'All lights are off'
+    : sp.asleep ? 'Asleep · touch any light to wake it'
+    : sp.fade_left ? 'Fading to sleep · ' + Math.ceil(sp.fade_left / 60) + ' min left'
+    : S.mode === 'rave' ? 'A show is running'
+    : hScene() ? hScene() + ' · bedtime ' + sp.bedtime + ' tonight'
+    : !sunOwns && S.mode !== 'mood' ? 'Your own light · Sundown is off'
+    : sp.phase === 'WAITING' ? 'Sundown starts at ' + sp.start + ' · bedtime ' + sp.bedtime
+    : sp.phase === 'FADING IN' || sp.phase === 'RUNNING' ? 'Sundown is warming the flat · bedtime ' + sp.bedtime + ' tonight'
+    : 'After bedtime · lights rest';
+  $('hSunNote').textContent = sp.auto ? 'Fade in ' + sp.start + ' · sunset ' + sp.sunset + ' · dark ' + sp.dark : 'Sundown is off: switch it on to warm the flat every evening.';
+}
+
+function homeSun(){
+  const svg = $('hSun'); if (!svg || !S.sleep) return;
+  sunAsk(); const C = SUNC; if (!C) return;
+  const W = 360, H = 120, x = h => (h - C.h0) / (C.h1 - C.h0) * W, y = v => H - 12 - v * (H - 26);
+  const seen = p => Math.pow(Math.max(0, p[2]) / 100, 1 / C.gamma), n = C.pts.length;
+  const stops = C.pts.map((p, i) => `<stop offset="${(i / (n - 1)).toFixed(3)}" stop-color="${p[1]}"/>`).join('');
+  const line = C.pts.map(p => `${x(p[0]).toFixed(1)},${y(seen(p)).toFixed(1)}`).join(' ');
+  const nowIn = C.now >= C.h0 && C.now <= C.h1;
+  svg.innerHTML = `<defs><linearGradient id="hSunG" x1="0" x2="1">${stops}</linearGradient></defs>
+    <polygon points="0,${H - 12} ${line} ${W},${H - 12}" fill="url(#hSunG)" opacity="${S.sleep.auto ? .9 : .3}"/>
+    <line x1="0" y1="${H - 12}" x2="${W}" y2="${H - 12}" stroke="#5A4430"/>
+    <text x="${x(C.sunset)}" y="${H}" fill="#B9AE9C" font-size="10" text-anchor="middle">sunset ${hm(C.sunset)}</text>
+    <text x="${Math.min(W - 4, x(C.bed))}" y="${H}" fill="#B9AE9C" font-size="10" text-anchor="end">bed ${hm(C.bed)}</text>
+    ${nowIn ? `<line x1="${x(C.now)}" y1="4" x2="${x(C.now)}" y2="${H - 12}" stroke="#9CE6B0" stroke-width="2"/><text x="${Math.min(W - 24, x(C.now) + 5)}" y="14" fill="#9CE6B0" font-size="11">now</text>` : ''}`;
+}
+
 function buildStatic(){
+  homeBuild();
   $('stage').innerHTML = CFG.fixtures.map(f => `<div class="fx"><i id="fx_${f.id}"></i><span style="color:#E8EEF2">${f.name}</span><span id="st_${f.id}" style="font-size:10px;display:block;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center"></span><button class="keepB pwrB" data-pwr="${f.id}" title="this lamp on / off">⏻ ON</button><button class="keepB wrkB" data-work="${f.id}" title="WORK LIGHT: this lamp leaves the show and gives bright, cooler white to work by">☀ WORK</button><button class="keepB" data-keep="${f.id}" title="KEEP ON: this lamp never goes below its minimum (set in SETUP › LAMPS, default 25%), in its current or last colour">KEEP ${f.keep_on ? 'ON' : 'OFF'}</button><span class="keepV" style="margin-top:4px" title="never darker than this while KEEP is on (in its current or last colour)">MIN <b id="kv_${f.id}">${f.keep_on || f.keep_level || 25}%</b></span><input type="range" class="keepS" data-keeps="${f.id}" min="1" max="60" step="1" value="${f.keep_on || f.keep_level || 25}" aria-label="minimum brightness of ${f.name}"><span class="keepV" style="margin-top:6px;color:#E8EEF2" title="how bright this lamp is compared to the others (100% = as the show says)">LEVEL <b id="tv_${f.id}">${f.trim || 100}%</b></span><input type="range" class="keepS trimS" data-trim="${f.id}" min="5" max="100" step="5" value="${f.trim || 100}" style="accent-color:#E8EEF2" aria-label="level of ${f.name}"></div>`).join('');
   document.querySelectorAll('#stage .wrkB').forEach(b => b.onclick = () => {
     const w = Object.assign({ids: [], level: 100, kelvin: 3600}, S.work || {}), ids = (w.ids || []).slice(), i = ids.indexOf(b.dataset.work);
@@ -1366,15 +1607,16 @@ function connect(){
     if (m.type && m.type.startsWith('set_')) { setMsg(m); return; }
     if (m.type === 'frame') { if (REMOTE && m.setpos) SETA.update(m.setpos); if ($('setGroove')) $('setGroove').textContent = m.groove ? ({PULSE:'FOUR TO THE FLOOR · sweeps, fans, kick pump', BROKEN:'BROKEN BEAT' + (m.groove.half ? ' (HALF-TIME)' : '') + ' · lamps hit on the real drums, windows swing', WASH:'PADS / NO BEAT · slow tide round the room', FLOAT:'AMBIENT · slow waves, near dark'})[m.groove.kind] || m.groove.kind : ''; setFrame(m); }
     if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; if (['localhost','127.0.0.1'].includes(location.hostname)) $('qr').src = '/qr.svg?' + Date.now(); else $('qr').style.display = 'none'; buildStatic(); render(); }
-    else if (m.type === 'config') { CFG = m.config; document.querySelectorAll('#stage .keepB[data-keep]').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep) || {}; b.classList.toggle('on', !!f.keep_on); b.textContent = 'KEEP ' + (f.keep_on ? 'ON' : 'OFF'); }); document.querySelectorAll('#stage .keepS:not(.trimS)').forEach(sl => { const f = CFG.fixtures.find(x => x.id === sl.dataset.keeps) || {}; if (document.activeElement !== sl) { sl.value = f.keep_on || f.keep_level || 25; $('kv_' + sl.dataset.keeps).textContent = sl.value + '%'; } }); render(); }
+    else if (m.type === 'config') { CFG = m.config; homeBuild(); document.querySelectorAll('#stage .keepB[data-keep]').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep) || {}; b.classList.toggle('on', !!f.keep_on); b.textContent = 'KEEP ' + (f.keep_on ? 'ON' : 'OFF'); }); document.querySelectorAll('#stage .keepS:not(.trimS)').forEach(sl => { const f = CFG.fixtures.find(x => x.id === sl.dataset.keeps) || {}; if (document.activeElement !== sl) { sl.value = f.keep_on || f.keep_level || 25; $('kv_' + sl.dataset.keeps).textContent = sl.value + '%'; } }); render(); }
     else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }
     else if (m.type === 'source') { AUDIO.source = m.source; S.audio = m.audio; render(); }
     else if (m.type === 'state') { S = m.state; render(); }
     else if (m.type === 'preview') drawPreview(m);
     else if (m.type === 'vac_plan') drawVac(m);
-    else if (m.type === 'sun_curve') { SUNC = m; drawSun($('sunSetup')); drawSun($('sunPlay')); }
+    else if (m.type === 'sun_curve') { SUNC = m; drawSun($('sunSetup')); drawSun($('sunPlay')); homeSun(); }
     else if (m.type === 'rec_saved') $('recInfo').textContent = m.seconds ? 'Saved ' + m.seconds + ' s to DATA\\last30s.wav. Tell Claude.' : 'Nothing heard yet: is an input on?';
     else if (m.type === 'frame') {
+      homeFrame(m);
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = `radial-gradient(circle, ${c} 0%, ${c}99 30%, ${c}00 70%)`; } }
       for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) { const w = String(s).split(' · ')[0]; if (el.textContent !== w) el.textContent = w; el.dataset.s = s; el.title = s; } }
       if (document.activeElement !== $('bpm')) $('bpm').value = (+m.bpm).toFixed(1);

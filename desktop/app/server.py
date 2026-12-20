@@ -1079,7 +1079,7 @@ async def show_loop(app):
                              "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
                              "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                              "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
-                             "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks,
+                             "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks, "quick": ENGINE.quick_left(),
                              "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(), "hitlag": DRIVER.hit_lag() if hasattr(DRIVER, "hit_lag") else {}, "test": ENGINE.test_info(),
                              "auto": getattr(ENGINE, "auto_state", "") if ENGINE.state["mode"] == "rave" else "",
                              "auto_g": round(getattr(ENGINE, "auto_g", 1.0), 3),

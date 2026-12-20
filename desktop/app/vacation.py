@@ -34,7 +34,8 @@ def plan(day, lamp_ids, cfg, sunset_h):
     bed = float(cfg.get("bed_h", 23.5)) + rnd.uniform(-0.6, 0.9)
     # main room light: all lamps, then gaps
     main = {lid: [(on + rnd.uniform(0, 0.25) * (i > 0), bed + rnd.uniform(-0.3, 0.1))] for i, lid in enumerate(lamp_ids)}
-    for _ in range(rnd.randint(1, 3)):                              # leaving the room
+    lively = int(cfg.get("lively", 2))                              # HOME: 1 QUIET, 2 NORMAL, 3 BUSY
+    for _ in range(rnd.randint(*{1: (0, 1), 3: (3, 6)}.get(lively, (1, 3)))):   # leaving the room
         g0 = rnd.uniform(on + 0.6, bed - 0.6)
         ln = rnd.uniform(5, 25) / 60
         who = lamp_ids if rnd.random() < 0.4 else [rnd.choice(lamp_ids)]
@@ -49,7 +50,7 @@ def plan(day, lamp_ids, cfg, sunset_h):
     for lid, segs in main.items():
         for a, b in segs:
             ev.append({"lamp": lid, "a": a, "b": b, "kind": "ROOM", "level": rnd.uniform(0.55, 0.8)})
-    if cfg.get("tv", True) and rnd.random() < 0.6:                 # TV evening
+    if cfg.get("tv", True) and rnd.random() < {1: 0.4, 3: 0.85}.get(lively, 0.6):                 # TV evening
         a = rnd.uniform(on + 0.8, max(on + 0.9, bed - 1.5))
         b = min(bed - 0.1, a + rnd.uniform(0.75, 2.0))
         tv = lamp_ids[len(lamp_ids) // 2]
@@ -71,7 +72,7 @@ class Vacation:
         self.cache = {}
 
     def _plan(self, day, lamp_ids, cfg, sunset_fn):
-        key = (day, tuple(lamp_ids), cfg.get("bed_h"), cfg.get("tv", True), cfg.get("morning", True))
+        key = (day, tuple(lamp_ids), cfg.get("bed_h"), cfg.get("tv", True), cfg.get("morning", True), cfg.get("lively", 2))
         if key not in self.cache:
             if len(self.cache) > 6:
                 self.cache.clear()

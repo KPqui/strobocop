@@ -780,6 +780,8 @@ async def ws_handler(request):
                 for k in ("on", "tv", "morning"):
                     if k in m:
                         vc[k] = bool(m[k])
+                if "lively" in m:
+                    vc["lively"] = max(1, min(3, int(m["lively"])))
                 if "bed_h" in m:
                     vc["bed_h"] = max(20.0, min(27.0, float(m["bed_h"])))
                 E.vacation.keep_awake(bool(vc.get("on")))

@@ -188,6 +188,18 @@ body.homeMode #views button.on{background:#C89B5A;color:#1A1426}
 #viewHome .tog.on{background:linear-gradient(#D9AE6A,#9A7238)}
 #viewHome .tog.on i{background:radial-gradient(circle at 35% 30%,#4A3A50,#140F1C)}
 #viewHome .lamp b{box-shadow:0 0 0 3px #2A2030,0 0 0 4px #7A5A36}
+#viewHome #hParty{grid-column:1/-1}
+#viewHome .party{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:center}
+#viewHome .tri{overflow:visible;margin-bottom:16px;max-width:320px}
+#viewHome .tri text{font-family:'Segoe UI',system-ui,sans-serif}
+#viewHome .side > .hRooms{align-items:start}
+@media (max-width:560px){#viewHome .party{grid-template-columns:1fr}}
+#viewHome .segH{display:flex;gap:6px;flex-wrap:wrap}
+#viewHome .segH button{flex:1;min-width:70px;min-height:44px;border-radius:12px;border:1px solid #4A4256;background:#1D1C26;color:var(--ink);font:400 14px "Segoe UI",system-ui,sans-serif;cursor:pointer}
+#viewHome .segH button.on{background:#3A2A1E;border-color:var(--br);color:var(--brl)}
+#viewHome .sl{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--soft)}
+#viewHome .sl span{width:84px;flex:none}#viewHome .sl input{flex:1;accent-color:#C89B5A}
+#viewHome .lbl2{font-size:12px;letter-spacing:1px;color:#8E8494;text-transform:uppercase;margin-top:4px}
 @media (max-width:900px){#viewHome .hGrid{grid-template-columns:1fr}}
 @media (max-width:560px){#viewHome .hRooms{grid-template-columns:1fr}#viewHome .room.big{grid-row:auto}#viewHome .hTop h2{font-size:25px}}
 @media (prefers-reduced-motion:reduce){#viewHome *{transition:none!important}}
@@ -201,7 +213,41 @@ body.homeMode #views button.on{background:#C89B5A;color:#1A1426}
   </div>
  </div>
  <div class="hGrid">
-  <section class="hRooms" id="hRooms" aria-label="rooms"></section>
+  <div class="side">
+   <section class="hRooms" id="hRooms" aria-label="rooms"></section>
+   <div class="hRooms">
+   <section class="panel" id="hParty">
+    <div class="rHead"><div><h3 class="serif">Lights to the music</h3><p class="note" id="hPartyNote" style="margin:4px 0 0">They listen and change look by themselves</p></div>
+     <button class="pill gold" id="hShow">Start</button></div>
+    <div class="party">
+     <div><div class="lbl2">Mood · drag the dot</div>
+      <svg id="hTri" class="tri" viewBox="0 0 240 150" role="slider" aria-label="mood mix: drag between calm, groove and peak"></svg></div>
+     <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+      <div class="segH"><button id="hTap" title="tap along on the beat: 3+ taps set the tempo">TAP</button><button id="hOne" title="press on the 1 (the first beat of a bar)">1</button></div>
+      <div class="note" id="hBpm" style="text-align:center"></div>
+      <div class="segH" id="hSrc" title="what the lights listen to"><button data-src="PC SOUND">PC sound</button><button data-src="INPUT">Mic / line in</button></div>
+      <label class="sl"><span>Brightness</span><input type="range" id="hRvB" min="5" max="100" step="5" aria-label="show brightness"></label>
+      <label class="sl"><span>Flow · Punch</span><input type="range" id="hPunch" min="0" max="100" step="5" aria-label="soft flowing to punchy"></label>
+     </div>
+    </div>
+    <div class="lbl2">New look</div>
+    <div class="segH" id="hEvery"><button data-b="8">Often</button><button data-b="16">Normal</button><button data-b="32">Rarely</button></div>
+    <div class="lbl2">Plays in</div>
+    <div class="segH" id="hShowRooms"></div>
+    <div class="segH" id="hTogether"><button data-m="COPY">Each room its own</button><button data-m="FLAT">One show, whole flat</button></div>
+    <button class="linkb" id="hSync">Lights off the beat? Sync check</button>
+    <div class="hide" id="hSyncBox" style="display:flex;flex-direction:column;gap:8px">
+     <p class="note" style="margin:0">Play a track with a clear kick. One lamp flashes on every beat. Is the flash before or after the kick? Tap until it sits.</p>
+     <div class="segH"><button data-hs="early">Flash early</button><button data-hs="ok" class="on">Spot on</button><button data-hs="late">Flash late</button></div>
+    </div>
+   </section>
+   <section class="panel">
+    <div class="rHead"><div><h3 class="serif">Away</h3><p class="note" style="margin:4px 0 0">Vacation: lamps act like someone is home</p></div>
+     <button class="tog" id="hVacTog" aria-label="Vacation mode on or off"><i></i></button></div>
+    <div class="segH" id="hLively"><button data-l="1">Quiet</button><button data-l="2">Normal</button><button data-l="3">Busy</button></div>
+   </section>
+   </div>
+  </div>
   <aside class="side">
    <section class="panel">
     <div class="rHead"><h3 class="serif">Tonight</h3><button class="tog" id="hSunTog" aria-label="Sundown every evening"><i></i></button></div>
@@ -213,15 +259,13 @@ body.homeMode #views button.on{background:#C89B5A;color:#1A1426}
       <span class="bedT serif" id="hBed">--:--</span>
       <button class="rnd" id="hBedP" aria-label="Bedtime 30 minutes later, tonight only">+</button></div></div>
     <button class="linkb hide" id="hBedR">Back to the usual bedtime</button>
+    <label class="sl"><span>Brightness</span><input type="range" id="hSunB" min="30" max="130" step="5" aria-label="Sundown brightness"></label>
+    <label class="sl"><span>Warmth</span><input type="range" id="hSunW" min="-100" max="100" step="10" aria-label="Sundown warmth, cooler to warmer"></label>
    </section>
    <section class="panel">
     <h3 class="serif">Scenes for the flat</h3>
     <div class="scenes" id="hScenes"></div>
     <button class="linkb hide" id="hSceneOff">Back to Sundown</button>
-   </section>
-   <section class="panel show">
-    <div><h3 class="serif">Listening tonight?</h3><p class="note">The lights follow the music</p></div>
-    <button class="pill gold" id="hShow">Start show</button>
    </section>
   </aside>
  </div>
@@ -1093,6 +1137,7 @@ const HOME = {rgb: {}};
 const hScene = () => S.mode === 'direct' ? S.home_scene || null : null;   // shared by PC and phone
 const hEsc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const HSCENES = [
+  {n:'Sundown', d:'the evening curve, our default', bg:'linear-gradient(135deg,#3A2A16,#1A1410)', bd:'#C89B5A', tx:'#F3D3A0', sundown: true},
   {n:'Hearth', d:'warm firelight', bg:'linear-gradient(135deg,#3A2416,#1E1612)', bd:'#5A4430', tx:'#F3D3A0',
    lamp: i => i % 2 ? {type:'colour', colour:'#FF6A1E', intensity:45} : {type:'white', kelvin:2200, intensity:60}},
   {n:'Moonlight', d:'cool and low', bg:'linear-gradient(135deg,#16223A,#121520)', bd:'#2E3E5A', tx:'#BFD4F5',
@@ -1145,6 +1190,8 @@ function homeBuild(){
     `<button class="scene" data-hsc="${k}" style="background:${s.bg};border-color:${s.bd};color:${s.tx}">${s.n}<small>${s.d}</small></button>`).join('');
   $('hScenes').querySelectorAll('[data-hsc]').forEach(b => b.onclick = () => {
     const sc = HSCENES[+b.dataset.hsc], assign = {};
+    if (sc.sundown) { if (S.power === false) set(['power'], true); if (!S.sleep.auto) set(['sleep', 'auto'], true);
+      set(['home_scene'], null); set(['mode'], 'mood'); return; }
     CFG.fixtures.forEach((f, i) => assign[f.id] = sc.lamp(i));
     if (S.power === false) set(['power'], true);
     if ((S.lamp_off || []).length) set(['lamp_off'], []);
@@ -1154,7 +1201,31 @@ function homeBuild(){
     if (!S.sleep.auto) set(['sleep', 'auto'], true); set(['mode'], 'mood'); };
   $('hPower').onclick = powerToggle;
   $('hAdv').onclick = () => { VIEW = 'play'; localStorage.setItem('sc_view', VIEW); render(); };
-  $('hShow').onclick = () => { VIEW = 'play'; localStorage.setItem('sc_view', VIEW); set(['mode'], 'rave'); render(); };
+  const MIX = [[80, 15, 5], [30, 55, 15], [10, 30, 60]];
+  $('hShow').onclick = () => {
+    if (S.mode === 'rave') { set(['mode'], 'mood'); return; }               // stop = back to Sundown
+    const ro = Object.assign({}, S.rave.rotate || {});
+    if (!(ro.looks || []).length) ro.looks = L.presets.map(p => p.name);
+    if (!(ro.palettes || []).length) ro.palettes = (S.rave.palettes || []).map((_, i) => i).slice(0, 8);
+    ro.on = true; if (!ro.mix) ro.mix = MIX[1];
+    if (S.power === false) set(['power'], true);
+    set(['mode'], 'rave'); set(['rave', 'auto'], Object.assign({}, S.rave.auto, {on: true})); set(['rave', 'rotate'], ro); };
+  $('hTap').onclick = () => send({op:'tap'});
+  $('hSrc').querySelectorAll('button').forEach(b => b.onclick = () => send({op:'source', value: AUDIO.source === b.dataset.src ? null : b.dataset.src}));
+  $('hOne').onclick = () => send({op:'one'});
+  $('hRvB').oninput = e => set(['rave', 'master'], +e.target.value);
+  $('hPunch').oninput = e => set(['rave', 'look_punch'], e.target.value / 100);
+  $('hSync').onclick = () => send({op:'sync', on: $('hSyncBox').classList.contains('hide')});
+  $('hSyncBox').querySelectorAll('[data-hs]').forEach(b => b.onclick = () => send({op:'sync_answer', ans: b.dataset.hs}));
+  $('hEvery').querySelectorAll('button').forEach(b => b.onclick = () => set(['rave', 'rotate'], Object.assign({}, S.rave.rotate, {bars: +b.dataset.b})));
+  $('hTogether').querySelectorAll('button').forEach(b => b.onclick = () => set(['rooms_mode'], b.dataset.m));
+  $('hShowRooms').innerHTML = hRooms().map(r => `<button data-sr="${hEsc(r)}">${hEsc(hName(r))}</button>`).join('');
+  $('hShowRooms').querySelectorAll('button').forEach(b => b.onclick = () => { const cur = (S.show_rooms || ['music']).slice(), i = cur.indexOf(b.dataset.sr);
+    if (i < 0) cur.push(b.dataset.sr); else if (cur.length > 1) cur.splice(i, 1); set(['show_rooms'], cur); });
+  $('hVacTog').onclick = () => { const vc = S.vacation || {}; S.vacation = Object.assign({}, vc, {on: !vc.on}); send({op:'vacation', on: !vc.on}); homeRender(); };
+  $('hLively').querySelectorAll('button').forEach(b => b.onclick = () => { S.vacation = Object.assign({}, S.vacation || {}, {lively: +b.dataset.l}); send({op:'vacation', lively: +b.dataset.l}); homeRender(); });
+  $('hSunB').oninput = e => set(['sleep', 'bright'], +e.target.value);
+  $('hSunW').oninput = e => set(['sleep', 'warm'], +e.target.value);
   $('hSunTog').onclick = () => set(['sleep', 'auto'], !S.sleep.auto);
   $('hBedP').onclick = () => send({op:'bed_shift', minutes: 30});
   $('hBedM').onclick = () => send({op:'bed_shift', minutes: -30});
@@ -1171,10 +1242,24 @@ function homeRender(){
     el.classList.toggle('off', !on); el.querySelector('.tog').classList.toggle('on', on); });
   document.querySelectorAll('#hRooms [data-hlamp]').forEach(b => b.classList.toggle('off', !pw || (S.lamp_off || []).includes(b.dataset.hlamp)));
   $('hSunTog').classList.toggle('on', !!S.sleep.auto);
-  document.querySelectorAll('#hScenes [data-hsc]').forEach(b => b.classList.toggle('on', HSCENES[+b.dataset.hsc].n === hScene()));
+  document.querySelectorAll('#hScenes [data-hsc]').forEach(b => b.classList.toggle('on', (HSCENES[+b.dataset.hsc].sundown ? S.mode === 'mood' : HSCENES[+b.dataset.hsc].n === hScene())));
   $('hSceneOff').classList.toggle('hide', S.mode !== 'direct');
+  { const rave = S.mode === 'rave', ro = S.rave.rotate || {};
+    $('hShow').textContent = rave ? 'Stop' : 'Start';
+    $('hPartyNote').textContent = rave ? 'Playing · ' + (S.rave.preset || '') : 'They listen and change look by themselves';
+    triMix($('hTri'), ro);
+    if (document.activeElement !== $('hRvB')) $('hRvB').value = S.rave.master ?? S.master ?? 85;
+    if (document.activeElement !== $('hPunch')) $('hPunch').value = Math.round(100 * (S.rave.look_punch ?? 1));
+    document.querySelectorAll('#hEvery button').forEach(b => b.classList.toggle('on', +b.dataset.b === (ro.bars || 16)));
+    document.querySelectorAll('#hTogether button').forEach(b => b.classList.toggle('on', b.dataset.m === (S.rooms_mode || 'COPY')));
+    document.querySelectorAll('#hShowRooms button').forEach(b => b.classList.toggle('on', (S.show_rooms || ['music']).includes(b.dataset.sr))); }
+  { const vc = S.vacation || {}; $('hVacTog').classList.toggle('on', !!vc.on);
+    document.querySelectorAll('#hLively button').forEach(b => b.classList.toggle('on', +b.dataset.l === (vc.lively || 2))); }
+  if (document.activeElement !== $('hSunB')) $('hSunB').value = S.sleep.bright ?? 100;
+  if (document.activeElement !== $('hSunW')) $('hSunW').value = S.sleep.warm ?? 0;
   homeSun();
 }
+
 
 function hLeft(s){ return s >= 60 ? Math.ceil(s / 60) + ' MIN' : s + ' S'; }
 function homeFrame(m){
@@ -1191,6 +1276,10 @@ function homeFrame(m){
     el.querySelector('[data-hq="off"]').classList.toggle('hide', !left);
     const lit = ids.filter(i => !offs.includes(i)).map(i => HOME.rgb[i]).find(c => c && c !== '#000000');
     el.querySelector('.glow').style.background = lit || 'transparent'; });
+  document.querySelectorAll('#hSrc button').forEach(b => b.classList.toggle('on', b.dataset.src === m.source));
+  $('hBpm').textContent = !m.source ? 'Not listening: pick PC sound or mic' : m.audio_error ? 'Sound input problem: ' + m.audio_error
+    : Math.round(m.bpm) + ' BPM' + (m.tapinfo ? ' · TAP ' + m.tapinfo.n : '') + (m.level > 0.05 ? ' · hearing music' : ' · silence');
+  { const on = !!m.sync; $('hSyncBox').classList.toggle('hide', !on); $('hSync').textContent = on ? 'Sync check: done, stop flashing' : 'Lights off the beat? Sync check'; }
   const sp = m.sleep; if (!sp) return;
   $('hBed').textContent = sp.bedtime;
   $('hBed').style.color = sp.bed_shift ? '#FF8A4A' : '';
@@ -1461,7 +1550,7 @@ function renderPlay(){
 }
 function onFrame(m){
   const wb = $('waitBanner');
-  if (wb && S && (S.vacation || {}).on) { wb.style.display = ''; wb.style.background = '#35E0FF'; wb.textContent = '✈ VACATION ON · THE FLAT LOOKS LIVED IN · SETUP › VACATION TO STOP'; }
+  if (wb && S && (S.vacation || {}).on) { wb.style.display = ''; wb.style.background = '#35E0FF'; wb.textContent = '✈ VACATION ON · THE FLAT LOOKS LIVED IN · HOME › AWAY TO STOP'; }
   else if (wb) { wb.style.background = '#FFB000'; wb.style.display = m.waiting ? '' : 'none';
     if (m.waiting) wb.textContent = m.waiting === 'direct' ? 'LIGHTS UNCHANGED · PICK A COLOUR OR KELVIN TO TAKE OVER'
       : m.waiting === 'rave' ? 'LIGHTS UNCHANGED · PICK A LOOK, A PAD, OR SWITCH AUTO DJ / ROTATION ON'

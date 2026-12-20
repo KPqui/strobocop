@@ -910,6 +910,7 @@ class Engine:
             return out
         out = self._work(out)
         out = self._power(out)
+        out = self._quick(out)
         # LEVEL (trim) and COLOUR BALANCE (gain, % per red/green/blue): a lamp without a shade, or with a
         # different shade, shows the same colour warmer or cooler than the others; its balance evens that out
         g = {}
@@ -976,6 +977,55 @@ class Engine:
                 self.off_ids.add(fid)
             res[fid] = v if e >= 1.0 else tuple(x * e * e for x in v)
         return res
+
+    QUICK = {                           # QUICK LIGHT presets: (rgb at full, what it's for)
+        "glow": (20, 8, 2),             # a hint of warm light in the night: find the fridge, not wake up
+        "dim": (90, 45, 15),            # soft warm light
+        "light": (255, 190, 130),       # proper warm light
+        "bright": (255, 215, 170),      # bright, for someone leaving
+    }
+
+    def quick_on(self, ids, what="glow", secs=60):
+        """QUICK LIGHT: these lamps show a preset for secs, over everything else (power off, SUNDOWN asleep,
+        shows), then fade back to what they would do anyway. Tapping again restarts the time."""
+        rgb = self.QUICK.get(what, self.QUICK["glow"])
+        now = time.monotonic()
+        q = self.quick = getattr(self, "quick", {})
+        for fid in ids:
+            old = q.get(fid)
+            q[fid] = {"rgb": rgb, "until": now + max(3.0, min(4 * 3600.0, float(secs))), "what": what,
+                      "t0": old["t0"] if old and old["until"] > now else now}
+
+    def quick_off(self, ids=None):
+        now = time.monotonic()
+        for fid, e in getattr(self, "quick", {}).items():
+            if ids is None or fid in ids:
+                e["until"] = min(e["until"], now)
+
+    def quick_left(self):
+        now = time.monotonic()
+        return {fid: round(e["until"] - now) for fid, e in getattr(self, "quick", {}).items() if e["until"] > now}
+
+    def _quick(self, out):
+        q = getattr(self, "quick", None)
+        if not q:
+            return out
+        now = time.monotonic()
+        out = dict(out)
+        for fid, e in list(q.items()):
+            if fid not in out:
+                continue
+            k = min(1.0, (now - e["t0"]) / 0.8)             # fade in 0.8 s
+            if now > e["until"]:
+                k = min(k, 1.0 - (now - e["until"]) / 4.0)  # fade back over 4 s
+            if k <= 0:
+                del q[fid]
+                continue
+            k = k * k * (3 - 2 * k)
+            out[fid] = tuple(a + (b - a) * k for a, b in zip(out[fid], e["rgb"]))
+            self.off_ids.discard(fid)
+            self.work_full.discard(fid)
+        return out
 
     def _frame(self, now_clock=None):
         s = self.state

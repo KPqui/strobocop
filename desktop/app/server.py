@@ -261,8 +261,67 @@ async def manifest(request):
         "display": "standalone", "background_color": "#07090B", "theme_color": "#07090B", "orientation": "any",
         "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
                   {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
-                  {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}]},
+                  {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}],
+        # long-press the app icon: QUICK LIGHT shortcuts (each can be dragged onto the home screen on its own)
+        "shortcuts": [{"name": lbl, "short_name": lbl.split(" ")[0] + " " + w, "url": quick_url(r, l, w, sec),
+                       "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]} for lbl, r, l, w, sec in QUICK_LINKS]},
         content_type="application/manifest+json", headers={"Cache-Control": "no-store"})
+
+
+def quick_ids(room=None, lamp=None):
+    """Lamps for a QUICK LIGHT: a room (kitchen, corridor, music) and/or a word of a lamp's name or id ("main")."""
+    fx = ENGINE.fixtures
+    if room:
+        fx = [f for f in fx if str(f.get("room") or "music").lower() == room.lower()]
+    if lamp:
+        w = lamp.lower()
+        fx = [f for f in fx if w in str(f.get("name", "")).lower() or w in f["id"].lower()]
+    return [f["id"] for f in fx]
+
+
+QUICK_LINKS = [            # (label, room, lamp, what, seconds): phone shortcuts and the buttons on the QUICK page
+    ("Kitchen glow", "kitchen", "main", "glow", 90),
+    ("Kitchen light 10 min", "kitchen", "", "light", 600),
+    ("Corridor glow", "corridor", "", "glow", 90),
+    ("Corridor bright 10 min", "corridor", "", "bright", 600),
+]
+
+
+def quick_url(room, lamp, what, secs):
+    return f"/q?k={KEY}&room={room}&lamp={lamp}&what={what}&s={secs}"
+
+
+async def quick_page(request):
+    """QUICK LIGHT for the phone: one tap on a home-screen shortcut turns a lamp on for a while, then it goes back.
+    /q?room=kitchen&lamp=main&what=glow&s=90 does it at once and shows a small page with more buttons."""
+    if not allowed(request):
+        return web.Response(status=403, text="STROBOCOP: open the phone link from the PC once (key missing)")
+    qy = request.query
+    msg = ""
+    if qy.get("off"):
+        ENGINE.quick_off(quick_ids(qy.get("room"), qy.get("lamp")) or None)
+        msg = "Back to normal"
+    elif qy.get("what"):
+        ids = quick_ids(qy.get("room"), qy.get("lamp"))
+        try:
+            secs = float(qy.get("s", 90))
+        except ValueError:
+            secs = 90
+        if ids:
+            ENGINE.quick_on(ids, qy["what"], secs)
+            names = ", ".join(f.get("name", f["id"]) for f in ENGINE.fixtures if f["id"] in ids)
+            msg = f"{names}: {qy['what']} for {int(secs // 60)} min {int(secs % 60)} s" if secs >= 60 else f"{names}: {qy['what']} for {int(secs)} s"
+        else:
+            msg = "No lamp matches"
+    import html as _h
+    btn = "".join(f'<a class="b" href="{_h.escape(quick_url(r, l, w, sec))}">{_h.escape(lbl)}</a>' for lbl, r, l, w, sec in QUICK_LINKS)
+    page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STROBOCOP quick light</title><style>body{{margin:0;background:#07090B;color:#F2E6D0;font:16px system-ui,sans-serif;padding:20px}}
+h1{{font-size:18px;letter-spacing:2px;color:#FF6A1E;margin:0 0 6px}}p{{color:#C8B898;margin:0 0 18px;min-height:22px}}
+.b{{display:block;padding:20px;margin:0 0 12px;border-radius:14px;background:#1A1510;border:1px solid #5A4430;color:#F3D3A0;text-decoration:none;font-size:18px}}
+.off{{background:#111;border-color:#333;color:#CCC}}</style></head><body><h1>QUICK LIGHT</h1><p>{_h.escape(msg)}</p>{btn}
+<a class="b off" href="{_h.escape(f'/q?k={KEY}&off=1')}">All back to normal now</a></body></html>"""
+    return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-store"})
 
 
 async def png_icon(request):
@@ -534,6 +593,11 @@ async def ws_handler(request):
                 ENGINE.bed_shift(float(m.get("minutes") or 0), bool(m.get("reset")))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "quick":                       # QUICK LIGHT from the page
+                if m.get("off"):
+                    ENGINE.quick_off(quick_ids(m.get("room"), m.get("lamp")) or None)
+                else:
+                    ENGINE.quick_on(quick_ids(m.get("room"), m.get("lamp")), m.get("what", "glow"), float(m.get("s", 90)))
             elif op == "go":                          # leave INTERMISSION
                 ENGINE.go()
             elif op == "tap":
@@ -1121,6 +1185,7 @@ def main():
     app.router.add_get("/icon-{size:(192|512)}.png", png_icon)
     app.router.add_get("/manifest.webmanifest", manifest)
     app.router.add_get("/qr.svg", qr)
+    app.router.add_get("/q", quick_page)
     app.router.add_get("/set/audio", set_audio)
     print(f"STROBOCOP {VERSION} on port {PORT}, driver={DRIVER.name}")
     print("phone: this PC's home-network addresses (first one goes in the QR code): " + ", ".join(lan_ips()))

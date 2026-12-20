@@ -40,6 +40,7 @@ import engine as E  # noqa: E402
 import phrase  # noqa: E402
 import choreo
 import setshow  # noqa: E402
+import follow  # noqa: E402
 from audio import AudioInput, BeatDetector, list_inputs  # noqa: E402
 from drivers import make_driver  # noqa: E402
 
@@ -396,6 +397,71 @@ def groove_now():
         return None
     k, f = sh.groove.at(ENGINE.set_pos(time.monotonic()))
     return {"kind": k, "half": bool(f.get("half"))}
+
+
+FOLLOW = follow.Follower()
+
+
+def follow_clock(c):
+    """FOLLOW MODE (Crate Boy PLAY): load the set's map, keep the set's position on Crate Boy's clock, test look,
+    lights on/off. Only takes the lamps while Crate Boy is playing or testing; never asks anything."""
+    st = getattr(ENGINE, "set", None)
+    mine = bool(st and st.get("follow"))
+    if not c or c.get("state") not in ("playing", "paused", "test"):
+        FOLLOW.status = "idle"
+        if mine and st.get("playing"):
+            st["t"], st["t_at"], st["playing"] = FOLLOW.pos(c) if c else ENGINE.set_pos(time.monotonic()), time.monotonic(), False
+        if mine and (not c or c.get("state") == "stopped"):
+            st["follow_test"] = False
+            park_set()                                     # set over: the lamps go back to what they did before
+        return
+    if not c.get("map"):
+        FOLLOW.status = "no map"
+        return
+    mp = Path(c["map"])
+    try:
+        key = (str(mp), mp.stat().st_mtime)
+    except OSError:
+        FOLLOW.status = "no map"
+        return
+    if not mine or FOLLOW.map_key != key:
+        ch = choreo.Choreo(choreo.load(mp), story=ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
+        name = str(c.get("set") or mp.parent.name)
+        night = {"id": "follow:" + name, "name": name, "map": str(mp), "audio": None}
+        ENGINE.set = st = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night,
+                           "show": setshow.Score(ch, ENGINE.state["rave"].get("palettes", [])), "follow": True}
+        FOLLOW.map_key, FOLLOW.seq = key, None
+        logt(f"FOLLOW: Crate Boy plays a set, map loaded ({len(ch.tracks) if hasattr(ch, 'tracks') else '?'} tracks)")
+    playing = c.get("state") in ("playing", "test")
+    now = time.monotonic()
+    t = FOLLOW.pos(c)
+    if c.get("seq") != FOLLOW.seq or not playing or not st.get("playing"):
+        FOLLOW.seq = c.get("seq")                          # seek / play / pause / new set: jump, no smoothing
+    else:
+        exp = ENGINE.set_pos(now)
+        if abs(t - exp) < 0.08:
+            t = exp + 0.2 * (t - exp)                      # poll jitter: glide
+    st["t"], st["t_at"], st["playing"] = t, now, playing
+    st["lead_s"] = max(-0.1, min(0.4, float(c.get("lead_ms", 180)) / 1000))
+    st["follow_test"] = c.get("state") == "test"
+    st["follow_dark"] = c.get("lights") is False
+    if playing:
+        if ENGINE.state.get("mode") != "rave":
+            ENGINE.state["mode"] = "rave"
+        ENGINE.arm("rave")
+        st["parked"] = False
+    FOLLOW.status = "test" if st["follow_test"] else ("following" if playing else "idle")
+
+
+def follow_hello():
+    stt = DRIVER.status if hasattr(DRIVER, "status") else {}
+    conn = sum(1 for v in stt.values() if str(v).startswith("online")) if CFG.get("driver") != "sim" else len(ENGINE.fixtures)
+    st = getattr(ENGINE, "set", None)
+    status = FOLLOW.status
+    if status in ("following", "test") and conn < len(ENGINE.fixtures):
+        status = "bulbs missing"
+    return {"v": 1, "app": "strobocop", "version": VERSION, "bulbs": len(ENGINE.fixtures), "connected": conn,
+            "map_ok": bool(st and st.get("follow")), "status": status}
 
 
 def park_set():
@@ -1031,10 +1097,12 @@ async def on_start(app):
         E.vacation.keep_awake(True)
     MAIN_LOOP["loop"] = asyncio.get_running_loop()
     app["loop"] = asyncio.create_task(show_loop(app))
+    app["follow"] = asyncio.create_task(FOLLOW.run(follow_clock, follow_hello))
 
 
 async def on_stop(app):
     app["loop"].cancel()
+    app["follow"].cancel()
     AUDIO.stop()
     await DRIVER.stop()
 

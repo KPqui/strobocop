@@ -1546,7 +1546,7 @@ class Engine:
         """SET MODE: the recorded set plays in the page; the night's choreography sets the clock, the looks,
         colours, range and cues. Returns (beat to render at, overall level)."""
         st, rv, ch = self.set, self.state["rave"], self.set["choreo"]
-        lat = rv.get("latency_set", 120) / 1000
+        lat = st["lead_s"] if "lead_s" in st else rv.get("latency_set", 120) / 1000   # Crate Boy's lead when following
         t = self.set_pos(now)
         bt, bpm, last = ch.beat_at(t)
         self.beat, self.beat_t = bt, now                      # the clock IS the recording's beat grid
@@ -1732,14 +1732,24 @@ class Engine:
                 lvl = 0.13 + 0.03 * math.sin(2 * math.pi * (now / 11.0 + 0.27 * place))   # KP: half or less of 0.30
                 l0, c0 = res.get(fid, (0.0, col))
                 res[fid] = (l0 + (lvl - l0) * k, tuple(int(a + (c - a) * k) for a, c in zip(c0, col)))
-        if getattr(self, "sync_on", False) and st.get("playing"):   # SYNC CHECK: quick lamps flash white on the recorded beats
+        if st.get("follow_test") and st.get("playing"):
+            # Crate Boy's SYNC TEST: every lamp flashes white on every beat, and in colour on every downbeat
+            fr = b - math.floor(b)
+            down = int(math.floor(b)) % 4 == 0
+            cols = [(255, 0, 0), (0, 160, 255), (0, 255, 80), (255, 0, 200)]
+            col = cols[int(math.floor(b / 4)) % 4] if down else (255, 255, 255)
+            res = {fid: ((1.0 if fr < 0.25 else 0.0), col) for fid, fast, _ in lamps}
+            ag = 1.0
+        elif getattr(self, "sync_on", False) and st.get("playing"):   # SYNC CHECK: quick lamps flash white on the recorded beats
             dv = float(getattr(self, "sync_div", 1.0))
             fr = b / dv - math.floor(b / dv)
             on_len = 0.4 / dv if dv > 1 else 0.4
             res = {fid: ((1.0 if fast and fr < on_len else 0.0), (255, 255, 255)) for fid, fast, _ in lamps}
             ag = 1.0                                           # the check always flashes at full: MASTER and dips don't apply
         self.step = int(math.floor(b * 4)) % 16
-        master = 1.0 if getattr(self, "sync_on", False) and st.get("playing") else self.set_master()
+        master = 1.0 if (getattr(self, "sync_on", False) or st.get("follow_test")) and st.get("playing") else self.set_master()
+        if st.get("follow_dark"):
+            master = 0.0                                   # Crate Boy's LIGHTS switch is off
         out = {}
         for fid, (lvl, rgb) in res.items():
             lvl *= ag * master                                 # MASTER: grand master over the whole show

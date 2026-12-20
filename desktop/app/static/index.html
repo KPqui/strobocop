@@ -94,6 +94,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
   <div class="seg" id="views"><button data-view="play" style="--c:#FFB000">PLAY</button><button data-view="setup" style="--c:#FFB000">SETUP</button></div>
   <div class="seg tabs"><button data-mode="direct" style="--c:#35E0FF">DIRECT</button><button data-mode="mood" style="--c:#FF8A2A">☾ SUNDOWN</button><button data-mode="rave" style="--c:#FF2E88">RAVE</button><button id="setViewBtn" style="--c:#FF2E88;border-left:1px solid #FF2E8855" title="RAVE with a recorded set and its own light show">▸ SET</button></div>
   <button class="b" id="pwrBtn" title="all lamps on / off (they fade out and are switched off; the show keeps its place)" style="min-width:86px;font:900 15px var(--mono)">⏻ ON</button>
+  <span id="roomPwr" style="display:flex;gap:6px;flex-wrap:wrap" title="one tap: a whole room on / off"></span>
   <button class="b" id="sdAuto" title="SUNDOWN takes over the lamps every evening, whatever mode you are in">☾ AUTO OFF</button>
   <span class="mu" id="sdState" style="font:11px var(--mono)"></span>
   <span style="flex:1"></span>
@@ -804,6 +805,14 @@ function renderTop(){
       if (document.activeElement !== $('workLvl')) $('workLvl').value = w.level ?? 100;
       if (document.activeElement !== $('workK')) $('workK').value = w.kelvin ?? 3600;
       $('workKV').textContent = (w.kelvin ?? 3600) + ' K · ' + (w.level ?? 100) + '%'; }
+    { const rooms = [...new Set(CFG.fixtures.map(f => f.room || 'music'))], offs = S.lamp_off || [], box = $('roomPwr');
+      if (rooms.length > 1) {
+        box.innerHTML = rooms.map(r => { const ids = CFG.fixtures.filter(f => (f.room || 'music') === r).map(f => f.id), on = ids.some(i => !offs.includes(i));
+          return `<button class="b pwrB${on ? '' : ' off'}" data-room="${r}" style="min-height:44px;font:800 13px var(--mono)">${r.toUpperCase()} ${on ? 'ON' : 'OFF'}</button>`; }).join('');
+        box.querySelectorAll('[data-room]').forEach(b => b.onclick = () => {
+          const r = b.dataset.room, ids = CFG.fixtures.filter(f => (f.room || 'music') === r).map(f => f.id), cur = (S.lamp_off || []).slice();
+          const on = ids.some(i => !cur.includes(i));
+          set(['lamp_off'], on ? [...new Set(cur.concat(ids))] : cur.filter(i => !ids.includes(i))); }); } }
     document.querySelectorAll('#stage .pwrB').forEach(x => { const off = (S.lamp_off || []).includes(x.dataset.pwr);
       x.textContent = off ? '⏻ OFF' : '⏻ ON'; x.classList.toggle('off', off); }); }
   const t = masterTarget(), el = $('mstTop');

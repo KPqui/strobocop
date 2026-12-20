@@ -263,7 +263,8 @@ async def manifest(request):
                   {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
                   {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}],
         # long-press the app icon: QUICK LIGHT shortcuts (each can be dragged onto the home screen on its own)
-        "shortcuts": [{"name": lbl, "short_name": lbl.split(" ")[0] + " " + w, "url": quick_url(r, l, w, sec),
+        "shortcuts": [{"name": "Rooms on / off", "short_name": "Rooms", "url": f"/q?k={KEY}",
+                       "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]}] + [{"name": lbl, "short_name": lbl.split(" ")[0] + " " + w, "url": quick_url(r, l, w, sec),
                        "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]} for lbl, r, l, w, sec in QUICK_LINKS]},
         content_type="application/manifest+json", headers={"Cache-Control": "no-store"})
 
@@ -285,6 +286,7 @@ QUICK_LINKS = [            # (label, room, lamp, what, seconds): phone shortcuts
     ("Corridor glow", "corridor", "", "glow", 90),
     ("Corridor bright 10 min", "corridor", "", "bright", 600),
 ]
+# the /q page itself (room on/off + these) is the first shortcut: "Rooms"
 
 
 def quick_url(room, lamp, what, secs):
@@ -298,7 +300,26 @@ async def quick_page(request):
         return web.Response(status=403, text="STROBOCOP: open the phone link from the PC once (key missing)")
     qy = request.query
     msg = ""
-    if qy.get("off"):
+    rooms = []
+    for f in ENGINE.fixtures:
+        r = str(f.get("room") or "music")
+        if r not in rooms:
+            rooms.append(r)
+    if qy.get("room_toggle") in rooms:
+        r = qy["room_toggle"]
+        ids = [f["id"] for f in ENGINE.fixtures if str(f.get("room") or "music") == r]
+        offs = list(ENGINE.state.get("lamp_off") or [])
+        on = any(i not in offs for i in ids)
+        ENGINE.state["lamp_off"] = sorted(set(offs) | set(ids)) if on else [i for i in offs if i not in ids]
+        if not on:
+            ENGINE.state["power"] = True
+        _dirty["t"] = time.monotonic()
+        await broadcast({"type": "state", "state": ENGINE.state})
+        # back to the plain page, so a reload doesn't switch the room again
+        raise web.HTTPFound(f"/q?k={KEY}&msg=" + urllib.parse.quote(f"{r.capitalize()} {'off' if on else 'on'}"))
+    elif qy.get("msg"):
+        msg = qy["msg"][:60]
+    elif qy.get("off"):
         ENGINE.quick_off(quick_ids(qy.get("room"), qy.get("lamp")) or None)
         msg = "Back to normal"
     elif qy.get("what"):
@@ -314,12 +335,20 @@ async def quick_page(request):
         else:
             msg = "No lamp matches"
     import html as _h
+    offs = set(ENGINE.state.get("lamp_off") or [])
+    rbtn = "".join(
+        f'<a class="b r{" off" if all(f["id"] in offs for f in ENGINE.fixtures if str(f.get("room") or "music") == r) else ""}" '
+        f'href="{_h.escape(f"/q?k={KEY}&room_toggle={r}")}">{_h.escape(r.capitalize())}: '
+        f'{"OFF · tap to turn on" if all(f["id"] in offs for f in ENGINE.fixtures if str(f.get("room") or "music") == r) else "ON · tap to turn off"}</a>'
+        for r in rooms)
     btn = "".join(f'<a class="b" href="{_h.escape(quick_url(r, l, w, sec))}">{_h.escape(lbl)}</a>' for lbl, r, l, w, sec in QUICK_LINKS)
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>STROBOCOP quick light</title><style>body{{margin:0;background:#07090B;color:#F2E6D0;font:16px system-ui,sans-serif;padding:20px}}
 h1{{font-size:18px;letter-spacing:2px;color:#FF6A1E;margin:0 0 6px}}p{{color:#C8B898;margin:0 0 18px;min-height:22px}}
 .b{{display:block;padding:20px;margin:0 0 12px;border-radius:14px;background:#1A1510;border:1px solid #5A4430;color:#F3D3A0;text-decoration:none;font-size:18px}}
-.off{{background:#111;border-color:#333;color:#CCC}}</style></head><body><h1>QUICK LIGHT</h1><p>{_h.escape(msg)}</p>{btn}
+.off{{background:#111;border-color:#333;color:#CCC}}.r{{background:#14201A;border-color:#2E6A44;color:#CFF5DA}}.r.off{{background:#111;border-color:#333;color:#999}}
+h2{{font-size:13px;letter-spacing:2px;color:#8A7A60;margin:18px 0 8px}}</style></head><body><h1>QUICK LIGHT</h1><p>{_h.escape(msg)}</p>
+<h2>ROOMS</h2>{rbtn}<h2>FOR A WHILE</h2>{btn}
 <a class="b off" href="{_h.escape(f'/q?k={KEY}&off=1')}">All back to normal now</a></body></html>"""
     return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-store"})
 

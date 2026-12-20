@@ -497,6 +497,11 @@ def follow_clock(c):
     mine = bool(st and st.get("follow"))
     if not c or c.get("state") not in ("playing", "paused", "test"):
         FOLLOW.status = "idle"
+        FOLLOW.miss = getattr(FOLLOW, "miss", 0) + 1 if not c else 0
+        if getattr(FOLLOW, "took", False) and ((c and c.get("state") == "stopped") or FOLLOW.miss >= 3):
+            FOLLOW.took = False                            # Crate Boy stopped or closed: give the lamps back
+            prev = getattr(FOLLOW, "prev", None)
+            hand_back(prev if prev and prev != "rave" else "mood", "Crate Boy stopped")
         if mine and st.get("playing"):
             st["t"], st["t_at"], st["playing"] = FOLLOW.pos(c) if c else ENGINE.set_pos(time.monotonic()), time.monotonic(), False
         if mine and (not c or c.get("state") == "stopped"):
@@ -534,6 +539,9 @@ def follow_clock(c):
     st["follow_test"] = c.get("state") == "test"
     st["follow_dark"] = c.get("lights") is False
     if playing:
+        if not getattr(FOLLOW, "took", False):
+            FOLLOW.took, FOLLOW.prev = True, ENGINE.state.get("mode")   # remembered, to hand back when it stops
+        FOLLOW.miss = 0
         if ENGINE.state.get("mode") != "rave":
             ENGINE.state["mode"] = "rave"
         ENGINE.arm("rave")
@@ -550,6 +558,41 @@ def follow_hello():
         status = "bulbs missing"
     return {"v": 1, "app": "strobocop", "version": VERSION, "bulbs": len(ENGINE.fixtures), "connected": conn,
             "map_ok": bool(st and st.get("follow")), "status": status}
+
+
+FALLBACK_S = 600          # a RAVE show with no music this long hands the lamps back to SUNDOWN
+FB = {"since": None}
+
+
+def hand_back(mode, why):
+    """Safety net: the lamps go back to SUNDOWN (or the mode from before Crate Boy took them), by themselves."""
+    st = getattr(ENGINE, "set", None)
+    if st and not st.get("playing"):
+        st["parked"] = True
+    ENGINE.state["mode"] = mode
+    ENGINE.direct_pick = False
+    ENGINE.hold, ENGINE.hold_mode = None, None
+    FB["since"] = None
+    _dirty["t"] = time.monotonic()
+    logt(f"FALLBACK: {why} -> {'SUNDOWN' if mode == 'mood' else mode.upper()}")
+    try:
+        asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
+    except RuntimeError:
+        pass
+
+
+def fallback_check():
+    """KP (2026-12-20): the lights must keep working without anyone fixing them. A RAVE left running (or waiting)
+    with no set playing and no music heard for 10 minutes goes back to SUNDOWN. DIRECT / scenes are a choice: kept."""
+    if ENGINE.state.get("mode") != "rave" or ENGINE.set_playing() or getattr(ENGINE, "sync_on", False) or ENGINE.testing():
+        FB["since"] = None
+        return
+    now = time.monotonic()
+    if FB["since"] is None:
+        FB["since"] = now
+    heard = DET.sound_t if AUDIO.source and not AUDIO.error and DET.sound_t else 0
+    if now - max(FB["since"], heard) > FALLBACK_S:
+        hand_back("mood", "no music for 10 min")
 
 
 def park_set():
@@ -1054,6 +1097,8 @@ async def show_loop(app):
         ENGINE.audio = {"active": AUDIO.source in ("PC SOUND", "INPUT") and not AUDIO.error,
                         "sound_t": DET.sound_t, "beat_t": DET.beat_t}
         ENGINE.live_level = DET.level
+        if n % 20 == 0:
+            fallback_check()
         frame = boot_blend(ENGINE.frame())
         if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
             ENGINE.rot_changed = False

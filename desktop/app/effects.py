@@ -74,6 +74,12 @@ PALETTES = [                       # dark club: few colours, deep and cold, lots
     {"name": "EVENT HORIZON", "colours": ["#08001A", "#3000A0", "#FF4000"]},
     {"name": "RED SHIFT", "colours": ["#300010", "#A00020", "#400060"]},
     {"name": "EARTHRISE", "colours": ["#001A40", "#0060A0", "#FF9050"]},
+    # MIDNIGHT (0.34): dim, low-key colours for quiet late listening
+    {"name": "INDIGO HOUR", "colours": ["#4A00FF", "#2000B0", "#0040A0"]},
+    {"name": "MIDNIGHT TEAL", "colours": ["#00A0B0", "#0040C0", "#3000A0"]},
+    {"name": "LOW EMBER", "colours": ["#FF4000", "#A01000", "#C00030"]},
+    {"name": "VELVET", "colours": ["#A00090", "#4000B0", "#C00020"]},
+    {"name": "MOONWATER", "colours": ["#4070FF", "#2040A0", "#7050E0"]},
 ]
 
 
@@ -115,6 +121,22 @@ PRESETS = [
      "layers": [layer(form="SINE", rate=128, phase=360, space=A, level=90, colour_mode="FADE", colour_rate=128)]},
     {"name": "DRIFTWOOD", "bank": "DEEP", "soft": True, "note": "Every lamp its own colour, each drifting on a slow loop (4:5:7). Like light under water.",
      "layers": [layer(form="SINE", rate=6, poly="4:5:7", level=80, colour_mode="SPREAD", colour_rate=0)]},
+    # ---- MIDNIGHT (0.34): for quiet, hypnotic late listening. Low, slow, no hits, no flashes; the beat only
+    # shows as a faint heartbeat. Keep the brightest point low so the room glows rather than shines.
+    {"name": "HYPNOTIC", "bank": "DEEP", "soft": True, "note": "MIDNIGHT · A dim glow circling you every 8 bars over a faint floor; the kick lifts it just a breath.",
+     "layers": [layer(form="HOLD", level=8, colour_rate=128),
+                layer(form="SINE", rate=32, phase=360, space=A, level=50, colour_mode="FADE", colour_rate=128, react=8)]},
+    {"name": "HEARTBEAT", "bank": "DEEP", "soft": True, "note": "MIDNIGHT · The whole room swells softly once a bar, like slow breathing in the dark. No edges.",
+     "layers": [layer(form="HOLD", level=6, colour_rate=128),
+                layer(form="BUMP", rate=4, width=85, soft=95, level=40, colour_mode="FADE", colour_rate=128)]},
+    {"name": "PENDULUM", "bank": "DEEP", "soft": True, "note": "MIDNIGHT · Light leans from the left to the right side of the room and back, 8 bars each way, very dim.",
+     "layers": [layer(form="HOLD", level=6, colour_rate=96),
+                layer(form="SWING", rate=32, space=SD, level=48, colour_mode="FADE", colour_rate=96)]},
+    {"name": "STILL WATER", "bank": "DEEP", "soft": True, "note": "MIDNIGHT · Each lamp its own deep colour, drifting on a slow 4:5:7 loop. Hardly moves.",
+     "layers": [layer(form="HOLD", level=8, colour_mode="SPREAD", colour_rate=0),
+                layer(form="SINE", rate=8, poly="4:5:7", level=42, colour_mode="SPREAD", colour_rate=0)]},
+    {"name": "NIGHT WATCH", "bank": "DEEP", "soft": True, "note": "MIDNIGHT · A dim glow trades slowly between the windows and the wall behind you, 16 bars each way.",
+     "layers": [layer(form="SINE", rate=64, phase=180, space=FB, level=48, colour_mode="FADE", colour_rate=128, offset=0.5)]},
     # ---------------- GROOVE ----------------
     {"name": "ORBIT", "bank": "DEEP", "note": "One glow circling you every 4 bars, left window, middle, right window, behind. Kicks push it up a little.",
      "layers": [layer(form="SINE", rate=16, phase=360, space=A, level=55, colour_mode="FADE", colour_rate=64, react=15)]},

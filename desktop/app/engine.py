@@ -1427,7 +1427,8 @@ class Engine:
             if getattr(self, "rot_next", None) is not None:
                 self.rot_next = target + 4 * max(1, int(ro.get("bars", 16)))
             self._arr_drop(target)
-            if au.get("drop_hit", True):
+            soft = next((p for p in FXE.PRESETS if p["name"] == rv.get("preset")), {}).get("soft")
+            if au.get("drop_hit", True) and not soft:    # soft looks: no white flash on the drop
                 self.hit("WHITE HIT")
         if getattr(self, "ambient_from", None) is not None and not self.auto_state:
             self.auto_state = "AMBIENT · NO BEAT"

@@ -124,6 +124,7 @@ def lan_broadcasts():
     return sorted(set(out)) + ["255.255.255.255"]
 
 
+DEEP = 0.06           # KP 2026-12-20: wants "daaark deep, barely lighting"; levels below this stay at dimming 10
 LIFT = 0.6            # level -> bulb dimming: shows were made for Govee bulbs, which look brighter at low levels;
                       # WiZ RGB light is dim at low dimming, so dark levels are lifted (perceptual curve)
 
@@ -136,11 +137,13 @@ def pilot(rgb, keep_on, tint=0.0):
         if not keep_on:
             return {"state": False}
         return {"state": True, "r": 1, "g": 1, "b": 1, "dimming": MIN_DIM}
-    pct = 100 * (m / 255) ** LIFT
+    x = m / 255
     col = [c * 255 / m for c in rgb]
-    if pct < MIN_DIM:                       # below the dimmest step: darker colour at dimming 10
-        col = [c * pct / MIN_DIM for c in col]
+    if x < DEEP:                            # the deep end: dimming 10 with an ever darker colour, so the bottom
+        col = [c * (x / DEEP) ** 1.5 for c in col]   # 6 % of every level control is a smooth barely-there glow
         pct = MIN_DIM
+    else:
+        pct = MIN_DIM + (100 - MIN_DIM) * ((x - DEEP) / (1 - DEEP)) ** LIFT
     w = min(col)
     col = [round(c - w) for c in col]
     p = {"state": True, "r": col[0], "g": col[1], "b": col[2], "dimming": max(MIN_DIM, min(100, round(pct)))}

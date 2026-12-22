@@ -57,7 +57,8 @@ def default_state():
                               "ratio": 1.5, "index": 2.0, "hits": 3, "steps": 8, "step_s": 1.0,
                               # sync: lengths follow the tempo in musical steps instead of seconds
                               "sync": False, "period_beats": 16, "step_beats": 1}},   # assign: fixture_id -> {"type": "colour"|"white", "colour", "kelvin", "intensity"}
-        "master": 85,
+        "master": 100,            # MASTER 1..100 %: the one brightness over everything, applied last (Engine.level)
+        "master_global": True,    # settings without this are from before 0.40, when every page had its own master
         "snappy": False,          # True = one packet per change (faster, slightly less exact colours when dim)
         "blackout": False,
         "power": True,            # ON/OFF on PLAY: all lamps (fade out, then the bulbs are switched off)
@@ -877,9 +878,8 @@ class Engine:
                 rest.append(f["id"])
         if not rest:
             return out
-        m = self.state["master"] / 100
         d = self._direct()
-        ro = {k: tuple(min(255.0, c * m) for c in d.get(k, (0, 0, 0))) for k in rest}
+        ro = {k: d.get(k, (0, 0, 0)) for k in rest}
         if self.state["sleep"].get("auto"):
             w, sd = self._sleep(now_clock)
             if w > 0:
@@ -912,6 +912,8 @@ class Engine:
             return out
         out = self._work(out)
         out = self._power(out)
+        m = self.level()
+        out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
         out = self._quick(out)
         # LEVEL (trim) and COLOUR BALANCE (gain, % per red/green/blue): a lamp without a shade, or with a
         # different shade, shows the same colour warmer or cooler than the others; its balance evens that out
@@ -927,6 +929,19 @@ class Engine:
         if not g:
             return out
         return {k: (tuple(x * m for x, m in zip(v, g[k])) if k in g else v) for k, v in out.items()}
+
+    MASTER_FLOOR = 40           # %: a forgotten low MASTER must not make VACATION or the fallback look dark
+
+    def level(self):
+        """MASTER as a factor 0.01..1. VACATION and the sync checks (which must be seen) never go below 40 %."""
+        try:
+            m = max(1.0, min(100.0, float(self.state.get("master", 100))))
+        except (TypeError, ValueError):
+            m = 100.0
+        st = getattr(self, "set", None) or {}
+        if (self.state.get("vacation") or {}).get("on") or self.vac_prev or getattr(self, "sync_on", False) or st.get("follow_test"):
+            m = max(m, self.MASTER_FLOOR)
+        return m / 100
 
     WORK_RGB = (255, 200, 145)          # about 3600 K: bright, clearly cooler, still homely (not office 5000 K)
 
@@ -1072,7 +1087,8 @@ class Engine:
                 del q[fid]
                 continue
             k = k * k * (3 - 2 * k)
-            out[fid] = tuple(a + (b - a) * k for a, b in zip(out[fid], e["rgb"]))
+            m = max(self.level(), min(1.0, 20 / max(e["rgb"])))     # MASTER dims it too, but never below a glow
+            out[fid] = tuple(a + (b * m - a) * k for a, b in zip(out[fid], e["rgb"]))
             self.off_ids.discard(fid)
             self.work_full.discard(fid)
         return out
@@ -1128,11 +1144,8 @@ class Engine:
             out = {f["id"]: (0, 0, 0) for f in self.fixtures}   # SUNDOWN tab: lamps only come on with the program
         else:
             out = self._direct()
-        if not waiting:
-            m = (s["rave"].get("master", s["master"]) if s["mode"] == "rave" else s["master"]) / 100   # each page has its own master
-            out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
-            if s["mode"] == "rave" and getattr(self, "rest_out", None):
-                out.update(self.rest_out)                 # other rooms: not dimmed by the RAVE master
+        if not waiting and s["mode"] == "rave" and getattr(self, "rest_out", None):
+            out.update(self.rest_out)                     # rooms outside the show keep their own light
         self.sundown_w = 0.0
         # SUNDOWN runs by itself every evening (AUTO on): it takes over every mode except a RAVE that is really
         # playing; a RAVE that is only waiting (app just started, nothing picked) is taken over too
@@ -1142,7 +1155,7 @@ class Engine:
                                                      and (s["mode"] != "rave" or waiting)):
             w, sd = self._sleep(now_clock)
             self.sundown_w = w if s["mode"] != "mood" or waiting else 1.0
-            if w > 0:   # SUNDOWN sets its own brightness: MASTER only dims the mode it is taking over from
+            if w > 0:
                 out = {k: tuple(a + (b - a) * w for a, b in zip(out.get(k, (0, 0, 0)), sd[k])) for k in sd}
         out = self._keep_on(out)
         self.last = out
@@ -1779,10 +1792,6 @@ class Engine:
         ch = (getattr(self, "set", None) or {}).get("choreo")
         return float((se.get("punch") or {}).get(ch.story_name if ch else "", 0.5))
 
-    def set_master(self):
-        """MASTER (SET page): scales the whole show, 0..1. Darks stay dark, hits stay relative."""
-        return max(0.0, min(1.0, float(self.state.get("set", {}).get("master", 1.0))))
-
     def _set_show(self, b, ag):
         """SET MODE with the light score (setshow.Score): looks and rotation are bypassed."""
         st, rv = self.set, self.state["rave"]
@@ -1846,14 +1855,13 @@ class Engine:
             fr = b / dv - math.floor(b / dv)
             on_len = 0.4 / dv if dv > 1 else 0.4
             res = {fid: ((1.0 if fast and fr < on_len else 0.0), (255, 255, 255)) for fid, fast, _ in lamps}
-            ag = 1.0                                           # the check always flashes at full: MASTER and dips don't apply
+            ag = 1.0                                           # the check always flashes at full: dips don't apply
         self.step = int(math.floor(b * 4)) % 16
-        master = 1.0 if (getattr(self, "sync_on", False) or st.get("follow_test")) and st.get("playing") else self.set_master()
         if st.get("follow_dark"):
-            master = 0.0                                   # Crate Boy's LIGHTS switch is off
+            ag = 0.0                                       # Crate Boy's LIGHTS switch is off
         out = {}
         for fid, (lvl, rgb) in res.items():
-            lvl *= ag * master                                 # MASTER: grand master over the whole show
+            lvl *= ag
             out[fid] = tuple(c * lvl for c in rgb) if lvl >= 0.015 else (0.0, 0.0, 0.0)
         return out
 

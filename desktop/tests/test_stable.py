@@ -172,7 +172,7 @@ def test_asleep_from_last_night_ends_after_power_cut(start):
 
 
 def test_damaged_settings_use_last_good_copy(start):
-    start({"mode": "mood", "master": 42})
+    start({"mode": "mood", "master": 42, "master_global": True})
     assert start("\0" * 300).ENGINE.state["master"] == 42
     s = start('{"mode": "di')
     assert s.ENGINE.state["master"] == 42 and (s.data / "state.damaged.json").exists()
@@ -192,15 +192,15 @@ def test_vacation_survives_damage(start):
 
 
 def test_unwritable_copy_is_not_damage(start, monkeypatch):
-    s = start({"master": 42})
+    s = start({"master": 42, "master_global": True})
     (s.data / "state.json.bak").unlink()
     (s.data / "state.json.bak").mkdir()                    # can't be replaced by a file
-    assert start({"master": 43}).ENGINE.state["master"] == 43
+    assert start({"master": 43, "master_global": True}).ENGINE.state["master"] == 43
 
 
 def test_old_settings_still_load(start):
     s = start({"mode": "direct", "master": 60, "vacation": {"on": True, "bed_h": 23.0}, "sleep": {"auto": True}})
-    assert s.ENGINE.state["master"] == 60 and s.safe_frame() and s.SAFE["since"] is None
+    assert s.ENGINE.state["mode"] == "direct" and s.safe_frame() and s.SAFE["since"] is None
 
 
 def test_wiz_finds_bulbs_when_network_comes_up_late(start, monkeypatch):
@@ -244,3 +244,89 @@ def test_wiz_finds_bulbs_when_network_comes_up_late(start, monkeypatch):
         return d.status["a"]
     assert asyncio.run(run()).startswith("online")
     assert len(tries) >= 2 and any(m["method"] == "setPilot" and m["params"]["state"] for m in got)
+
+
+# ---- one MASTER over everything ----------------------------------------------
+EVENING = time.struct_time((2026, 12, 22, 19, 0, 0, 1, 356, 0), {"tm_gmtoff": 3600, "tm_zone": "CET"})
+
+
+def setup_mode(s, mode):
+    e, st = s.ENGINE, s.ENGINE.state
+    if mode == "scene":
+        st["mode"], st["direct"]["assign"] = "direct", {f["id"]: {"type": "white", "kelvin": 4500, "intensity": 100} for f in e.fixtures}
+    elif mode == "sundown":
+        st["mode"], st["sleep"]["bedtime"] = "mood", "23:59"
+    elif mode in ("show", "freeze", "hold", "white hit"):
+        st["mode"] = "rave"
+        st["rave"]["layers"] = [dict(s.FXE.layer(), form="HOLD", group="ALL")]
+        if mode == "freeze":
+            e.frozen = {f["id"]: (200, 100, 50) for f in e.fixtures}
+        if mode == "hold":
+            e.hold_mode, e.hold = "rave", {f["id"]: (200, 100, 50) for f in e.fixtures}
+        if mode == "white hit":
+            e.flash_until = time.monotonic() + 100
+    elif mode == "work light":
+        st["mode"], st["work"]["ids"] = "mood", [f["id"] for f in e.fixtures]
+        e.wk_env = {f["id"]: 1.0 for f in e.fixtures}
+    elif mode == "sleep fade":
+        e.fade = (time.monotonic(), 1000, {f["id"]: (200, 100, 50) for f in e.fixtures})
+    elif mode == "quick light":
+        st["mode"] = "mood"
+        e.quick_on([f["id"] for f in e.fixtures], "light", 600)
+        for q in e.quick.values():
+            q["t0"] -= 10
+    elif mode == "set":
+        class Show:
+            groove = None
+
+            def render(self, t, b, bpm, lamps, **kw):
+                return {fid: (0.8, (255, 100, 50)) for fid, _, _ in lamps}
+        st["mode"] = "rave"
+        ch = s.choreo.Choreo.__new__(s.choreo.Choreo)
+        ch.story_name = "NIGHT DRIVE"
+        e.set = {"choreo": ch, "show": Show(), "t": 1.0, "t_at": time.monotonic(), "playing": True, "night": {"id": "x"}, "t_light": 1.0}
+        e._set_mode = lambda now: (1.0, 1.0)
+
+
+@pytest.mark.parametrize("mode", ["scene", "sundown", "show", "freeze", "hold", "white hit", "work light", "sleep fade",
+                                  "quick light", "set"])
+def test_master_dims_every_mode(start, monkeypatch, mode):
+    s = start()
+    now = time.monotonic()
+    monkeypatch.setattr(s.time, "monotonic", lambda: now)
+    setup_mode(s, mode)
+    res = {}
+    for m in (100, 50, 10):
+        s.ENGINE.state["master"] = m
+        res[m] = max(max(c) for c in s.ENGINE.frame(EVENING).values())
+    assert res[100] > 40
+    assert res[50] == pytest.approx(res[100] * 0.5, rel=0.02) and res[10] == pytest.approx(res[100] * 0.1, rel=0.02)
+
+
+def test_low_master_never_darkens_vacation_or_fallback(start, monkeypatch):
+    s = start({"master": 1, "master_global": True, "vacation": {"on": True}})
+    assert s.ENGINE.state["master"] == 1 and s.ENGINE.level() == 0.4          # kept after a restart, vacation lit anyway
+    s.ENGINE.state["vacation"]["on"] = False
+    assert s.ENGINE.level() == 0.01
+    s.hand_back("mood", "test")
+    assert s.ENGINE.state["master"] == 40
+    s.ENGINE.state.update(master=1, mode="mood")
+    _, later = break_and_wait(s, monkeypatch)
+    assert all(c[0] > 40 for c in later.values())
+    s.ENGINE.state["master"] = "broken"
+    assert s.ENGINE.level() == 1
+
+
+def test_master_and_off_or_glow(start):
+    s = start({"master": 1, "master_global": True, "mode": "mood", "power": False})
+    s.ENGINE.pw_env = {f["id"]: 0.0 for f in s.ENGINE.fixtures}
+    assert all(max(c) == 0 for c in s.ENGINE.frame().values())
+    s.ENGINE.quick_on([s.ENGINE.fixtures[0]["id"]], "glow", 90)
+    s.ENGINE.quick[s.ENGINE.fixtures[0]["id"]]["t0"] -= 5
+    assert max(s.ENGINE.frame()[s.ENGINE.fixtures[0]["id"]]) == pytest.approx(20)
+
+
+def test_old_separate_masters_become_one(start):
+    s = start({"mode": "mood", "master": 7, "rave": {"master": 3, "bpm": 130.0}, "set": {"master": 0.1, "root": "x"}})
+    st = s.ENGINE.state
+    assert st["master"] == 100 and "master" not in st["rave"] and st["set"] == {"root": "x"} and st["rave"]["bpm"] == 130.0

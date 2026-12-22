@@ -147,6 +147,11 @@ def load_state():
             st = json.loads(f.read_text(encoding="utf-8"))
             base = E.default_state()
             base.update(st)
+            if "master_global" not in st:            # 0.40: one MASTER instead of one per page
+                base["master"] = 100
+                for k in ("rave", "set"):
+                    if isinstance(base.get(k), dict):
+                        base[k].pop("master", None)
             for k in ("direct", "sleep"):
                 base.setdefault(k, E.default_state()[k])
             rv, drv = base.setdefault("rave", {}), E.default_state()["rave"]
@@ -672,6 +677,8 @@ def hand_back(mode, why):
     if st and not st.get("playing"):
         st["parked"] = True
     ENGINE.state["mode"] = mode
+    if mode == "mood" and ENGINE.level() < ENGINE.MASTER_FLOOR / 100:
+        ENGINE.state["master"] = ENGINE.MASTER_FLOOR       # nobody chose this change: it must not end up in the dark
     ENGINE.direct_pick = False
     ENGINE.hold, ENGINE.hold_mode = None, None
     FB["since"] = None
@@ -746,8 +753,6 @@ async def ws_handler(request):
                     ENGINE.direct_pick = False                               # SUNDOWN may take over again
                 if pth == ["mode"] and val != ENGINE.state.get("mode"):
                     ENGINE.hold_mode, ENGINE.hold = val, dict(ENGINE.last)   # a new tab keeps the lights as they are
-                elif pth == ["master"] and ENGINE.state.get("mode") == "direct":
-                    ENGINE.direct_pick = True                                # dimming a scene keeps the scene
                 elif pth[0] == "direct":
                     ENGINE.arm("direct")                                     # until you pick a colour / kelvin there
                     ENGINE.direct_pick = True                                # and a pick wins over SUNDOWN
@@ -762,11 +767,12 @@ async def ws_handler(request):
                 elif pth[:2] == ["rave", "arrange"] and isinstance(val, dict) and val.get("on"):
                     ENGINE.arm("rave")
                     park_set()
-                ENGINE.vac_prev = None                                       # a choice ends a running VACATION preview
+                if pth != ["master"]:
+                    ENGINE.vac_prev = None                                   # a choice ends a running VACATION preview
                 set_path(ENGINE.state, m["path"], m["value"])
                 if pth[0] == "vacation":
                     E.vacation.keep_awake(bool(ENGINE.state["vacation"].get("on")))
-                if m["path"][0] not in ("sleep",):
+                if m["path"][0] not in ("sleep", "master"):
                     ENGINE.state["sleep"]["asleep"] = False    # touching the lights after bedtime wakes them
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state}, skip=ws)
@@ -925,7 +931,7 @@ async def ws_handler(request):
                     pl = st["show"].plan(t0, t1, int(m.get("n", 600)), ENGINE.set_lamps(),
                                          flicker=bool(ENGINE.state.get("set", {}).get("flicker")), punch=ENGINE.set_punch())
                     pl["lamps"] = [f.get("name", f["id"]) for f in ENGINE.fixtures]
-                    mst = ENGINE.set_master()
+                    mst = ENGINE.level()
                     if mst < 0.999:                   # lanes show what MASTER lets through
                         pl["rows"] = [["#%02x%02x%02x" % tuple(int(int(h[i:i + 2], 16) * mst) for i in (1, 3, 5)) for h in r] for r in pl["rows"]]
                     await ws.send_json({"type": "set_plan", "req": m.get("req"), **pl})
@@ -936,10 +942,6 @@ async def ws_handler(request):
                     ENGINE.state.setdefault("set", {}).setdefault("punch", {})[name] = max(0.0, min(1.0, float(m.get("v", 0.5))))
                     _dirty["t"] = time.monotonic()
                     await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "set_master":                  # MASTER intensity for the whole SET show
-                ENGINE.state.setdefault("set", {})["master"] = max(0.0, min(1.0, float(m.get("v", 1.0))))
-                _dirty["t"] = time.monotonic()
-                await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "set_flicker":                 # opt-in red/black flicker on the peaks (seizure risk: off by default)
                 ENGINE.state.setdefault("set", {})["flicker"] = bool(m.get("on"))
                 _dirty["t"] = time.monotonic()
@@ -1209,8 +1211,9 @@ def safe_frame():
         if ENGINE.state.get("mode") != "mood" and not (ENGINE.state.get("vacation") or {}).get("on"):
             hand_back("mood", "the light mode failed (see ERROR above)")
         rgb, inten, _ = E.sundown_level(E.default_state()["sleep"], time.localtime())
+        m = max(ENGINE.level(), ENGINE.MASTER_FLOOR / 100)
         lit = ENGINE.state.get("power", True) and not ENGINE.state.get("blackout")
-        return {f["id"]: tuple(c * inten / 100 * bool(lit) for c in rgb) for f in ENGINE.all_fixtures}
+        return {f["id"]: tuple(c * inten / 100 * bool(lit) * m for c in rgb) for f in ENGINE.all_fixtures}
 
 
 async def show_loop(app):
@@ -1276,7 +1279,7 @@ async def show_loop(app):
                                       keep_on=test or (rave and dark != "OFF"), unlimited=test,
                                       off=getattr(ENGINE, "off_ids", ()),
                                       work=(getattr(ENGINE, "work_full", set()) - set(getattr(ENGINE, "off_ids", ()))),
-                                      work_white=ENGINE.state.get("work") or {})
+                                      work_white=(lambda w: dict(w, level=float(w.get("level", 100)) * ENGINE.level()))(ENGINE.state.get("work") or {}))
             except Exception as ex:
                 loop_error("lamps", ex)
             n += 1

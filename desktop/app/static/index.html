@@ -19,6 +19,8 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:600 14px/1.3 "Segoe UI",system-ui,sans-serif}
 button{font-family:inherit}
+#mstBar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;min-height:48px;padding:4px 18px;background:#0D0F1AF2;border-bottom:1px solid var(--line);font:700 13px var(--mono);letter-spacing:.06em;color:#F3D3A0}
+#mstBar input{flex:1;min-width:0;min-height:40px;accent-color:#FFB000}#mstV{width:48px;text-align:right}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line)}
 h1{margin:0;font:900 22px/1 var(--mono);letter-spacing:4px;color:var(--am)}
 .seg{display:flex;gap:3px;background:var(--p2);padding:3px;border-radius:8px}
@@ -89,6 +91,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 </head>
 <body>
 <div id="waitBanner" style="display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;background:#FFB000;color:#050607;font:800 13px var(--mono);letter-spacing:.08em;padding:10px 16px;border-radius:8px;box-shadow:0 4px 20px #0008"></div>
+<label id="mstBar" title="one brightness for all lamps, in every mode"><span id="mstLbl">MASTER</span><input type="range" id="mst" min="1" max="100" step="1" aria-label="master brightness, all lamps"><b id="mstV">-</b></label>
 <header>
   <h1>STROBOCOP</h1>
   <div class="seg" id="views"><button data-view="home" style="--c:#C89B5A">HOME</button><button data-view="play" style="--c:#FFB000">PLAY</button><button data-view="setup" style="--c:#FFB000">SETUP</button></div>
@@ -110,10 +113,6 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
     <span class="lbl" id="srcTop" style="max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">NO INPUT</span>
     <span style="position:relative;width:120px;height:14px;background:#050607;border-radius:4px;overflow:hidden"><i id="meterTop" style="display:block;height:100%;width:0;background:linear-gradient(90deg,#1E3A2A,#2EE06A)"></i><span style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></span>
     <span id="kickTop" style="width:18px;height:18px;border-radius:50%;background:#1C242C"></span><span class="lbl">KICK</span></span>
-   <span title="the master level of the page you are on" style="display:flex;align-items:center;gap:8px">
-    <span class="lbl" id="mstTopLbl" style="width:150px;white-space:nowrap">MASTER</span>
-    <input type="range" id="mstTop" min="0" max="100" style="flex:1;accent-color:#FFB000">
-    <b class="ro" id="mstTopV" style="width:44px;text-align:right">-</b></span>
    <span class="lbl" id="latNow" title="the lamp delay in use right now; it is saved and comes back after a restart" style="font-size:10px;white-space:nowrap"></span></span>
   <span id="beatPips" style="display:flex;gap:4px" aria-label="beat in the bar"><i></i><i></i><i></i><i></i></span>
   <span class="lbl">LAMPS <b class="ro" id="link" style="font-size:14px">--</b></span>
@@ -227,7 +226,6 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
       <div class="segH"><button id="hTap" title="tap along on the beat: 3+ taps set the tempo">TAP</button><button id="hOne" title="press on the 1 (the first beat of a bar)">1</button></div>
       <div class="note" id="hBpm" style="text-align:center"></div>
       <div class="segH" id="hSrc" title="what the lights listen to"><button data-src="PC SOUND">PC sound</button><button data-src="INPUT">Mic / line in</button></div>
-      <label class="sl"><span>Brightness</span><input type="range" id="hRvB" min="1" max="100" step="5" aria-label="show brightness"></label>
       <label class="sl"><span>Flow · Punch</span><input type="range" id="hPunch" min="0" max="100" step="5" aria-label="soft flowing to punchy"></label>
      </div>
     </div>
@@ -262,13 +260,12 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
       <span class="bedT serif" id="hBed">--:--</span>
       <button class="rnd" id="hBedP" aria-label="Bedtime 30 minutes later, tonight only">+</button></div></div>
     <button class="linkb hide" id="hBedR">Back to the usual bedtime</button>
-    <label class="sl"><span>Brightness</span><input type="range" id="hSunB" min="10" max="130" step="5" aria-label="Sundown brightness"></label>
+    <label class="sl"><span>Evening level</span><input type="range" id="hSunB" min="10" max="130" step="5" aria-label="Evening level: Sundown compared with other light"></label>
     <label class="sl"><span>Warmth</span><input type="range" id="hSunW" min="-100" max="100" step="10" aria-label="Sundown warmth, cooler to warmer"></label>
    </section>
    <section class="panel">
     <h3 class="serif">Scenes for the flat</h3>
     <div class="scenes" id="hScenes"></div>
-    <label class="sl hide" id="hScBRow"><span>Brightness</span><input type="range" id="hScB" min="1" max="100" step="1" aria-label="scene brightness"><b id="hScBV" style="width:44px;text-align:right"></b></label>
     <button class="linkb hide" id="hSceneOff">Back to Sundown</button>
    </section>
   </aside>
@@ -282,7 +279,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
    <div class="card">
     <div class="row"><span class="lbl">STAGE</span><span id="roomsBox" style="display:flex;gap:6px;flex-wrap:wrap"></span><span class="lbl" id="stepLbl"></span></div>
     <div class="stage" id="stage"></div>
-    <div class="row hide" id="workRow" style="gap:10px"><span class="lbl" style="color:#FFE7B0">☀ WORK LIGHT</span><span class="lbl">DIM</span><input type="range" id="workLvl" min="20" max="100" step="5" style="flex:1"><span class="lbl">BRIGHT</span><span class="lbl">WARM</span><input type="range" id="workK" min="2700" max="5000" step="100" style="flex:1"><span class="lbl">COOL</span><b class="ro" id="workKV" style="width:110px;text-align:right"></b></div>
+    <div class="row hide" id="workRow" style="gap:10px"><span class="lbl" style="color:#FFE7B0">☀ WORK LIGHT</span><span class="lbl">WORK LEVEL</span><input type="range" id="workLvl" min="20" max="100" step="5" style="flex:1"><span class="lbl">BRIGHT</span><span class="lbl">WARM</span><input type="range" id="workK" min="2700" max="5000" step="100" style="flex:1"><span class="lbl">COOL</span><b class="ro" id="workKV" style="width:110px;text-align:right"></b></div>
    </div>
 
    <div class="card" id="playShows">
@@ -399,8 +396,6 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
    </div>
 
    <div class="card">
-    <div class="row hide"><span class="lbl" id="masterLbl">MASTER</span><b class="ro" id="masterV"></b></div>
-    <input type="range" id="master" class="hide" min="0" max="100">
     <div class="row" style="margin-top:6px"><span class="lbl" id="lrLbl" title="how dark and how bright this look goes: set per look">RANGE</span><b class="ro" id="lrV"></b></div>
     <div class="row" style="gap:8px"><span class="lbl" style="width:38px">FROM</span><input type="range" id="lrLo" min="0" max="90" style="flex:1"></div>
     <div class="row" style="gap:8px"><span class="lbl" style="width:38px">TO</span><input type="range" id="lrHi" min="10" max="100" style="flex:1"><button class="b" id="lrReset" title="back to the general range (SETUP)">RESET</button></div>
@@ -428,7 +423,6 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
   <div class="row"><span class="lbl" style="color:#FF2E88">STORYLINE · HOW THE NIGHT IS TOLD</span><span class="help" id="setStoryNote"></span></div>
   <div id="setStoryPick" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px"></div>
   <div class="row" style="margin-top:10px;gap:10px"><span class="lbl">FLOW</span><input type="range" id="setPunch" min="0" max="100" style="flex:1"><span class="lbl">PUNCH</span><b class="ro" id="setPunchV" style="width:48px;text-align:right"></b></div>
-  <div class="row hide" style="margin-top:10px;gap:10px"><span class="lbl">MASTER</span><input type="range" id="setMaster" min="0" max="100" style="flex:1"><b class="ro" id="setMasterV" style="width:48px;text-align:right"></b></div>
   <span class="help">FLOW: lamps glide, soft shapes, fuller light. PUNCH: hard edges, deep gaps between hits, the fast lamp pumps on the kick in grooves too. Kept per storyline.</span>
  </div>
  <div class="card" id="setDeck" style="display:none">
@@ -583,7 +577,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px">
        <div><div class="row"><span>Stop position</span><b class="ro" id="slAtV"></b></div><input type="range" id="slAt" min="0" max="100"></div>
        <div><div class="row"><span>Stop brightness</span><b class="ro" id="slIV"></b></div><input type="range" id="slI" min="0" max="100"></div>
-       <div><div class="row"><span>Brighter / darker</span><b class="ro" id="slBrV"></b></div><input type="range" id="slBr" min="10" max="150" step="5"></div>
+       <div><div class="row"><span>Evening level (on top of MASTER)</span><b class="ro" id="slBrV"></b></div><input type="range" id="slBr" min="10" max="150" step="5"></div>
        <div><div class="row"><span>Warmer / cooler</span><b class="ro" id="slWmV"></b></div><input type="range" id="slWm" min="-100" max="100" step="5"></div>
       </div>
       <div class="grid" style="grid-template-columns:repeat(4,1fr)" id="slCurve"></div>
@@ -676,7 +670,6 @@ function render(){
   $('directPanel').classList.toggle('hide', S.mode !== 'direct');
   renderNav(); placeWheel();
   renderDirect();
-  $('master').value = S.master; $('masterV').textContent = S.master + '%';
   // mood
   renderSleep();
   $('snappy').textContent = S.snappy ? 'ON' : 'OFF'; $('snappy').style.background = S.snappy ? '#35E0FF' : ''; $('snappy').style.color = S.snappy ? '#050607' : '';
@@ -926,15 +919,12 @@ function renderGroups(){
 }
 
 /* ---------- audio ---------- */
-/* ---------- top bar: input + the master of the page you are on ---------- */
-let SUN_OWNS = false;
-function masterTarget(){
-  if (VIEW === 'set') return {lbl:'SET', min:0, max:100, v: Math.round(100 * ((S.set || {}).master ?? 1)), put: v => { S.set = S.set || {}; S.set.master = v / 100; send({op:'set_master', v: v / 100}); }};
-  if (S.mode === 'mood' || SUN_OWNS || (VIEW === 'setup' && SEC === 'SUNDOWN'))
-    return {lbl:'SUNDOWN', min:10, max:150, v: S.sleep.bright ?? 100, put: v => set(['sleep','bright'], v)};
-  if (S.mode === 'rave') return {lbl:'RAVE', min:0, max:100, v: S.rave.master ?? S.master, put: v => set(['rave','master'], v)};
-  return {lbl:'DIRECT', min:0, max:100, v: S.master, put: v => set(['master'], v)};
-}
+/* ---------- top bar ---------- */
+function renderMaster(){
+  const el = $('mst'), v = S.master ?? 100, vac = (S.vacation || {}).on;
+  if (!el.matches(':active')) el.value = v;                 // synced live unless it is being dragged right here
+  $('mstV').textContent = v + '%';
+  $('mstLbl').textContent = 'MASTER' + (!anyLit() ? ' · LIGHTS OFF' : vac && v < 40 ? ' · VACATION USES 40%' : ''); }
 function renderRooms(){
   const box = $('roomsBox'); if (!box || !CFG) return;
   const rooms = [...new Set(CFG.fixtures.map(f => f.room || 'music'))];
@@ -972,10 +962,7 @@ function renderTop(){
           set(['lamp_off'], on ? [...new Set(cur.concat(ids))] : cur.filter(i => !ids.includes(i))); }); } }
     document.querySelectorAll('#stage .pwrB').forEach(x => { const off = (S.lamp_off || []).includes(x.dataset.pwr);
       x.textContent = off ? '⏻ OFF' : '⏻ ON'; x.classList.toggle('off', off); }); }
-  const t = masterTarget(), el = $('mstTop');
-  $('mstTopLbl').textContent = 'MASTER · ' + t.lbl;
-  if (document.activeElement !== el) { el.min = t.min; el.max = t.max; el.value = t.v; }
-  $('mstTopV').textContent = (document.activeElement === el ? el.value : t.v) + '%';
+  renderMaster();
   { const rv = S.rave, setOn = VIEW === 'set' && SETUI.sum;
     const nm = setOn ? String((S.set || {}).night || '').split('/').pop().replace(/^\d\d\.\d\d\.\d{4} - /, '') : '';
     $('latNow').textContent = setOn
@@ -1226,7 +1213,6 @@ function homeBuild(){
   $('hTap').onclick = () => send({op:'tap'});
   $('hSrc').querySelectorAll('button').forEach(b => b.onclick = () => send({op:'source', value: AUDIO.source === b.dataset.src ? null : b.dataset.src}));
   $('hOne').onclick = () => send({op:'one'});
-  $('hRvB').oninput = e => set(['rave', 'master'], +e.target.value);
   $('hPunch').oninput = e => set(['rave', 'look_punch'], e.target.value / 100);
   $('hSync').onclick = () => send({op:'sync', on: $('hSyncBox').classList.contains('hide')});
   $('hSyncBox').querySelectorAll('[data-hs]').forEach(b => b.onclick = () => send({op:'sync_answer', ans: b.dataset.hs}));
@@ -1239,7 +1225,6 @@ function homeBuild(){
   $('hLively').querySelectorAll('button').forEach(b => b.onclick = () => { S.vacation = Object.assign({}, S.vacation || {}, {lively: +b.dataset.l}); send({op:'vacation', lively: +b.dataset.l}); homeRender(); });
   $('hVacPrev').onclick = () => send({op:'vac_preview'});
   $('hSunB').oninput = e => set(['sleep', 'bright'], +e.target.value);
-  $('hScB').oninput = e => set(['master'], +e.target.value);
   $('hSunW').oninput = e => set(['sleep', 'warm'], +e.target.value);
   $('hSunTog').onclick = () => set(['sleep', 'auto'], !S.sleep.auto);
   $('hBedP').onclick = () => send({op:'bed_shift', minutes: 30});
@@ -1258,13 +1243,11 @@ function homeRender(){
   document.querySelectorAll('#hRooms [data-hlamp]').forEach(b => b.classList.toggle('off', !pw || (S.lamp_off || []).includes(b.dataset.hlamp)));
   $('hSunTog').classList.toggle('on', !!S.sleep.auto);
   document.querySelectorAll('#hScenes [data-hsc]').forEach(b => b.classList.toggle('on', (HSCENES[+b.dataset.hsc].sundown ? S.mode === 'mood' && !(S.vacation || {}).on : HSCENES[+b.dataset.hsc].n === hScene())));
-  { const no = S.mode !== 'direct' || !!(S.vacation || {}).on; $('hSceneOff').classList.toggle('hide', no); $('hScBRow').classList.toggle('hide', no); }
-  if (document.activeElement !== $('hScB')) $('hScB').value = S.master ?? 85; $('hScBV').textContent = (S.master ?? 85) + '%';
+  { const no = S.mode !== 'direct' || !!(S.vacation || {}).on; $('hSceneOff').classList.toggle('hide', no); }
   { const rave = S.mode === 'rave', ro = S.rave.rotate || {};
     $('hShow').textContent = rave ? 'Stop' : 'Start';
     $('hPartyNote').textContent = rave ? 'Playing · ' + (S.rave.preset || '') : 'They listen and change look by themselves';
     triMix($('hTri'), ro);
-    if (document.activeElement !== $('hRvB')) $('hRvB').value = S.rave.master ?? S.master ?? 85;
     if (document.activeElement !== $('hPunch')) $('hPunch').value = Math.round(100 * (S.rave.look_punch ?? 1));
     document.querySelectorAll('#hEvery button').forEach(b => b.classList.toggle('on', +b.dataset.b === (ro.bars || 16)));
     document.querySelectorAll('#hTogether button').forEach(b => b.classList.toggle('on', b.dataset.m === (S.rooms_mode || 'COPY')));
@@ -1398,7 +1381,6 @@ function buildStatic(){
   $('vacMorning').onclick = () => send({op:'vacation', morning: (S.vacation || {}).morning === false});
   $('vacBed').onchange = e => { const [hh, mm] = e.target.value.split(':').map(Number); let h = hh + mm / 60; if (h < 12) h += 24; send({op:'vacation', bed_h: h}); };
   $('setViewBtn').onclick = () => { VIEW = 'set'; localStorage.setItem('sc_view', VIEW); if (S.mode !== 'rave') set(['mode'], 'rave'); render(); };
-  $('master').oninput = e => set(['master'], +e.target.value);
   const lrSet = (lo, hi) => { const rg = Object.assign({}, S.rave.ranges || {}); rg[S.rave.preset] = [lo, hi]; set(['rave','ranges'], rg); };
   $('lrLo').oninput = e => { const hi = +$('lrHi').value; lrSet(Math.min(+e.target.value, hi - 5), hi); };
   $('lrHi').oninput = e => { const lo = +$('lrLo').value; lrSet(lo, Math.max(+e.target.value, lo + 5)); };
@@ -1446,8 +1428,7 @@ function buildStatic(){
   $('rFloor').oninput = e => set(['rave','floor'], Math.min(+e.target.value, S.rave.ceiling - 5));
   $('rCeil').oninput = e => set(['rave','ceiling'], Math.max(+e.target.value, S.rave.floor + 5));
   $('grpAdd').onclick = () => { let k = 'G1', n = 1; while (CFG.groups[k]) k = 'G' + (++n); CFG.groups[k] = {name:'GROUP ' + n, fixtures:[]}; sendGroups(); };
-  $('mstTop').oninput = e => { $('mstTopV').textContent = e.target.value + '%'; masterTarget().put(+e.target.value); };
-  $('mstTop').onchange = () => renderTop();
+  $('mst').oninput = e => { set(['master'], +e.target.value); if (VIEW === 'set' && ZV.plan) { ZV.plan = null; zPlan(); } };
   $('inDevTop').onchange = e => send({op:'source', value:'INPUT', device: e.target.value || null, channel: null});
   $('inDev').onchange = e => send({op:'source', value:'INPUT', device: e.target.value || null, channel: null});
   $('inRefresh').onclick = () => send({op:'inputs'});
@@ -1771,9 +1752,6 @@ function connect(){
       if ((m.source || null) !== (AUDIO.source || null)) { AUDIO.source = m.source; renderAudio(); renderTop(); }
       const on = Object.values(m.status||{}).filter(s => s.startsWith('online') || s==='sim').length;
       if (m.kicks !== lastKicks) { lastKicks = m.kicks; $('kickLed').style.background = $('kickTop').style.background = '#FF2E88'; $('kickTop').style.boxShadow = '0 0 12px #FF2E88'; clearTimeout(kickT); kickT = setTimeout(() => { $('kickLed').style.background = $('kickTop').style.background = '#1C242C'; $('kickTop').style.boxShadow = ''; }, 110); }
-      if (SUN_OWNS !== !!m.sundown_owns) { SUN_OWNS = !!m.sundown_owns; renderTop(); }
-      const own = !!m.sundown_owns; $('master').disabled = own; $('master').style.opacity = own ? .35 : 1;
-      $('masterLbl').textContent = own ? 'MASTER · OFF WHILE SUNDOWN SETS THE BRIGHTNESS' : 'MASTER';
       document.querySelectorAll('[data-ex]').forEach(b => b.classList.toggle('act', (m.execs||[]).includes(b.dataset.ex) || (b.dataset.ex === 'BLACKOUT' && m.blackout)));
       const film = m.test && m.test.kind === 'FILM';
       $('filmOv').classList.toggle('hide', !film);
@@ -1888,7 +1866,6 @@ function setFrame(m){
   $('scStep').textContent = sy ? 'STEP ' + sy.step + ' MS' : '';
   document.querySelectorAll('[data-scdiv]').forEach(b => b.style.background = (sy && +b.dataset.scdiv === sy.div) ? '#35E0FF33' : '');
   SETUI.sync = sy;
-  if (document.activeElement !== $('setMaster')) { const mv = Math.round(100 * ((S.set || {}).master ?? 1)); $('setMaster').value = mv; $('setMasterV').textContent = mv + '%'; }
   if (document.activeElement !== $('setPunch')) { const pv = Math.round(100 * (((S.set || {}).punch || {})[sm.story] ?? 0.5)); $('setPunch').value = pv; $('setPunchV').textContent = pv + '%'; }
   const fl = !!(S.set || {}).flicker; $('setFlicker').textContent = fl ? 'ON' : 'OFF'; $('setFlicker').style.background = fl ? '#FF2E2E' : '';
   drawSetBar();
@@ -1939,7 +1916,6 @@ function setReport(){ if (REMOTE) return; const a = SETA; send({op:'set_pos', t:
     for (const [bt, one] of P.beats) { if (bt > t) break; if (t - bt < 0.09 && (dv < 4 || one)) on = true; }
     d.style.background = on ? '#FFFFFF' : '#222'; })();
   $('setNudgeM').onclick = () => send({op:'nudge', ms:-10});
-  $('setMaster').oninput = e => { $('setMasterV').textContent = e.target.value + '%'; send({op:'set_master', v: e.target.value / 100}); if (ZV.plan) { ZV.plan = null; zPlan(); } };
   $('setPunch').oninput = e => { $('setPunchV').textContent = e.target.value + '%'; send({op:'set_punch', v: e.target.value / 100}); if (ZV.plan) { ZV.plan = null; zPlan(); } };
   $('setFlicker').onclick = () => send({op:'set_flicker', on: !((S.set || {}).flicker)});
   $('setNudgeP').onclick = () => send({op:'nudge', ms:10});

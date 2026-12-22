@@ -24,10 +24,6 @@ OFF_BELOW = 0.005     # under the bulb's dimmest step = lamp off, so fades go al
 LOW_BRI = 20          # brightness setting used for dim light in FAST mode (finer steps near black)
 CAP = 8.0             # packets a second per bulb on average (Govee flagged a bulb for "high-frequency access")
 BURST = 4.0           # a few may go out at once (a hit after a quiet moment), then the average applies
-# Govee warned KP on 2026-12-11 07:07 UTC about the bulb "Fensterbrett" and watches it for 72 h: until then that
-# bulb (by name; if no lamp is called that, the quick E14 lamps, which send the most) gets very few packets
-QUIET_UNTIL = 1797232020         # 2026-12-14 07:07 UTC
-QUIET_CAP = 2.0
 PACE = 0.045          # seconds between packets to one bulb: about what a Govee bulb keeps up with
 
 
@@ -141,7 +137,6 @@ class _Bulb:
         self.pending = collections.deque(maxlen=200)   # (due time, rgb, fast) waiting for this lamp's delay
         self.sent_count = 0
         self.status = "offline"
-        self.quiet = False        # see QUIET_UNTIL
         self.link_ms = None
 
     async def run(self):
@@ -203,13 +198,11 @@ class _Bulb:
                             gap = step - (loop.time() - big_t)
                         # budget: on average CAP packets a second. Small curve steps wait for it; hits only when
                         # the budget is really empty (they are what you see on the beat)
-                        quiet = self.quiet and time.time() < QUIET_UNTIL
-                        cap = QUIET_CAP if quiet else CAP
-                        tokens = min(BURST, tokens + (loop.time() - tok_t) * cap)
+                        tokens = min(BURST, tokens + (loop.time() - tok_t) * CAP)
                         tok_t = loop.time()
-                        need = (1.0 if quiet else -BURST) if big else 2.0   # hits may borrow; the small steps after them pay it back
+                        need = -BURST if big else 2.0   # hits may borrow; the small steps after them pay it back
                         if tokens < need and not self.unlimited:
-                            gap = max(gap, (need - tokens) / cap)
+                            gap = max(gap, (need - tokens) / CAP)
                         if gap > 0 and batch_t and not self.unlimited:
                             if big:
                                 await asyncio.sleep(gap)
@@ -335,11 +328,6 @@ class GoveeBleDriver:
 
     def __init__(self, fixtures):
         self.bulbs = {f["id"]: _Bulb(f) for f in fixtures}
-        named = [b for b in self.bulbs.values() if "fenster" in (b.fx.get("name", "") + " " + b.fx["id"]).lower()]
-        behind = ("behind", "back", "rear", "hinten", "wall", "wand")
-        for b in named or [b for b in self.bulbs.values() if b.fx.get("model") == "H600C"
-                           and not any(w in (b.fx.get("name", "") + " " + b.fx["id"]).lower() for w in behind)]:
-            b.quiet = True
         self.tasks = []
 
     @property

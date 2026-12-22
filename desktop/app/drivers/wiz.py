@@ -66,7 +66,7 @@ def adapters():
 
 def lan_ip():
     """This PC's home-network address: the LAN cable first if it is plugged in, then Wi-Fi (192.168.x first).
-    Sockets are bound to it: with a VPN (Proton) on, Windows sends messages to a single bulb into the VPN tunnel
+    Sockets are bound to it: with a VPN on, Windows sends messages to a single bulb into the VPN tunnel
     otherwise, where they get lost (broadcasts still went out, so bulbs were found but didn't react)."""
     home = lambda ip: ip.startswith("192.168.") or (ip.split(".")[0] == "172" and 16 <= int(ip.split(".")[1]) <= 31)
     for want in ("wired", "wifi"):
@@ -125,7 +125,7 @@ def lan_broadcasts():
     return sorted(set(out)) + ["255.255.255.255"]
 
 
-DEEP = 0.06           # KP 2026-12-20: wants "daaark deep, barely lighting"; levels below this stay at dimming 10
+DEEP = 0.06           # wants "daaark deep, barely lighting"; levels below this stay at dimming 10
 LIFT = 0.6            # level -> bulb dimming: shows were made for Govee bulbs, which look brighter at low levels;
                       # WiZ RGB light is dim at low dimming, so dark levels are lifted (perceptual curve)
 
@@ -150,13 +150,13 @@ def pilot(rgb, keep_on, tint=0.0, white=0.0):
     p = {"state": True, "r": col[0], "g": col[1], "b": col[2], "dimming": max(MIN_DIM, min(100, round(pct)))}
     if w >= 1:
         # warm colours (SUNDOWN, candle tones) use only the warm-white LED: the cool one made them yellowish and
-        # less cosy (KP 2026-12-19). Cool / neutral whites (strobes) add the cool LED as the colour gets bluer.
+        # less cosy. Cool / neutral whites (strobes) add the cool LED as the colour gets bluer.
         cool = min(1.0, rgb[2] / max(1e-6, rgb[0])) ** 2
         p["w"] = round(w)
         if tint > 0 and cool < 0.5:
             # WARM TINT (per lamp): part of the warm-white LED's light goes to red/amber instead. Only light that
             # uses the white LED (warm tones, whites) changes: a bulb whose warm white is yellower than the others
-            # (KP's E27s next to the E14 candles) gets copper, saturated colours stay exactly as they were.
+            # (E27s next to E14 candles) gets copper, saturated colours stay exactly as they were.
             x = w * tint * (1 - 2 * cool)
             p["w"] = round(w - x)
             p["r"] = min(255, p["r"] + round(x))

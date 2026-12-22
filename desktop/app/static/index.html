@@ -274,7 +274,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
 #viewHome .mBox{width:min(820px,100%);border-radius:22px;padding:20px;background:#16131F;border:1px solid var(--br);display:flex;flex-direction:column;gap:10px}
 #viewHome .mBox .rHead{position:sticky;top:-20px;background:#16131F;padding:4px 0;z-index:1}
 @media (max-width:760px){#viewHome .hCols{grid-template-columns:1fr}#viewHome .mLive{grid-template-columns:repeat(2,1fr)}
- /* phone: patterns stay left, colours right (KP), one narrow column each */
+ /* phone: patterns stay left, colours right, one narrow column each */
  #viewHome .mBody{gap:8px}#viewHome .mBody .panel{padding:12px 10px;border-radius:16px}#viewHome .mBody .rHead{flex-wrap:wrap;gap:2px}
  #viewHome .mBody .panel h3{font-size:17px}#viewHome .mBody .linkb{font-size:12px;padding:2px 0}
  #viewHome .mTiles{grid-template-columns:1fr;gap:6px}#viewHome .mT{min-height:46px;padding:6px 8px;font-size:12px}
@@ -1277,7 +1277,7 @@ const hScene = () => S.mode === 'direct' && !(S.vacation || {}).on ? S.home_scen
 const hEsc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const HSCENES = [
   {n:'Sundown', d:'the evening curve, our default', bg:'linear-gradient(135deg,#3A2A16,#1A1410)', bd:'#C89B5A', tx:'#F3D3A0', sundown: true},
-  // every lamp the same colour (KP 2026-12-22: mixed colours per lamp looked like a mistake)
+  // every lamp the same colour (mixed colours per lamp looked like a mistake)
   {n:'Cosy', d:'one steady warm light', bg:'linear-gradient(135deg,#3A2416,#1E1612)', bd:'#5A4430', tx:'#F3D3A0',
    lamp: () => ({type:'white', kelvin:2200, intensity:55})},
   {n:'Daylight', d:'bright, to get things done', bg:'linear-gradient(135deg,#1E2A20,#141A16)', bd:'#3A4A3A', tx:'#CFE8CF',
@@ -1296,7 +1296,7 @@ function hToggleRoom(r){ const ids = hIds(r), cur = (S.lamp_off || []).slice(), 
   if (!on && S.power === false) set(['power'], true);
   set(['lamp_off'], on ? [...new Set(cur.concat(ids))] : cur.filter(i => !ids.includes(i))); }
 
-// ON only while at least one lamp can light: every lamp switched off one by one counts as OFF (KP 2026-12-20:
+// ON only while at least one lamp can light: every lamp switched off one by one counts as OFF (
 // all 8 were off singly while ⏻ said ON, so nothing reacted). ON again = power on + every lamp back.
 function anyLit(){ return S.power !== false && !S.blackout && CFG.fixtures.some(f => !(S.lamp_off || []).includes(f.id)); }
 function powerToggle(){ if (anyLit()) set(['power'], false); else { if (S.blackout) set(['blackout'], false); if (S.power === false) set(['power'], true); set(['lamp_off'], []); } }
@@ -1309,7 +1309,7 @@ function hFree(){
 // 'auto' goes last: setting it is what lets SUNDOWN take over, otherwise the lamps keep the old scene or show
 function hSundown(){ set(['home_scene'], null); set(['mode'], 'mood'); set(['sleep', 'auto'], true); }
 
-// ROOM MOODS (KP 2026-12-20): one tap on a room's tile changes only that room, the rest of the flat keeps its mood.
+// ROOM MOODS: one tap on a room's tile changes only that room, the rest of the flat keeps its mood.
 // Cook = WORK LIGHT (ends after 3 h), the others are long QUICK LIGHTs that fade back by themselves.
 const MOODS = {
   cook:   {n:'Cook', t:'bright work light in this room · tap again to end · ends by itself after 3 h'},
@@ -1324,7 +1324,7 @@ function hMoods(r){
   return keys.map(k => Object.assign({k}, MOODS[k], k === 'cook' && r !== 'kitchen' ? {n:'Full light', t:'as bright as the bulbs go, white · tap again to end · ends by itself after 3 h'} : {}));
 }
 
-// ROOM SETUPS (KP 2026-12-22): light for a purpose, by which lamps of the room are on. Found by words in the lamp
+// ROOM SETUPS: light for a purpose, by which lamps of the room are on. Found by words in the lamp
 // names (the room's own name taken out, so "bedroom bed" counts as "bed"); a setup only shows when its lamps exist.
 const SETUPS = {
   bedroom: [{n:'Couch reading', on:/couch|sofa/, what:'read'}, {n:'Bed reading', on:/\bbed\b/, what:'read'}],
@@ -1476,7 +1476,7 @@ const MGRP = [['CALM', p => p.soft], ['GROOVE', p => !p.soft && p.bank === 'DEEP
 function mStarter(){ return MGRP.flatMap(([, f]) => L.presets.filter(f).slice(0, 4).map(p => p.name)); }
 function mLooksPicked(){ const ro = S.rave.rotate || {}; return ro.picked && (ro.looks || []).length ? ro.looks : mStarter(); }
 function mPalsPicked(){ const ro = S.rave.rotate || {}; return ro.picked && (ro.palettes || []).length ? ro.palettes : S.rave.palettes.map((_, i) => i).slice(0, 8); }
-// the first visit turns the old "everything" rotation into the short starter selection; from then on it's KP's own pick
+// the first visit turns the old "everything" rotation into the short starter selection; from then on it's the owner's own pick
 function mAdopt(){ const ro = S.rave.rotate || {}; if (ro.picked) return;
   set(['rave', 'rotate'], Object.assign({}, ro, {looks: mLooksPicked(), palettes: mPalsPicked(), picked: true})); }
 function mLookTiles(el, names, cls, click){

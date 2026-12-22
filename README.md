@@ -1,6 +1,6 @@
 # STROBOCOP · UNIT SC-808
 
-Local light control for KP's room: Govee bulbs driven straight from the PC over Bluetooth.
+Local light control for the owner's room: Govee bulbs driven straight from the PC over Bluetooth.
 No Govee app, no cloud, no account. A PC app plus a phone remote with the same controls.
 
 - **MOOD**: lighting curves over the evening (intensity, warmth, colour) with soft drift and breathing.

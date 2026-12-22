@@ -66,12 +66,3 @@ class Follower:
                     except Exception:
                         pass
                 await asyncio.sleep(POLL if self.ok else 2.0)
-
-    async def post_lead(self, lead_ms):
-        try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1.0)) as s:
-                async with s.post(URL + "/api/play/lead", data=json.dumps({"v": 1, "lead_ms": int(lead_ms)}),
-                                  headers={"Content-Type": "application/json"}) as r:
-                    await r.read()
-        except Exception:
-            pass

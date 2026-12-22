@@ -121,7 +121,7 @@ CALIBRATION = ("gain", "tint")     # per-lamp colour fixes that belong to the bu
 
 
 def same_model(cfg):
-    """A newly added lamp gets the calibration its siblings (same bulb module) already have: KP's E27s all needed
+    """A newly added lamp gets the calibration its siblings (same bulb module) already have: the E27s all needed
     green at 50 % to match the E14 candles, and 4 new bedroom E27s came in without it and looked yellow (2026-12-22).
     Also every room gets its own group in DIRECT, like MUSIC ROOM and KITCHEN."""
     fx = cfg.get("fixtures", [])
@@ -242,9 +242,9 @@ def pairing_key():
 
 
 def lan_ips():
-    """This PC's addresses in the home network, best first. A VPN (Proton) adds its own adapter (10.x) and
+    """This PC's addresses in the home network, best first. A VPN adds its own adapter (10.x) and
     takes the default route, so asking the route table gave the VPN address, which the phone can't reach.
-    Home routers (FRITZ!Box 192.168.178.x) use 192.168.x, so those come first, then 172.16-31.x, then 10.x."""
+    Home routers use 192.168.x, so those come first, then 172.16-31.x, then 10.x."""
     found = []
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
@@ -253,7 +253,7 @@ def lan_ips():
         pass
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        s.connect(("192.168.178.1", 9))    # FRITZ!Box: no packet is sent; this only picks an interface
+        s.connect(("192.168.178.1", 9))    # no packet is sent; this only picks an interface
         found.append(s.getsockname()[0])
     except OSError:
         pass
@@ -444,7 +444,7 @@ COOK_S = 3 * 3600
 
 def cook_toggle(ids, on=None):
     """ROOM MOOD "Cook": WORK LIGHT on these lamps (bright, cooler white, out of every show) while the rest of the
-    flat keeps its mood. Ends by itself after 3 h, so it can't burn all night (KP 2026-12-20: 2 taps to cook)."""
+    flat keeps its mood. Ends by itself after 3 h, so it can't burn all night (2 taps to cook)."""
     w = ENGINE.state.setdefault("work", {"ids": [], "level": 100, "kelvin": 3600})
     cur = list(w.get("ids") or [])
     if on is None:
@@ -820,7 +820,7 @@ def house_result():
 
 
 def delay_max():
-    """The flash comes on every beat: more than half a beat off looks like the next one, so nobody can hear his way
+    """The flash comes on every beat: more than half a beat off looks like the next one, so nobody can hear the way
     back from there. That is the limit (and 250 ms, more than any of the lamps needs)."""
     return int(min(250, 30000 / max(60.0, float(ENGINE.state["rave"].get("bpm") or 120))))
 
@@ -843,7 +843,7 @@ def get_delay():
 
 
 def fallback_check():
-    """KP (2026-12-20): the lights must keep working without anyone fixing them. A RAVE left running (or waiting)
+    """The lights must keep working without anyone fixing them. A RAVE left running (or waiting)
     with no set playing and no music heard for 10 minutes goes back to SUNDOWN. DIRECT / scenes are a choice: kept."""
     cook_expire()
     if (ENGINE.state.get("vacation") or {}).get("on") and not ENGINE.lightable():
@@ -1499,7 +1499,7 @@ def find_window_browser():
 def open_window():
     """Own window, like an installed program: no tabs, no address bar. Closing it only closes the window:
     STROBOCOP keeps running in the background (SUNDOWN), the tray icon opens it again or quits."""
-    # own address name: Edge groups --app windows in the taskbar by host, so 127.0.0.1 windows of KP's other apps
+    # own address name: Edge groups --app windows in the taskbar by host, so 127.0.0.1 windows of the owner's other apps
     # (Crate Boy) landed under STROBOCOP's icon. *.localhost always means this PC (no DNS, no network).
     url = f"http://strobocop.localhost:{PORT}/"
     exe = find_window_browser()

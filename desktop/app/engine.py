@@ -222,19 +222,6 @@ def sleep_colour(sl, u):
     return rgb, 100 * p ** GAMMA
 
 
-def sleep_position(sl, lt=None):
-    """(u, info) for now: u<0 before sunset, 0..1 during, >1 after bedtime."""
-    lt = lt or time.localtime()
-    h = lt.tm_hour + lt.tm_min / 60 + lt.tm_sec / 3600
-    ss = sunset_hour(sl["lat"], sl["lon"], lt)
-    bt = hhmm(sl["bedtime"])
-    if bt <= ss:
-        bt += 24
-    if h < ss - 6:              # early morning still belongs to last night
-        h += 24
-    return (h - ss) / (bt - ss), ss, bt % 24
-
-
 def sundown_shift(sl, rgb, inten):
     """Apply the SUNDOWN offsets: same curve, warmer/cooler and brighter/darker."""
     w = max(-100, min(100, float(sl.get("warm", 0)))) / 100
@@ -392,24 +379,6 @@ BEAT_DIVS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]          # in beats: 1/16 note .
 BEAT_LABELS = ["1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS"]
 
 MOTIONS = ["STILL", "DRIFT", "BREATHE", "ROTATE", "FM", "EUCLID"]
-
-
-def lane_value(lane, h):
-    keys = lane["keys"]
-    if h <= keys[0][0]:
-        return keys[0][1]
-    for a, b in zip(keys, keys[1:]):
-        if h <= b[0]:
-            u = (h - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 1
-            e = a[2] if len(a) > 2 else 0
-            if e == 0:
-                u = u * u * (3 - 2 * u)
-            elif e == 2:
-                u = 0
-            elif e == 3:
-                u = u * u
-            return a[1] + (b[1] - a[1]) * u
-    return keys[-1][1]
 
 
 class Engine:
@@ -618,7 +587,7 @@ class Engine:
     # on/off hits: the E14 (H600C) stays clean up to 8 a second, the E27 (H6008) only 1 a second
     # FILM TEST video 2026-12-06: H6008 starts ~150 ms after the H600C and needs 0.5-0.8 s to go dark again,
     # so it can't show hits even at 1 a second -> pattern at quarter time; colour black is darker than the 1% step
-    SPEED_DEFAULTS = {"H600C": (8, 1), "H6008": (0.5, 0.5), "WIZ": (6, 1)}   # WIZ: KP LAMP TEST 2026-12-18: black/white clean to ~6/s, colours crossfade (purple) even at 1/s
+    SPEED_DEFAULTS = {"H600C": (8, 1), "H6008": (0.5, 0.5), "WIZ": (6, 1)}   # WIZ: lamp test: black/white clean to ~6/s, colours crossfade (purple) even at 1/s
 
     @classmethod
     def lamp_hz(cls, fx):
@@ -1323,7 +1292,7 @@ class Engine:
 
     def _keep_on(self, out):
         """KEEP ON (per lamp, e.g. the lamp over the DJ mixer): the lamp never goes below its MIN level, in its
-        current or last colour; whatever the program does above that (hits, chases) stays. KP 2026-12-18: the
+        current or last colour; whatever the program does above that (hits, chases) stays. The
         earlier "only after 1 s of total darkness" gave no usable light at the mixer.
         Not while SUNDOWN has taken over (bedtime off stays off)."""
         if self.sundown_w >= 0.5:
@@ -1468,30 +1437,6 @@ class Engine:
             out[f["id"]] = tuple(int(c * lvl) for c in rgb)
         return out
 
-    def _mood(self, now_clock):
-        mo = self.state["mood"]
-        lt = now_clock or time.localtime()
-        h = (lt.tm_hour + lt.tm_min / 60 - mo["start_hour"]) % 24
-        h = min(h, mo["length_h"])
-        L = mo["lanes"]
-        inten = lane_value(L["intensity"], h) / 100
-        warm = kelvin_rgb(lane_value(L["warmth"], h))
-        col = lane_value(L["colour"], h) / 100
-        tint = hex_rgb(mo["tint"])
-        ids = self.groups.get(mo["group"], {}).get("fixtures", [f["id"] for f in self.fixtures])
-        t = time.monotonic() - self.t0
-        out = {}
-        for i, f in enumerate(self.fixtures):
-            if f["id"] not in ids:
-                out[f["id"]] = (0, 0, 0)
-                continue
-            phase = {"SERIAL": i, "PARALLEL": 0, "SCATTER": (i * 2.3) % 5}.get(mo["wave"], i)
-            w = 2 * math.pi * t / max(5, mo["period"]) - phase * 1.1
-            c = min(1, max(0, col + mo["drift"] / 100 * 0.35 * math.sin(w)))
-            lvl = min(1, max(0, inten * (1 + mo["breathe"] / 100 * math.sin(w * 0.7))))
-            out[f["id"]] = tuple(int((a * (1 - c) + b * c) * lvl) for a, b in zip(warm, tint))
-        return out
-
     def _pick(self, items, cur, order):
         if not items:
             return None
@@ -1633,7 +1578,7 @@ class Engine:
         beat_t = max(A.get("beat_t") or 0.0, getattr(self, "kick2_t", 0.0) or 0.0)
         nobeat = now - beat_t if beat_t else 1e9
         drop = now - (getattr(self, "kick2_t", 0.0) or 0.0) < 0.3
-        # INTERMISSION (KP 2026-12-19): the beat has been gone for a while (or the sound stopped): the show is over
+        # INTERMISSION: the beat has been gone for a while (or the sound stopped): the show is over
         # but the magic stays, like a cinema's low house lights. It stays until you press GO, whatever the music does.
         im_s = float(au.get("intermission_s", 30))
         if not getattr(self, "intermission", False) and (nobeat > im_s or quiet > max(bar, 8.0)):
@@ -1963,7 +1908,7 @@ class Engine:
                 u = (place + 1) / 2 * (len(cols) - 1)
                 q = min(len(cols) - 2, int(u)) if len(cols) > 1 else 0
                 col = tuple(cols[q][j] + (cols[q + 1][j] - cols[q][j]) * (u - q) for j in range(3)) if len(cols) > 1 else cols[0]
-                lvl = 0.13 + 0.03 * math.sin(2 * math.pi * (now / 11.0 + 0.27 * place))   # KP: half or less of 0.30
+                lvl = 0.13 + 0.03 * math.sin(2 * math.pi * (now / 11.0 + 0.27 * place))   # the owner: half or less of 0.30
                 l0, c0 = res.get(fid, (0.0, col))
                 res[fid] = (l0 + (lvl - l0) * k, tuple(int(a + (c - a) * k) for a, c in zip(c0, col)))
         if st.get("follow_test") and st.get("playing"):

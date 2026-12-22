@@ -3,11 +3,11 @@
 The night's own structure drives the show:
 - the storyline over the whole set: warm and deep at the start, colder and harder towards the peak,
   warm again at the end (palette family follows where in the set we are and how hot the music is)
-- every track gets its own palette; it changes on KP's bass swap at the mix, not at a guessed start
+- every track gets its own palette; it changes on the owner's bass swap at the mix, not at a guessed start
 - every 8-bar section picks a look from its label and energy:
   intro/outro -> SOFT, break -> DEEP drift, build -> rising, drop -> DROP hit + strongest DRIVE, groove -> by energy
 - long grooves change look every 16 bars so nothing sits still for minutes
-- KP's mixer moves become cues: bass swap -> white hit, low cut -> lights dip, level dip -> short dark,
+- the owner's mixer moves become cues: bass swap -> white hit, low cut -> lights dip, level dip -> short dark,
   filter sweep -> the light closes or opens with it
 - a fill in the last bar before every drop
 Everything is computed once into a timeline (list of steps and cues), then played back by time.
@@ -18,7 +18,6 @@ import json
 import math
 import random
 
-import effects as FXE
 
 SOFT = ["CLOUD", "COCOON", "AURORA", "SLOW MOTION", "LAVA", "CANDLELIGHT"]
 DEEP = ["TIDE", "UNDERTOW", "HALO", "POLY DRIFT", "HAZE WOBBLE", "SUBMERGED", "MIST 3:5:8", "DUB ECHO", "SOFT KICK"]
@@ -84,7 +83,7 @@ def load(path):
 
 
 def _smooth(xs, n):
-    out, acc = [], 0.0
+    out = []
     for i, x in enumerate(xs):
         lo, hi = max(0, i - n), min(len(xs), i + n + 1)
         out.append(sum(xs[lo:hi]) / (hi - lo))
@@ -147,7 +146,7 @@ class Choreo:
 
     def _build(self):
         S = self.story
-        # each track: a palette from its act; it changes on KP's bass swap in the mix into it
+        # each track: a palette from its act; it changes on the owner's bass swap in the mix into it
         swaps = {}
         for m in self.n.get("mixes", []):
             ev = [e for e in m.get("events", []) if e["kind"].startswith("bass handover")]
@@ -233,7 +232,7 @@ class Choreo:
                 if s[5] != "break":
                     self.steps.append((t, s[1], p, s[3], s[4], s[5]))
         self.steps.sort(key=lambda s: s[0])
-        # KP's mixer moves
+        # the owner's mixer moves
         for m in self.n.get("mixes", []):
             for ev in m.get("events", []):
                 k, t, ln, sz = ev["kind"], float(ev["t"]), float(ev.get("len_s", 1)), float(ev.get("size", 0))
@@ -277,7 +276,7 @@ class Choreo:
         return k + (t - bs[k]) / per - d0, 60 / per, bs[k]
 
     def level_at(self, t):
-        """Master shape from KP's mixer moves: 1 = untouched, lower while a cue dims the light."""
+        """Master shape from the owner's mixer moves: 1 = untouched, lower while a cue dims the light."""
         g = 1.0
         k = bisect.bisect_right(self.cue_t, t)
         for c in self.cues[max(0, k - 12):k]:

@@ -81,7 +81,7 @@ def main():
     found = ask_all(sock, {"method": "getPilot", "params": {}})
     if not found:
         print("\nNo WiZ bulb answered. Check: bulbs on and in the WiZ app on your HOME Wi-Fi (not guest),")
-        print("WiZ app > Settings > Security > 'Allow local communication' ON, and Proton VPN 'Allow LAN connections'.")
+        print("WiZ app > Settings > Security > 'Allow local communication' ON, and in a VPN app 'Allow LAN connections'.")
         return
     fpath = DATA / "fixtures.json"
     cfg = json.loads(fpath.read_text(encoding="utf-8")) if fpath.exists() else {"driver": "live", "fixtures": [], "groups": {}}
@@ -103,7 +103,7 @@ def main():
             print("  bulb accepted the colour command:", json.dumps(r)[:120])
         if not sysc:
             print("  !! This bulb answers the search but NOT a direct message from this PC. Usually the VPN:")
-            print("     Proton > Settings > 'Allow LAN connections' ON (or pause the VPN for the setup), then run this again.")
+            print("     VPN app > Settings > 'Allow LAN connections' ON (or pause the VPN for the setup), then run this again.")
         print(f"\n  NEW bulb {ip}  {mac}  ({module})  -> blinking red/blue until you type its name ...")
         stop = threading.Event()
         threading.Thread(target=blink, args=(ip, stop), daemon=True).start()

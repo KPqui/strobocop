@@ -1,7 +1,7 @@
 """SET MODE light score: the show for one analysed night, drawn straight from the recording.
 
 Design (see the "Light design theory for SET MODE" doc): three layers under a strict change budget.
-- FIELD: the story's colour on all lamps. The palette changes only with the story's acts (at KP's bass swap);
+- FIELD: the story's colour on all lamps. The palette changes only with the story's acts (at the owner's bass swap);
   inside an act the colour slides between the palette's darker and lighter colours with the sound's brightness.
 - FADER RIDE: master intensity follows the recording's energy compared with the current track's own range,
   stretched so quiet parts go really dark. The ceiling rises with the night (the peak comes late).
@@ -176,9 +176,6 @@ class Score:
                 self.hold[i] = min(pal, key=_lum) if pal else (0, 0, 80)
 
     # ---------- lookups ----------
-    def _i(self, t):
-        return int(max(0, min(len(self.ride) - 1, t - self.t0)))
-
     def _lerp(self, arr, t):
         x = max(0.0, min(len(arr) - 1.001, t - self.t0))
         i = int(x)
@@ -196,14 +193,6 @@ class Score:
     def sec_at(self, t):
         k = bisect.bisect_right(self.sec_t, t) - 1
         return (k, self.secs[k]) if 0 <= k < len(self.secs) else (-1, None)
-
-    def field(self, t, shift=0.0):
-        cols = self._pal_cols(t)
-        if len(cols) == 1:
-            return cols[0]
-        p = max(0.0, min(1.0, self._lerp(self.pos, t) * 0.8 + 0.1 + shift)) * (len(cols) - 1)
-        i = min(len(cols) - 2, int(p))
-        return _mix(cols[i], cols[i + 1], p - i)
 
     def onset_at(self, t):
         k = int(t * self.on_rate)

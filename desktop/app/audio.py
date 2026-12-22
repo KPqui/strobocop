@@ -167,7 +167,7 @@ def agree(vals, tol):
 
 
 PEN = 0.5
-CENTRE, WIDTH = 138, 0.45            # mild lean to the middle of 120-160 (KP plays the whole span)
+CENTRE, WIDTH = 138, 0.45            # mild lean to the middle of 120-160 (the owner plays the whole span)
 
 
 def tempo_from_onsets(x, lo=100.0, hi=175.0):

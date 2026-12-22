@@ -478,8 +478,8 @@ class Player:
     async def pause(self, s):
         for _ in range(s * 10):
             word, up = self.hw.heard_pc(), self.hw.uptime()
-            if word == b"yours" and self.took:
-                if self.pc is not None:        # somebody just took over: all lamps at once
+            if word == b"yours" and self.took or word == b"bye":
+                if self.pc is not None:        # the lamps are ours now: all of them at once
                     self.fresh = set(range(len(self.lamps)))
                     self.taps += 1
                 self.pc = None

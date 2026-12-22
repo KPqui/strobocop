@@ -583,7 +583,21 @@ async def version_handler(request):
 
 async def fade_and_exit():
     """Quitting STROBOCOP: the lamps fade out (1.5 s) and are switched off before the app ends, instead of
-    staying on whatever they showed last. The saved ON/OFF state is kept as it was."""
+    staying on whatever they showed last. The saved ON/OFF state is kept as it was.
+    With the M5Stack there (it says so every minute) the lamps stay lit and go straight over to it."""
+    if time.monotonic() - BOARD["seen"] < 150:
+        try:
+            if not BOARD["has"]:
+                await asyncio.wait_for(DRIVER.stop(), 9)
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
+                for _ in range(3):                      # a lost message only costs the usual 45 s
+                    so.sendto(b"bye", (BOARD["ip"], 38777))
+                    await asyncio.sleep(0.1)
+            save_state()
+        except Exception as ex:
+            print("handing over:", ex)
+        logt("quit: the lamps went to the M5Stack")
+        os._exit(0)
     keep = ENGINE.state.get("power", True)
     ENGINE.state["power"] = False
     await asyncio.sleep(2.6)
@@ -1561,7 +1575,7 @@ def sync_autostart():
         print("autostart:", ex)
 
 
-BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock(), "fp": None, "busy": False, "ip": None}      # somebody took the lamps over on the phone page of device/player.py
+BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock(), "fp": None, "busy": False, "ip": None, "seen": -1e9}      # somebody took the lamps over on the phone page of device/player.py
 
 
 async def board_turn(has):
@@ -1606,7 +1620,7 @@ class BoardEar(asyncio.DatagramProtocol):
         except (OSError, ValueError, KeyError):
             return
         if data in (b"here " + key, b"take " + key, b"back " + key):
-            BOARD["ip"] = addr[0]
+            BOARD["ip"], BOARD["seen"] = addr[0], time.monotonic()
         if data == b"here " + key:
             asyncio.ensure_future(board_update(addr[0]))
         if data in (b"take " + key, b"back " + key):

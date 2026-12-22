@@ -282,6 +282,10 @@ def test_phone_page(tmp_path):
         time.sleep(0.5)
         s = json.loads(ask("GET", "/state?k=KEY")[1])
         assert s["pc"] and not s["took"]
+        (tmp_path / "pc").write_text("bye")                                                     # the PC quits: ours at once, no 45 s in the dark
+        time.sleep(0.5)
+        assert not json.loads(ask("GET", "/state?k=KEY")[1])["pc"]
+        until(lambda x: colour(x["m1"]) == [255, 150, 60] and colour(x["k1"]) == [255, 150, 60], 4)
         (tmp_path / "pc").unlink()
         time.sleep(0.3)
         ask("POST", "/do?k=KEY&pc=back")

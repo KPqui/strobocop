@@ -438,3 +438,49 @@ def test_m5stack_updates_wait_for_a_quiet_moment(start, monkeypatch):
     server.ENGINE.state["mode"] = "direct"
     go()
     assert len(sent) == 2
+
+
+def test_colour_balance_leaves_daylight_and_moonlight_alone(start):
+    E = start().E
+    day, moon, warm = E.kelvin_rgb(4500), (61, 91, 255), E.kelvin_rgb(2200)
+    g = [100, 50, 100]
+    assert E.balance(day, g) == pytest.approx(day) and E.balance(moon, g) == pytest.approx(moon)      # they were purple
+    assert E.balance(warm, g) == pytest.approx((warm[0], warm[1] / 2, warm[2]))                       # as it was set by eye
+    assert E.balance((0, 0, 0), g) == (0, 0, 0)
+
+
+def test_sync_check_has_limits(start):
+    server = start()
+    rv = server.ENGINE.state["rave"]
+    rv["bpm"], rv["latency"] = 128.0, 60
+    for _ in range(50):
+        server.set_delay(server.get_delay() + 40)
+    assert server.get_delay() == 234                                # half a beat at 128
+    rv["bpm"] = 90.0
+    server.set_delay(9999)
+    assert server.get_delay() == 250
+    server.set_delay(-50)
+    assert server.get_delay() == 0
+
+
+def test_cosy_roulette_lands_on_a_spot(start):
+    server = start()
+    en = server.ENGINE
+    names = [("a", "window left", "music"), ("b", "window right", "music"), ("c", "wall right", "music"), ("d", "bedroom bed", "bedroom"),
+             ("e", "bedroom couch", "bedroom"), ("f", "bedroom main", "bedroom"), ("g", "kitchen couch", "kitchen"), ("h", "corridor", "corridor")]
+    en.fixtures[:] = [{"id": i, "name": n, "room": r} for i, n, r in names]
+    assert [(s[0]) for s in en.cosy_spots()] == [["d"], ["e"], ["g"], ["a", "c"]]
+    en.house_result = (["a", "c"], "the music room couch")
+
+    async def go():
+        server.house_result()
+    asyncio.run(go())
+    st = en.state
+    assert set(st["lamp_off"]) == {"b", "d", "e", "f", "g", "h"} and st["direct"]["assign"]["a"]["colour"] == "#e6181e"
+    en.fixtures[:] = [{"id": "x", "name": "x", "room": "music"}]
+    assert en.cosy_spots() == [(["x"], "the music room")]
+    en.fixtures[:] = [{"id": str(k), "name": str(k), "room": "music"} for k in range(6)]
+    en.off_ids = set()
+    en.house_start("SPIN")
+    out = en._house({str(k): (9, 9, 9) for k in range(6)})
+    assert sum(max(v) == 0 for v in out.values()) >= 4              # one light runs round, the others are really off

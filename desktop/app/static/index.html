@@ -36,6 +36,12 @@ h1{margin:0;font:900 22px/1 var(--mono);letter-spacing:4px;color:var(--am)}
 .b.on{color:var(--lo)}
 .mini .b{min-height:24px;padding:0 6px;font-size:10px}
 input[type=range]{width:100%;accent-color:var(--am);height:28px}
+/* touch: only the knob moves a slider; a finger anywhere else on it just scrolls the page */
+@media (pointer:coarse){input[type=range]{-webkit-appearance:none;appearance:none;background:none;height:40px;pointer-events:none}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:#6B5A48}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;touch-action:pan-y;width:34px;height:34px;margin-top:-14px;border-radius:50%;border:6px solid #1B1822;background:var(--am)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:#6B5A48}
+input[type=range]::-moz-range-thumb{pointer-events:auto;touch-action:pan-y;width:24px;height:24px;border-radius:50%;border:6px solid #1B1822;background:var(--am)}}
 select,input[type=number],input[type=time]{font:14px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi);border-radius:6px;padding:6px}
 .hide{display:none!important}
 .view{padding:16px 18px;display:flex;flex-direction:column;gap:16px}
@@ -314,7 +320,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <div class="fx">
      <button class="fxB" data-house="WAVE"><b>La-ola</b><small>a warm wave runs round the flat</small></button>
      <button class="fxB" data-house="SPIN"><b>Spin</b><small>one light races round, faster and faster</small></button>
-     <button class="fxB rose" data-house="ROULETTE"><b>Cosy roulette</b><small>the light spins and picks a spot for two · only that room stays lit</small></button>
+     <button class="fxB rose" data-house="ROULETTE"><b>Cosy roulette</b><small>the light spins and picks a spot for two · only that spot stays lit, in red</small></button>
     </div>
     <p class="note" id="fxNote" style="margin:0"></p>
    </section>
@@ -324,6 +330,8 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <p class="note" id="hVacNote" style="margin:0"></p>
     <div class="segH" id="hLively"><button data-l="1">Quiet</button><button data-l="2">Normal</button><button data-l="3">Busy</button></div>
     <button class="linkb" id="hVacPrev"></button>
+    <div id="hBoard" class="hide"><p class="note" style="margin:0 0 6px">The M5Stack's own page works with the PC off. Open it on the phone once and add it to the home screen.</p>
+     <a id="hBoardA" class="linkb" target="_blank" rel="noreferrer">Open the M5Stack page</a><img id="hBoardQr" class="hide" alt="QR code of the M5Stack page" width="180" height="180" style="display:block;margin-top:8px;border-radius:8px"></div>
    </section>
   </div>
  </div>
@@ -371,6 +379,8 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <div class="hide" id="hSyncBox" style="display:flex;flex-direction:column;gap:8px">
      <p class="note" style="margin:0">Play a track with a clear kick. One lamp flashes on every beat. Is the flash before or after the kick? Tap until it sits.</p>
      <div class="segH"><button data-hs="early">Flash early</button><button data-hs="ok" class="on">Spot on</button><button data-hs="late">Flash late</button></div>
+     <p class="note" id="hSyncMs" style="margin:0" role="status"></p>
+     <button class="linkb" data-hs="again">Start over</button>
     </div>
     <p class="note" id="hPartyNote" style="margin:0"></p>
     <button class="linkb" id="mSets">Play a recorded set (Advanced › SET)</button>
@@ -614,7 +624,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px">
      <div><div class="row"><span>Lowest level</span><b class="ro" id="rFloorV"></b></div><input type="range" id="rFloor" min="0" max="80"></div>
      <div><div class="row"><span>Highest level</span><b class="ro" id="rCeilV"></b></div><input type="range" id="rCeil" min="5" max="100"></div>
-     <div><div class="row"><span>Lamp delay</span><b class="ro" id="latV"></b></div><input type="range" id="lat" min="0" max="300" step="5"></div>
+     <div><div class="row"><span>Lamp delay</span><b class="ro" id="latV"></b></div><input type="range" id="lat" min="0" max="250" step="5"></div>
     </div>
     <div class="row"><span>Between hits</span><span class="grid" style="grid-template-columns:repeat(3,130px)" id="rDark"></span></div>
    </div>
@@ -1534,6 +1544,10 @@ function gone(){ GONE = true; homeWarn(); $('hLine').textContent = 'No connectio
   $('drv').textContent = 'NOT CONNECTED: START STROBOCOP.BAT'; $('drv').style.color = '#FF4A3D'; }
 
 function hLeft(s){ return s >= 60 ? Math.ceil(s / 60) + ' MIN' : s + ' S'; }
+function boardLink(url){
+  if (!url || $('hBoardA').href === url) return;
+  $('hBoardA').href = url; $('hBoard').classList.remove('hide');
+  if (/localhost$|^127\./.test(location.hostname)) { $('hBoardQr').src = '/qr.svg?board=1&' + Date.now(); $('hBoardQr').classList.remove('hide'); } }
 $('boardBar').onclick = () => send({op:'board_back'});
 function homeFrame(m){
   if ('blackout' in m && S.blackout !== m.blackout) { S.blackout = m.blackout; homeRender(); }   // BLACKOUT is pressed as a hit, not saved by set()
@@ -1541,7 +1555,7 @@ function homeFrame(m){
   if (!BASIC.includes(VIEW)) return;
   musicFrame(m);
   { const h = m.house; document.querySelectorAll('[data-house]').forEach(b => b.classList.toggle('on', b.dataset.house === h));
-    $('fxNote').textContent = h === 'ROULETTE' ? 'Spinning… where will it stop?' : h ? 'Playing · everything comes back by itself' : m.house_landed ? 'It picked the ' + hName(m.house_landed).toLowerCase().replace(' room', ' room') + '. Back to normal: Sundown or a scene on HOME.' : ''; }
+    $('fxNote').textContent = h === 'ROULETTE' ? 'Spinning… where will it stop?' : h ? 'Playing · everything comes back by itself' : m.house_landed ? 'It picked ' + m.house_landed + '. Back to normal: Sundown or a scene on HOME.' : ''; }
   const offs = S.lamp_off || [], pw = anyLit();
   for (const [id, c] of Object.entries(m.rgb || {})) { const el = $('hl_' + id); if (!el) continue;
     const lit = parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16) > 24;
@@ -1567,7 +1581,8 @@ function homeFrame(m){
   document.querySelectorAll('#hSrc button').forEach(b => b.classList.toggle('on', b.dataset.src === m.source));
   $('hBpm').textContent = !m.source ? 'Not listening: pick PC sound or mic' : m.audio_error ? 'Sound input problem: ' + m.audio_error
     : Math.round(m.bpm) + ' BPM' + (m.tapinfo ? ' · TAP ' + m.tapinfo.n : '') + (m.level > 0.05 ? ' · hearing music' : ' · silence');
-  { const on = !!m.sync; $('hSyncBox').classList.toggle('hide', !on); $('hSync').textContent = on ? 'Sync check: done, stop flashing' : 'Lights off the beat? Sync check'; }
+  { const on = !!m.sync; $('hSyncBox').classList.toggle('hide', !on); $('hSync').textContent = on ? 'Sync check: done, stop flashing' : 'Lights off the beat? Sync check';
+    if (on) $('hSyncMs').textContent = `Lights run ${m.sync.ms} ms ahead (0 to ${m.sync.max}).` + (m.sync.ms >= m.sync.max || m.sync.ms <= 0 ? ' That is the limit. If it still looks wrong, tap Start over.' : ''); }
   const sp = m.sleep; if (!sp) return;
   $('hBed').textContent = sp.bedtime;
   $('hBed').style.color = sp.bed_shift ? '#FF8A4A' : '';
@@ -1851,7 +1866,7 @@ function onFrame(m){
   $('syncBox').classList.toggle('hide', !m.sync);
   if (m.sync) document.querySelectorAll('[data-syncdiv]').forEach(b => { const on = +b.dataset.syncdiv === (m.sync.div || 1); b.style.background = on ? '#FFB000' : ''; b.style.color = on ? '#050607' : ''; });
   $('syncBtn').textContent = m.sync ? 'CLOSE SYNC TOOL' : 'SYNC TOOL · GET THE HITS ON THE KICK';
-  if (m.sync && S) $('syncInfo').textContent = 'LAMP DELAY ' + (S.rave.latency ?? 60) + ' MS · NEXT STEP ' + m.sync.step + ' MS';
+  if (m.sync && S) $('syncInfo').textContent = 'LAMP DELAY ' + m.sync.ms + ' OF ' + m.sync.max + ' MS · NEXT STEP ' + m.sync.step + ' MS';
   const b = m.beat || 0, inBar = Math.floor(((b % 4) + 4) % 4);
   { // the ring pumps on every beat of the clock (red on the 1); the inner glow flashes on every kick it hears
     const fr = b - Math.floor(b), p = Math.max(0, 1 - fr / 0.3);
@@ -1992,7 +2007,7 @@ function connect(){
     LASTMSG = Date.now(); GONE = false;
     const m = JSON.parse(ev.data);
     if (m.type && m.type.startsWith('set_')) { setMsg(m); return; }
-    if (m.type === 'frame') { BOARD = !!m.board; $('boardBar').classList.toggle('hide', !BOARD); if (REMOTE && m.setpos) SETA.update(m.setpos); if ($('setGroove')) $('setGroove').textContent = m.groove ? ({PULSE:'FOUR TO THE FLOOR · sweeps, fans, kick pump', BROKEN:'BROKEN BEAT' + (m.groove.half ? ' (HALF-TIME)' : '') + ' · lamps hit on the real drums, windows swing', WASH:'PADS / NO BEAT · slow tide round the room', FLOAT:'AMBIENT · slow waves, near dark'})[m.groove.kind] || m.groove.kind : ''; setFrame(m); }
+    if (m.type === 'frame') { BOARD = !!m.board; $('boardBar').classList.toggle('hide', !BOARD); boardLink(m.board_url); if (REMOTE && m.setpos) SETA.update(m.setpos); if ($('setGroove')) $('setGroove').textContent = m.groove ? ({PULSE:'FOUR TO THE FLOOR · sweeps, fans, kick pump', BROKEN:'BROKEN BEAT' + (m.groove.half ? ' (HALF-TIME)' : '') + ' · lamps hit on the real drums, windows swing', WASH:'PADS / NO BEAT · slow tide round the room', FLOAT:'AMBIENT · slow waves, near dark'})[m.groove.kind] || m.groove.kind : ''; setFrame(m); }
     if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; if (['localhost','127.0.0.1'].includes(location.hostname)) $('qr').src = '/qr.svg?' + Date.now(); else $('qr').style.display = 'none'; buildStatic(); render(); }
     else if (m.type === 'config') { CFG = m.config; homeBuild(); document.querySelectorAll('#stage .keepB[data-keep]').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep) || {}; b.classList.toggle('on', !!f.keep_on); b.textContent = 'KEEP ' + (f.keep_on ? 'ON' : 'OFF'); }); document.querySelectorAll('#stage .keepS:not(.trimS)').forEach(sl => { const f = CFG.fixtures.find(x => x.id === sl.dataset.keeps) || {}; if (document.activeElement !== sl) { sl.value = f.keep_on || f.keep_level || 25; $('kv_' + sl.dataset.keeps).textContent = sl.value + '%'; } }); render(); }
     else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }

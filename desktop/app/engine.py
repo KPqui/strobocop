@@ -5,6 +5,7 @@ many times a second. Pure Python, no hardware here: drivers take the colours and
 import datetime
 import math
 import random
+import re
 import time
 
 import directors as DIR
@@ -19,6 +20,14 @@ EASE = ["SMOOTH", "LINEAR", "STEP", "EASE IN"]
 def hex_rgb(h):
     h = h.lstrip("#")
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def balance(rgb, gain):
+    """COLOUR BALANCE of a lamp (gain, % per red/green/blue). It was set by eye on warm light, where some bulbs look
+    greener than others; on daylight and blue the same correction turned them purple, so it fades out there."""
+    m = max(rgb)
+    k = max(0.0, min(1.0, ((rgb[0] - rgb[2]) / m - 0.3) / 0.3)) if m > 0 else 0.0
+    return tuple(c * (1 - k * (1 - max(0.0, min(100.0, float(g))) / 100)) for c, g in zip(rgb, gain))
 
 
 def kelvin_rgb(k):
@@ -932,12 +941,11 @@ class Engine:
                 continue                                  # WORK LIGHT is its own fixed white
             t = float(f.get("trim", 100) or 100) / 100
             gn = f.get("gain") or [100, 100, 100]
-            gg = tuple(t * max(0.0, min(100.0, float(x))) / 100 for x in gn[:3])
-            if any(x < 1 for x in gg):
-                g[f["id"]] = gg
+            if t < 1 or any(float(x) < 100 for x in gn[:3]):
+                g[f["id"]] = (t, gn[:3])
         if not g:
             return out
-        return {k: (tuple(x * m for x, m in zip(v, g[k])) if k in g else v) for k, v in out.items()}
+        return {k: (tuple(x * g[k][0] for x in balance(v, g[k][1])) if k in g else v) for k, v in out.items()}
 
     MASTER_FLOOR = 40           # %: a forgotten low MASTER must not make VACATION or the fallback look dark
 
@@ -1108,6 +1116,7 @@ class Engine:
 
     # HOUSE EFFECTS (PLAY page, for fun): short moments over the whole flat, then everything goes back.
     # Lamps run in flat order (rooms as listed, lamps left to right). WiZ colours glide, so they move in light, not hits.
+    COSY_RED = (230, 24, 30)
     HOUSE = {"WAVE": 10.0, "SPIN": 14.0, "ROULETTE": 13.0}
 
     def house_start(self, kind):
@@ -1119,7 +1128,25 @@ class Engine:
             if r not in rooms:
                 rooms.append(r)
         self.house = {"kind": kind, "t0": time.monotonic(), "len": self.HOUSE[kind],
-                      "winner": random.choice(rooms) if rooms else None, "done": False}
+                      "winner": random.choice(self.cosy_spots()) if rooms else None, "done": False}
+
+    # COSY SPOTS: (room, words in the lamp's name, what the page says). A spot counts when one of its lamps exists.
+    COSY = (("bedroom", r"\bbed\b", "the bed"), ("bedroom", r"couch|sofa", "the bedroom couch"),
+            ("kitchen", r"couch|sofa", "the kitchen couch"),
+            ("music", r"couch|sofa|window left|wall (right|left)", "the music room couch"))
+
+    def cosy_spots(self):
+        """[(lamp ids, name)]; a flat without such lamp names gets its rooms instead."""
+        out = []
+        for room, words, name in self.COSY:
+            ids = [f["id"] for f in self.fixtures if (f.get("room") or "music") == room
+                   and re.search(words, str(f.get("name") or f["id"]).lower().replace(room, " "))]
+            if ids:
+                out.append((ids, name))
+        if not out:
+            for r in dict.fromkeys(f.get("room") or "music" for f in self.fixtures):
+                out.append(([f["id"] for f in self.fixtures if (f.get("room") or "music") == r], "the " + r + (" room" if r == "music" else "")))
+        return out
 
     def _house(self, out):
         h = getattr(self, "house", None)
@@ -1149,12 +1176,12 @@ class Engine:
                     pos = (u * u * 14) % 1.0               # accelerates: 14 rounds in all, most at the end
                     d = min(abs(pos - i / n), 1 - abs(pos - i / n)) * n
                     k = max(0.0, 1 - d) * (0.35 + 0.65 * u)
-                    c = tuple(8 + (w - 8) * k for w in (rose if u < 0.6 else white))
+                    c = tuple(w * k for w in (rose if u < 0.6 else white))      # the others are really off
                 else:
                     k = max(0.0, 1 - (t - (ln - 1.5)) / 1.5)
                     c = tuple(w * k for w in white)
             else:                                         # ROULETTE: a light hops lamp to lamp, slows down, stops on a room
-                win = [f["id"] for f in self.fixtures if (f.get("room") or "music") == h["winner"]]
+                win = h["winner"][0]
                 stop = ln - 4.0
                 if t < stop:
                     u = t / stop
@@ -1163,7 +1190,7 @@ class Engine:
                     c = tuple(w * k for w in rose)
                 else:
                     k = min(1.0, (t - stop) / 2.0)          # settles on the cosy glow the server then keeps
-                    c = tuple(w * (0.5 * k if fid in win else 0.06 * (1 - k)) for w in (255, 110, 40))
+                    c = tuple(w * (0.5 * k if fid in win else 0.06 * (1 - k)) for w in self.COSY_RED)
             if back:
                 c = tuple(a + (b - a) * back for a, b in zip(c, out[fid]))
             out[fid] = c

@@ -43,7 +43,9 @@ def packet(*data):
 def fit(lamp, light):
     """LEVEL and COLOUR BALANCE of this lamp, as set in STROBOCOP."""
     level, rgb = light
-    return level * lamp.get("trim", 100) / 100, [c * g / 100 for c, g in zip(rgb, lamp.get("gain") or (100, 100, 100))]
+    m = max(rgb)                               # the balance is for warm light only, see balance() in engine.py
+    k = max(0, min(1, ((rgb[0] - rgb[2]) / m - 0.3) / 0.3)) if m else 0
+    return level * lamp.get("trim", 100) / 100, [c * (1 - k * (1 - g / 100)) for c, g in zip(rgb, lamp.get("gain") or (100, 100, 100))]
 
 
 def govee_packets(lamp, light):

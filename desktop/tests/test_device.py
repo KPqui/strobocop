@@ -178,6 +178,9 @@ def test_a_year_is_found_quickly_and_right(tmp_path):
 
 def test_same_light_as_the_pc():
     rnd = random.Random(2)
+    for _ in range(500):
+        rgb, gain = [rnd.randrange(1, 256) for _ in range(3)], [100, rnd.choice((50, 80)), 100]
+        assert player.fit({"gain": gain}, (100, rgb))[1] == pytest.approx(E.balance(rgb, gain))
     for _ in range(3000):
         rgb, level = [rnd.choice((0, 255, rnd.randrange(256))) for _ in range(3)], rnd.randrange(1, 101)
         rgb[rnd.randrange(3)] = 255

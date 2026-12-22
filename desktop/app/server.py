@@ -544,15 +544,26 @@ async def png_icon(request):
     return web.FileResponse(APP / "static" / f"icon-{request.match_info['size']}.png")
 
 
+def board_url():
+    """The M5Stack's page by number: many phones can't find strobocop.local. None until it was heard."""
+    try:
+        return f"http://{BOARD['ip']}/?k={json.loads((DATA / 'device.json').read_text())['key']}" if BOARD["ip"] else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 async def qr(request):
-    """QR code of the phone link, shown on the PC only."""
+    """QR code of the phone link (?board=1: of the M5Stack's page), shown on the PC only."""
     if (request.remote or "") not in ("127.0.0.1", "::1"):
         return web.Response(status=403)
+    url = board_url() if request.query.get("board") else f"http://{lan_ip()}:{PORT}/?k={KEY}"
+    if not url:
+        return web.Response(status=404)
     try:
         import io
         import segno
         buf = io.BytesIO()
-        segno.make(f"http://{lan_ip()}:{PORT}/?k={KEY}", error="m").save(buf, kind="svg", scale=6, border=2,
+        segno.make(url, error="m").save(buf, kind="svg", scale=6, border=2,
                                                                           dark="#07090B", light="#E8EEF2")
         return web.Response(body=buf.getvalue(), content_type="image/svg+xml")
     except Exception:
@@ -780,19 +791,17 @@ def hand_back(mode, why):
 
 
 def house_result():
-    """COSY ROULETTE landed on a room: that room stays on in a warm low glow, every other lamp goes off."""
-    r = getattr(ENGINE, "house_result", None)
-    if not r:
+    """COSY ROULETTE landed on a spot: its lamps stay on in a low red, every other lamp goes off."""
+    if not getattr(ENGINE, "house_result", None):
         return
-    ENGINE.house_result = None
-    ids = [f["id"] for f in ENGINE.fixtures if (f.get("room") or "music") == r]
+    (ids, r), ENGINE.house_result = ENGINE.house_result, None
     st = ENGINE.state
     st["lamp_off"] = [f["id"] for f in ENGINE.fixtures if f["id"] not in ids]
     st["power"], st["blackout"] = True, False
     st["mode"], st["home_scene"] = "direct", "Cosy spot"
     ENGINE.hold, ENGINE.hold_mode = None, None
     st["direct"].setdefault("motion", {})["type"] = "STILL"
-    st.setdefault("direct", {}).setdefault("assign", {}).update({i: {"type": "colour", "colour": "#FF6E28", "intensity": 50} for i in ids})
+    st.setdefault("direct", {}).setdefault("assign", {}).update({i: {"type": "colour", "colour": "#%02x%02x%02x" % ENGINE.COSY_RED, "intensity": 50} for i in ids})
     ENGINE.direct_pick = True
     _dirty["t"] = time.monotonic()
     ENGINE.house_last = (r, time.monotonic())
@@ -801,6 +810,29 @@ def house_result():
         asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
     except RuntimeError:
         pass
+
+
+def delay_max():
+    """The flash comes on every beat: more than half a beat off looks like the next one, so nobody can hear his way
+    back from there. That is the limit (and 250 ms, more than any of the lamps needs)."""
+    return int(min(250, 30000 / max(60.0, float(ENGINE.state["rave"].get("bpm") or 120))))
+
+
+def set_delay(ms):
+    """LAMP DELAY of the running set, or of the live input, within its limits."""
+    rv = ENGINE.state["rave"]
+    ms = max(0, min(delay_max(), int(ms)))
+    if getattr(ENGINE, "set", None):
+        rv["latency_set"] = rv.setdefault("latency_set_by", {})[ENGINE.set["night"]["id"]] = ms
+    else:
+        rv["latency"] = ms
+        if AUDIO.source:
+            rv.setdefault("latency_by_source", {})[AUDIO.source] = ms
+
+
+def get_delay():
+    rv = ENGINE.state["rave"]
+    return int(rv.get("latency_set", 120)) if getattr(ENGINE, "set", None) else int(rv.get("latency", 60))
 
 
 def fallback_check():
@@ -951,13 +983,7 @@ async def ws_handler(request):
             elif op == "one":                         # PLAY: "this is the 1" (snaps to the nearest beat)
                 ENGINE.mark_one(time.monotonic() - float(m.get("ms_ago", 0)) / 1000)
             elif op == "nudge":                       # PLAY: lamp delay -/+ while playing
-                rv = ENGINE.state["rave"]
-                k = "latency_set" if getattr(ENGINE, "set", None) else "latency"   # SET MODE keeps its own delay
-                rv[k] = max(0, min(400, int(rv.get(k, 120 if k == "latency_set" else 60)) + int(m.get("ms", 0))))
-                if k == "latency_set":
-                    rv.setdefault("latency_set_by", {})[ENGINE.set["night"]["id"]] = rv[k]
-                elif AUDIO.source:
-                    rv.setdefault("latency_by_source", {})[AUDIO.source] = rv[k]
+                set_delay(get_delay() + int(m.get("ms", 0)))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "rec_save":                    # SOUND: save the last 30 s heard, for checking the tempo finder
@@ -975,6 +1001,10 @@ async def ws_handler(request):
                 # only fine-tunes the saved delay instead of throwing it around
                 rvs, st_ = ENGINE.state["rave"], getattr(ENGINE, "set", None)
                 done = (st_["night"]["id"] in (rvs.get("latency_set_by") or {})) if st_ else (AUDIO.source in (rvs.get("latency_by_source") or {}))
+                if ENGINE.sync_on and get_delay() > delay_max():      # saved beyond the limit (up to 0.47): start again
+                    set_delay(120)
+                    done = False
+                    await broadcast({"type": "state", "state": ENGINE.state})
                 ENGINE.sync_step, ENGINE.sync_dir = (10 if done else 40), 0
             elif op == "set_list":                    # SET MODE: nights Track-ID has mapped
                 await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
@@ -1103,19 +1133,16 @@ async def ws_handler(request):
             elif op == "sync_div":                    # SYNC TOOL: flash every 1/8, beat, 2 beats or bar
                 ENGINE.sync_div = float(m.get("div", 1)) if float(m.get("div", 1)) in (0.5, 1, 2, 4) else 1.0
             elif op == "sync_answer":                 # early / late: move the delay, halve the step when the answer flips
-                rv = ENGINE.state["rave"]
                 d = {"early": -1, "late": 1}.get(m.get("ans"), 0)
                 if d:
                     st = getattr(ENGINE, "sync_step", 40)
                     if getattr(ENGINE, "sync_dir", 0) and d != ENGINE.sync_dir:
                         st = max(5, st // 2)
                     ENGINE.sync_step, ENGINE.sync_dir = st, d
-                    key = "latency_set" if getattr(ENGINE, "set", None) else "latency"
-                    rv[key] = max(0, min(400, int(rv.get(key, 120 if key == "latency_set" else 60)) + d * st))
-                    if key == "latency_set":
-                        rv.setdefault("latency_set_by", {})[ENGINE.set["night"]["id"]] = rv[key]
-                    elif AUDIO.source:
-                        rv.setdefault("latency_by_source", {})[AUDIO.source] = rv[key]
+                    set_delay(get_delay() + d * st)
+                elif m.get("ans") == "again":
+                    set_delay(120)
+                    ENGINE.sync_step, ENGINE.sync_dir = 40, 0
                 else:
                     ENGINE.sync_on = False
                 _dirty["t"] = time.monotonic()
@@ -1412,7 +1439,7 @@ async def show_loop(app):
                 loop_error("lamps", ex)
             n += 1
             if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
-                await broadcast({"type": "frame", "board": BOARD["has"],
+                await broadcast({"type": "frame", "board": BOARD["has"], "board_url": board_url() if n % 40 == 0 else None,
                                  "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
                                  "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                                  "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
@@ -1433,7 +1460,7 @@ async def show_loop(app):
                                  "setpos": ({"t": round(ENGINE.set_pos(time.monotonic()), 3), "playing": bool(ENGINE.set.get("playing"))}
                                             if getattr(ENGINE, "set", None) else None),
                                  "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None, "tapinfo": (lambda ti: {"n": ti["n"], "bpm": ti["bpm"], "one": ti.get("one", False)} if ti and time.monotonic() - ti["t"] < 5 else None)(getattr(ENGINE, "tap_info", None)),
-                                 "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40), "div": getattr(ENGINE, "sync_div", 1.0)} if getattr(ENGINE, "sync_on", False) else None,
+                                 "sync": {"on": True, "ms": get_delay(), "max": delay_max(), "step": getattr(ENGINE, "sync_step", 40), "div": getattr(ENGINE, "sync_div", 1.0)} if getattr(ENGINE, "sync_on", False) else None,
                                  "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}
                                          if getattr(ENGINE, "arr_pos", None) is not None and ENGINE.arr_pos < len(ENGINE.state["rave"].get("arrange", {}).get("steps", [])) else None)})
         except Exception as ex:                         # one bad value must never stop the lights for good
@@ -1525,7 +1552,7 @@ def sync_autostart():
         print("autostart:", ex)
 
 
-BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock(), "fp": None, "busy": False}      # somebody took the lamps over on the phone page of device/player.py
+BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock(), "fp": None, "busy": False, "ip": None}      # somebody took the lamps over on the phone page of device/player.py
 
 
 async def board_turn(has):
@@ -1569,6 +1596,8 @@ class BoardEar(asyncio.DatagramProtocol):
             key = json.loads((DATA / "device.json").read_text())["key"].encode()
         except (OSError, ValueError, KeyError):
             return
+        if data in (b"here " + key, b"take " + key, b"back " + key):
+            BOARD["ip"] = addr[0]
         if data == b"here " + key:
             asyncio.ensure_future(board_update(addr[0]))
         if data in (b"take " + key, b"back " + key):

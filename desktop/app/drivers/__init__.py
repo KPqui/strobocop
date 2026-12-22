@@ -1,3 +1,5 @@
+import time
+
 from .sim import SimDriver
 from .govee_ble import GoveeBleDriver
 from .wiz import WizDriver
@@ -40,12 +42,21 @@ class MultiDriver:
         return out
 
     async def start(self):
-        for d in self.parts:
-            await d.start()
+        for d in self.parts:                       # one kind of lamp failing never stops the other
+            try:
+                await d.start()
+            except Exception as ex:
+                print(time.strftime("%H:%M:%S"), f"{d.name} could not start: {type(ex).__name__}: {ex}", flush=True)
 
     async def send(self, frame, **kw):
+        err = None
         for d in self.parts:
-            await d.send({k: v for k, v in frame.items() if k in d.bulbs}, **kw)
+            try:
+                await d.send({k: v for k, v in frame.items() if k in d.bulbs}, **kw)
+            except Exception as ex:
+                err = ex
+        if err:
+            raise err                              # logged by the show loop
 
     async def stop(self):
         for d in self.parts:

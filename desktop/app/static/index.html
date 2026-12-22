@@ -194,6 +194,7 @@ body.homeMode #views button.on{background:#C89B5A;color:#1A1426}
 #viewHome .tri text{font-family:'Segoe UI',system-ui,sans-serif}
 #viewHome .side > .hRooms{align-items:start}
 @media (max-width:560px){#viewHome .party{grid-template-columns:1fr}}
+body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first line; on a phone the banner covered the scenes */
 #viewHome .segH{display:flex;gap:6px;flex-wrap:wrap}
 #viewHome .segH button{flex:1;min-width:70px;min-height:44px;border-radius:12px;border:1px solid #4A4256;background:#1D1C26;color:var(--ink);font:400 14px "Segoe UI",system-ui,sans-serif;cursor:pointer}
 #viewHome .segH button.on{background:#3A2A1E;border-color:var(--br);color:var(--brl)}
@@ -244,7 +245,9 @@ body.homeMode #views button.on{background:#C89B5A;color:#1A1426}
    <section class="panel">
     <div class="rHead"><div><h3 class="serif">Away</h3><p class="note" style="margin:4px 0 0">Vacation: lamps act like someone is home</p></div>
      <button class="tog" id="hVacTog" aria-label="Vacation mode on or off"><i></i></button></div>
+    <p class="note" id="hVacNote" style="margin:0"></p>
     <div class="segH" id="hLively"><button data-l="1">Quiet</button><button data-l="2">Normal</button><button data-l="3">Busy</button></div>
+    <button class="linkb" id="hVacPrev"></button>
    </section>
    </div>
   </div>
@@ -599,7 +602,7 @@ body.homeMode #views button.on{background:#C89B5A;color:#1A1426}
    <div class="card" data-sec="VACATION">
     <div class="row"><span class="lbl" style="color:#35E0FF">✈ VACATION · LOOK LIVED IN WHILE YOU'RE AWAY</span><span class="lbl" id="vacState"></span></div>
     <button class="b" id="vacOn" style="min-height:56px;font:900 16px var(--mono)">VACATION: OFF</button>
-    <span class="help">While on, nothing else runs (no SUNDOWN, no RAVE): every day gets a different, ordinary-looking plan. Lights come on a little after dark, someone leaves the room now and then, some evenings the TV flickers, bedtime varies by about an hour, sometimes a short light at night, and on dark winter mornings one lamp before you'd leave. Warm light only. The PC must stay on and near the lamps: STROBOCOP keeps Windows from going to sleep while this is on (the screen can still turn off) and starts by itself after a restart.</span>
+    <span class="help">While on, nothing else runs (no SUNDOWN, no RAVE): every day gets a different, ordinary-looking plan. Someone seems to move through the rooms: dinner in the kitchen, short trips to the corridor, some evenings TV, some evenings home late or out for a while. Lights come on a little after sunset, bedtime varies by about an hour, sometimes there is a short light at night, and on dark winter mornings the kitchen. Warm light only. The PC must stay on and near the lamps: STROBOCOP keeps Windows from going to sleep while this is on (the screen can still turn off) and starts by itself after a restart.</span>
     <div class="row" style="gap:10px;justify-content:flex-start;flex-wrap:wrap">
      <label>Usual bedtime <input type="time" id="vacBed"></label>
      <button class="b" id="vacTv">TV EVENINGS: ON</button><button class="b" id="vacMorning">WINTER MORNINGS: ON</button></div>
@@ -1135,7 +1138,7 @@ function renderDirect(){
 
 // ================= HOME (BASIC face): rooms, quick lights, tonight, scenes =================
 const HOME = {rgb: {}};
-const hScene = () => S.mode === 'direct' ? S.home_scene || null : null;   // shared by PC and phone
+const hScene = () => S.mode === 'direct' && !(S.vacation || {}).on ? S.home_scene || null : null;   // shared by PC and phone
 const hEsc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const HSCENES = [
   {n:'Sundown', d:'the evening curve, our default', bg:'linear-gradient(135deg,#3A2A16,#1A1410)', bd:'#C89B5A', tx:'#F3D3A0', sundown: true},
@@ -1161,6 +1164,14 @@ function hToggleRoom(r){ const ids = hIds(r), cur = (S.lamp_off || []).slice(), 
 // all 8 were off singly while ⏻ said ON, so nothing reacted). ON again = power on + every lamp back.
 function anyLit(){ return S.power !== false && !S.blackout && CFG.fixtures.some(f => !(S.lamp_off || []).includes(f.id)); }
 function powerToggle(){ if (anyLit()) set(['power'], false); else { if (S.blackout) set(['blackout'], false); if (S.power === false) set(['power'], true); set(['lamp_off'], []); } }
+
+// a light picked on HOME really shows: whatever would hide it (VACATION, all off, BLACKOUT, a running sleep fade) ends
+function hFree(){
+  if ((S.vacation || {}).on) set(['vacation', 'on'], false);
+  send({op:'cancel_fade'});
+  if (S.blackout) set(['blackout'], false); if (S.power === false) set(['power'], true); }
+// 'auto' goes last: setting it is what lets SUNDOWN take over, otherwise the lamps keep the old scene or show
+function hSundown(){ set(['home_scene'], null); set(['mode'], 'mood'); set(['sleep', 'auto'], true); }
 
 function homeBuild(){
   const rooms = hRooms(), big = rooms.includes('music') ? 'music' : rooms[0];
@@ -1192,27 +1203,25 @@ function homeBuild(){
     `<button class="scene" data-hsc="${k}" style="background:${s.bg};border-color:${s.bd};color:${s.tx}">${s.n}<small>${s.d}</small></button>`).join('');
   $('hScenes').querySelectorAll('[data-hsc]').forEach(b => b.onclick = () => {
     const sc = HSCENES[+b.dataset.hsc], assign = {};
-    if (sc.sundown) { if (S.blackout) set(['blackout'], false); if (S.power === false) set(['power'], true); if (!S.sleep.auto) set(['sleep', 'auto'], true);
-      set(['home_scene'], null); set(['mode'], 'mood'); return; }
+    hFree();
+    if (((S.work || {}).ids || []).length) set(['work'], Object.assign({}, S.work, {ids: []}));   // WORK LIGHT lamps join the scene again
+    if (sc.sundown) { hSundown(); return; }
     CFG.fixtures.forEach((f, i) => assign[f.id] = sc.lamp(i));
-    if (S.power === false) set(['power'], true);
-    if (S.blackout) set(['blackout'], false);
     if ((S.lamp_off || []).length) set(['lamp_off'], []);
     // a scene is exactly its own light: a movement left over from ADVANCED made Daylight drift to a cold blue-white
     set(['mode'], 'direct'); set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, {type: 'STILL'})); set(['direct', 'assign'], assign);
     set(['home_scene'], sc.n); });
-  $('hSceneOff').onclick = () => { set(['home_scene'], null);
-    if (!S.sleep.auto) set(['sleep', 'auto'], true); set(['mode'], 'mood'); };
+  $('hSceneOff').onclick = hSundown;
   $('hPower').onclick = powerToggle;
   $('hAdv').onclick = () => { VIEW = 'play'; localStorage.setItem('sc_view', VIEW); render(); };
   const MIX = [[80, 15, 5], [30, 55, 15], [10, 30, 60]];
   $('hShow').onclick = () => {
-    if (S.mode === 'rave') { set(['mode'], 'mood'); return; }               // stop = back to Sundown
+    if (S.mode === 'rave' && !(S.vacation || {}).on) { hSundown(); return; }               // stop = back to Sundown
+    hFree();
     const ro = Object.assign({}, S.rave.rotate || {});
     if (!(ro.looks || []).length) ro.looks = L.presets.map(p => p.name);
     if (!(ro.palettes || []).length) ro.palettes = (S.rave.palettes || []).map((_, i) => i).slice(0, 8);
     ro.on = true; if (!ro.mix) ro.mix = MIX[1];
-    if (S.power === false) set(['power'], true);
     set(['mode'], 'rave'); set(['rave', 'auto'], Object.assign({}, S.rave.auto, {on: true})); set(['rave', 'rotate'], ro); };
   $('hTap').onclick = () => send({op:'tap'});
   $('hSrc').querySelectorAll('button').forEach(b => b.onclick = () => send({op:'source', value: AUDIO.source === b.dataset.src ? null : b.dataset.src}));
@@ -1228,6 +1237,7 @@ function homeBuild(){
     if (i < 0) cur.push(b.dataset.sr); else if (cur.length > 1) cur.splice(i, 1); set(['show_rooms'], cur); });
   $('hVacTog').onclick = () => { const vc = S.vacation || {}; S.vacation = Object.assign({}, vc, {on: !vc.on}); send({op:'vacation', on: !vc.on}); homeRender(); };
   $('hLively').querySelectorAll('button').forEach(b => b.onclick = () => { S.vacation = Object.assign({}, S.vacation || {}, {lively: +b.dataset.l}); send({op:'vacation', lively: +b.dataset.l}); homeRender(); });
+  $('hVacPrev').onclick = () => send({op:'vac_preview'});
   $('hSunB').oninput = e => set(['sleep', 'bright'], +e.target.value);
   $('hScB').oninput = e => set(['master'], +e.target.value);
   $('hSunW').oninput = e => set(['sleep', 'warm'], +e.target.value);
@@ -1247,8 +1257,8 @@ function homeRender(){
     el.classList.toggle('off', !on); el.querySelector('.tog').classList.toggle('on', on); });
   document.querySelectorAll('#hRooms [data-hlamp]').forEach(b => b.classList.toggle('off', !pw || (S.lamp_off || []).includes(b.dataset.hlamp)));
   $('hSunTog').classList.toggle('on', !!S.sleep.auto);
-  document.querySelectorAll('#hScenes [data-hsc]').forEach(b => b.classList.toggle('on', (HSCENES[+b.dataset.hsc].sundown ? S.mode === 'mood' : HSCENES[+b.dataset.hsc].n === hScene())));
-  $('hSceneOff').classList.toggle('hide', S.mode !== 'direct'); $('hScBRow').classList.toggle('hide', S.mode !== 'direct');
+  document.querySelectorAll('#hScenes [data-hsc]').forEach(b => b.classList.toggle('on', (HSCENES[+b.dataset.hsc].sundown ? S.mode === 'mood' && !(S.vacation || {}).on : HSCENES[+b.dataset.hsc].n === hScene())));
+  { const no = S.mode !== 'direct' || !!(S.vacation || {}).on; $('hSceneOff').classList.toggle('hide', no); $('hScBRow').classList.toggle('hide', no); }
   if (document.activeElement !== $('hScB')) $('hScB').value = S.master ?? 85; $('hScBV').textContent = (S.master ?? 85) + '%';
   { const rave = S.mode === 'rave', ro = S.rave.rotate || {};
     $('hShow').textContent = rave ? 'Stop' : 'Start';
@@ -1260,7 +1270,9 @@ function homeRender(){
     document.querySelectorAll('#hTogether button').forEach(b => b.classList.toggle('on', b.dataset.m === (S.rooms_mode || 'COPY')));
     document.querySelectorAll('#hShowRooms button').forEach(b => b.classList.toggle('on', (S.show_rooms || ['music']).includes(b.dataset.sr))); }
   { const vc = S.vacation || {}; $('hVacTog').classList.toggle('on', !!vc.on);
-    document.querySelectorAll('#hLively button').forEach(b => b.classList.toggle('on', +b.dataset.l === (vc.lively || 2))); }
+    document.querySelectorAll('#hLively button').forEach(b => b.classList.toggle('on', +b.dataset.l === (vc.lively || 2)));
+    if (vc.on && Date.now() - VACAT > 60000) { VACAT = Date.now(); send({op:'vac_plan'}); }
+    $('hVacNote').textContent = vc.on && VACP ? 'Tonight: first light ' + hm(VACP.first) + ', dark around ' + hm(VACP.last) : ''; }
   if (document.activeElement !== $('hSunB')) $('hSunB').value = S.sleep.bright ?? 100;
   if (document.activeElement !== $('hSunW')) $('hSunW').value = S.sleep.warm ?? 0;
   homeSun();
@@ -1276,6 +1288,8 @@ function homeFrame(m){
     const lit = parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16) > 24;
     el.style.background = lit ? c : '#2A2733';
     el.style.boxShadow = lit ? `0 0 0 3px #2A2030,0 0 0 4px #7A5A36,0 0 26px 9px ${c}99` : ''; HOME.rgb[id] = c; }
+  $('hVacPrev').textContent = m.vac_clock ? 'Preview: ' + m.vac_clock + ' · tap to stop' : 'Preview an evening in 90 seconds';
+  if ((S.vacation || {}).on && Date.now() - VACAT > 60000) homeRender();
   const q = m.quick || {};
   document.querySelectorAll('#hRooms [data-hroom]').forEach(el => {
     const ids = hIds(el.dataset.hroom), left = Math.max(0, ...ids.map(i => q[i] || 0)), st = el.querySelector('.rState');
@@ -1293,7 +1307,11 @@ function homeFrame(m){
   $('hBedR').classList.toggle('hide', !sp.bed_shift);
   if (sp.bed_shift) $('hBedR').textContent = 'Only tonight · back to the usual ' + sp.usual_bed;
   const sunOwns = sp.auto && S.mode !== 'rave';
-  $('hLine').textContent = !pw ? 'All lights are off'
+  const vac = (S.vacation || {}).on;
+  $('hLine').textContent = m.vac_clock ? 'Vacation preview · ' + m.vac_clock
+    : vac && !pw ? 'Vacation is on, but all lights are off · they come back within an hour'
+    : vac ? 'Vacation is on · the flat looks lived in'
+    : !pw ? 'All lights are off'
     : sp.asleep ? 'Asleep · touch any light to wake it'
     : sp.fade_left ? 'Fading to sleep · ' + Math.ceil(sp.fade_left / 60) + ' min left'
     : S.mode === 'rave' ? 'A show is running'
@@ -1656,8 +1674,9 @@ function drawPreview(m){
   });
   svg.innerHTML = s;
 }
-let VACAT = 0;
+let VACAT = 0, VACP = null;
 function drawVac(P){
+  VACP = P; if (VIEW === 'home') homeRender();
   const svg = $('vacSvg'), W = 800, H = 160, h0 = 14, h1 = 34, L = 90, R = 10, ids = Object.keys(P.names || {});
   const x = h => L + (h - h0) / (h1 - h0) * (W - L - R), lh = (H - 30) / Math.max(1, ids.length);
   let g = '';

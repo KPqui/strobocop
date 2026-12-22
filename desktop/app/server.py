@@ -31,6 +31,33 @@ PORT = 8848   # chosen at start (choose_port): never a port another app holds (S
 VERSION = (APP / "VERSION").read_text().strip() if (APP / "VERSION").exists() else "dev"
 FPS = 40
 
+
+def supervise():
+    """Keep STROBOCOP running while nobody is home: the app runs as a child process, and if that crashes it is
+    started again (after 5 s, up to 5 min if it keeps crashing). A normal quit ends both."""
+    wait, args = 5, sys.argv[1:]
+    while True:
+        t = time.time()
+        code = subprocess.call([sys.executable, str(Path(__file__).resolve()), "--child"] + args)
+        if code == 0:
+            return
+        if time.time() - t > 600:
+            wait = 5
+        with open(DATA / "log.txt", "a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} STROBOCOP stopped (code {code}), starting again in {wait} s\n")
+        time.sleep(wait)
+        wait = min(300, wait * 2)
+        if "--background" not in args:
+            args = args + ["--background"]              # no new window pops up
+
+
+if __name__ == "__main__" and "--child" not in sys.argv:
+    try:
+        supervise()
+    except KeyboardInterrupt:
+        pass
+    sys.exit(0)
+
 if sys.stdout is None or not sys.stdout.isatty():
     _log = open(DATA / "log.txt", "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = _log
@@ -46,11 +73,41 @@ from audio import AudioInput, BeatDetector, list_inputs  # noqa: E402
 from drivers import make_driver  # noqa: E402
 
 
+def write_safe(f, obj):
+    """Write a settings file so that a crash or power cut in the middle can't destroy it: the new version is
+    written next to it and swapped in as a whole."""
+    tmp = f.with_name(f.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(obj, indent=1))
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, f)
+
+
+def keep_copy(bak, obj):
+    """The last good copy. Failing to write it must not count as damaged settings."""
+    try:
+        write_safe(bak, obj)
+    except OSError as ex:
+        print(f"SETTINGS: could not write {bak.name}: {ex}")
+
+
 def load_config():
     f = DATA / "fixtures.json"
     if not f.exists():
         shutil.copy(APP / "fixtures.example.json", f)
-    cfg = json.loads(f.read_text(encoding="utf-8"))
+    bak = DATA / "fixtures.json.bak"
+    try:
+        cfg = json.loads(f.read_text(encoding="utf-8"))
+        cfg["fixtures"], cfg["groups"]                    # both must be there
+    except (ValueError, KeyError, TypeError) as ex:
+        if not bak.exists():
+            raise
+        print(f"LAMPS: fixtures.json was damaged ({ex}), using the last good copy")
+        shutil.copy(bak, f)
+        cfg = json.loads(f.read_text(encoding="utf-8"))
+    else:
+        keep_copy(bak, cfg)
     return order_by_place(cfg)
 
 
@@ -75,19 +132,9 @@ def order_by_place(cfg):
     return cfg
 
 
-def write_safe(f, obj):
-    """Write a settings file so that a crash or power cut in the middle can't destroy it: the new version is
-    written next to it and swapped in as a whole."""
-    tmp = f.with_name(f.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(json.dumps(obj, indent=1))
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, f)
-
-
 def save_state():
     write_safe(DATA / "state.json", ENGINE.state)
+    keep_copy(DATA / "state.json.bak", ENGINE.state)      # one after the other: a power cut can only hit one of them
 
 
 def load_state():
@@ -120,13 +167,19 @@ def load_state():
                 rv["bpm_lock"], rv["auto_tempo_checked"] = False, True
             for k, v in E.default_state()["sleep"].items():
                 base["sleep"].setdefault(k, v)
-            if [[x["colour"], x["intensity"]] for x in base["sleep"]["stops"]] == E.OLD_STOPS:
-                base["sleep"]["stops"] = [dict(x) for x in E.SUNDOWN_STOPS]   # untouched old colours -> new ones
+            try:
+                if [[x["colour"], x["intensity"]] for x in base["sleep"]["stops"]] == E.OLD_STOPS:
+                    base["sleep"]["stops"] = [dict(x) for x in E.SUNDOWN_STOPS]   # untouched old colours -> new ones
+                E.sundown_level(base["sleep"], time.localtime())
+                E.sleep_colour(base["sleep"], 0.5)
+            except Exception as ex:                 # a broken SUNDOWN must not cost all other settings (VACATION)
+                print(f"SETTINGS: SUNDOWN was damaged ({type(ex).__name__}: {ex}), back to its factory curve")
+                base["sleep"] = dict(E.default_state()["sleep"], auto=True)
             base["direct"].setdefault("motion", E.default_state()["direct"]["motion"])
             for k, v in E.default_state()["direct"]["motion"].items():
                 base["direct"]["motion"].setdefault(k, v)
             if f == main:
-                write_safe(bak, st)                 # this one loads: keep it as the last good copy
+                keep_copy(bak, st)                  # this one loads: keep it as the last good copy
             else:
                 print("SETTINGS: state.json was damaged, using the last good copy")
             return base
@@ -144,7 +197,7 @@ def load_state():
 
 def pairing_key():
     f = DATA / "key.txt"
-    if not f.exists():
+    if not f.exists() or not f.read_text(errors="ignore").strip("\0 \r\n"):   # empty = everybody would be let in
         f.write_text(secrets.token_urlsafe(8))
     return f.read_text().strip()
 
@@ -194,8 +247,20 @@ def lan_ip():
 CFG = load_config()
 PHRASE = phrase.PhraseFinder()
 ENGINE = E.Engine(CFG["fixtures"], CFG["groups"], load_state())
-if ENGINE.state.get("mode") == "rave":          # on start RAVE waits (dark) until you pick a look or switch on an auto mode
-    ENGINE.hold_mode, ENGINE.hold = "rave", {f["id"]: (0, 0, 0) for f in ENGINE.fixtures}
+
+
+def after_restart():
+    """Start in a sensible state, also after a power cut with nobody home: no BLACKOUT, SUNDOWN instead of a show,
+    and a VACATION that can light the lamps."""
+    st = ENGINE.state
+    st["blackout"] = False
+    if st.get("mode") == "rave":
+        st["mode"] = "mood"
+    if (st.get("vacation") or {}).get("on") and not ENGINE.lightable():
+        ENGINE.make_lightable()
+
+
+after_restart()
 DRIVER = make_driver(CFG)
 KICKS = collections.deque(maxlen=32)          # filled by the audio thread, applied in the show loop
 DET = BeatDetector(lambda bpm, t: KICKS.append((bpm, t)))
@@ -597,7 +662,8 @@ def follow_hello():
 
 
 FALLBACK_S = 600          # a RAVE show with no music this long hands the lamps back to SUNDOWN
-FB = {"since": None}
+FB = {"since": None, "dark": None}
+VAC_DARK_S = 3600         # VACATION on but everything switched off (ALL OFF on the way out): undone after this long
 
 
 def hand_back(mode, why):
@@ -620,6 +686,14 @@ def hand_back(mode, why):
 def fallback_check():
     """KP (2026-12-20): the lights must keep working without anyone fixing them. A RAVE left running (or waiting)
     with no set playing and no music heard for 10 minutes goes back to SUNDOWN. DIRECT / scenes are a choice: kept."""
+    if (ENGINE.state.get("vacation") or {}).get("on") and not ENGINE.lightable():
+        FB["dark"] = FB["dark"] or time.monotonic()
+        if time.monotonic() - FB["dark"] > VAC_DARK_S:
+            ENGINE.make_lightable()
+            _dirty["t"] = time.monotonic()
+            logt("VACATION: all lamps were switched off, back on so the flat looks lived in")
+    else:
+        FB["dark"] = None
     if ENGINE.state.get("mode") != "rave" or ENGINE.set_playing() or getattr(ENGINE, "sync_on", False) or ENGINE.testing():
         FB["since"] = None
         return
@@ -672,6 +746,8 @@ async def ws_handler(request):
                     ENGINE.direct_pick = False                               # SUNDOWN may take over again
                 if pth == ["mode"] and val != ENGINE.state.get("mode"):
                     ENGINE.hold_mode, ENGINE.hold = val, dict(ENGINE.last)   # a new tab keeps the lights as they are
+                elif pth == ["master"] and ENGINE.state.get("mode") == "direct":
+                    ENGINE.direct_pick = True                                # dimming a scene keeps the scene
                 elif pth[0] == "direct":
                     ENGINE.arm("direct")                                     # until you pick a colour / kelvin there
                     ENGINE.direct_pick = True                                # and a pick wins over SUNDOWN
@@ -686,7 +762,10 @@ async def ws_handler(request):
                 elif pth[:2] == ["rave", "arrange"] and isinstance(val, dict) and val.get("on"):
                     ENGINE.arm("rave")
                     park_set()
+                ENGINE.vac_prev = None                                       # a choice ends a running VACATION preview
                 set_path(ENGINE.state, m["path"], m["value"])
+                if pth[0] == "vacation":
+                    E.vacation.keep_awake(bool(ENGINE.state["vacation"].get("on")))
                 if m["path"][0] not in ("sleep",):
                     ENGINE.state["sleep"]["asleep"] = False    # touching the lights after bedtime wakes them
                 _dirty["t"] = time.monotonic()
@@ -832,6 +911,9 @@ async def ws_handler(request):
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
                 await ws.send_json({"type": "vac_plan", **vac_summary()})
+            elif op == "vac_preview":                 # a whole evening in 90 s, to judge it before leaving
+                ENGINE.vac_preview()
+                await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "vac_plan":
                 await ws.send_json({"type": "vac_plan", **vac_summary()})
             elif op == "sun_curve":                   # SUNDOWN graph: tonight's real curve, fade-in included
@@ -964,7 +1046,7 @@ async def ws_handler(request):
                 for f in CFG["fixtures"] + disk["fixtures"]:
                     if f["id"] == m["id"]:
                         f.update(patch)
-                fpath.write_text(json.dumps(disk, indent=2), encoding="utf-8")
+                write_safe(fpath, disk)
                 await broadcast({"type": "config", "config": CFG})
             elif op == "inputs":
                 await ws.send_json({"type": "inputs", "inputs": list_inputs()})
@@ -1025,12 +1107,12 @@ def save_groups(groups):
     f = DATA / "fixtures.json"
     disk = json.loads(f.read_text(encoding="utf-8"))
     disk["groups"] = clean
-    f.write_text(json.dumps(disk, indent=2), encoding="utf-8")
+    write_safe(f, disk)
 
 
 def vac_summary():
     sl, vc = ENGINE.state["sleep"], ENGINE.state.get("vacation") or {}
-    sm = E.VAC.summary([f["id"] for f in ENGINE.fixtures], vc, lambda lt: E.sunset_hour(sl["lat"], sl["lon"], lt))
+    sm = E.VAC.summary(ENGINE.all_fixtures, vc, lambda lt: E.sunset_hour(sl["lat"], sl["lon"], lt))
     sm["names"] = {f["id"]: f.get("name", f["id"]) for f in ENGINE.fixtures}
     return sm
 
@@ -1049,9 +1131,10 @@ async def broadcast(obj, skip=None):
     for c in list(CLIENTS):
         if c is not skip and not c.closed:
             try:
-                await c.send_json(obj)
-            except Exception:
+                await asyncio.wait_for(c.send_json(obj), 1)
+            except Exception:                       # gone, or a phone out of reach: it must not hold up the lamps
                 CLIENTS.discard(c)
+                asyncio.ensure_future(c.close())    # a page that was only slow connects again by itself
 
 
 def _hm(h):
@@ -1071,24 +1154,19 @@ def sleep_info():
             "asleep": bool(ENGINE.state["sleep"].get("asleep"))}
 
 
-BOOT = {"t": None, "held": False}
+BOOT = {"t": None}
 BOOT_HOLD, BOOT_FADE = 3.0, 6.0
 
 
 def boot_blend(frame):
     """A restart doesn't flash the lamps: for the first seconds every lamp keeps what it was showing (read from
-    the bulb), then glides over 6 s into what STROBOCOP wants now. RAVE, which waits for a choice after start,
-    keeps the lamps as they were instead of going dark."""
+    the bulb), then glides over 6 s into what STROBOCOP wants now."""
     if BOOT["t"] is None:
         BOOT["t"] = time.monotonic()
     el = time.monotonic() - BOOT["t"]
     if el > BOOT_HOLD + BOOT_FADE + 1 or not hasattr(DRIVER, "seen"):
         return frame
     seen = DRIVER.seen()
-    if el >= BOOT_HOLD and not BOOT["held"]:
-        BOOT["held"] = True
-        if ENGINE.waiting and ENGINE.hold_mode == "rave" and seen:
-            ENGINE.hold = {k: seen.get(k, v) for k, v in ENGINE.hold.items()}
     k = min(1.0, max(0.0, (el - BOOT_HOLD) / BOOT_FADE))
     k = k * k * (3 - 2 * k)
     out = dict(frame)
@@ -1103,7 +1181,6 @@ def logt(msg):
 
 
 SAFE = {"frame": None, "since": None, "logged": {}}
-SAFE_WARM = (180.0, 112.0, 58.0)      # nothing good to show yet: plain warm light, so the room is usable
 SAFE_S = 5.0
 
 
@@ -1117,7 +1194,8 @@ def loop_error(where, ex):
 
 def safe_frame():
     """The engine's frame. If it fails (a broken setting), the lamps keep the last good light instead of the whole
-    app stopping; after 5 s they go back to SUNDOWN, which doesn't use the settings of the other modes."""
+    app stopping; after 5 s they go back to SUNDOWN. If that (or VACATION) fails too, they follow SUNDOWN's
+    factory curve, which needs none of the saved settings."""
     try:
         SAFE["frame"] = ENGINE.frame()
         SAFE["since"] = None
@@ -1126,12 +1204,13 @@ def safe_frame():
         loop_error("frame", ex)
         now = time.monotonic()
         SAFE["since"] = SAFE["since"] or now
-        if now - SAFE["since"] > SAFE_S and ENGINE.state.get("mode") != "mood":
-            hand_back("mood", "the light mode failed (see ERROR above)")
-        if SAFE["frame"] is not None:
+        if SAFE["frame"] is not None and now - SAFE["since"] <= SAFE_S:
             return SAFE["frame"]
+        if ENGINE.state.get("mode") != "mood" and not (ENGINE.state.get("vacation") or {}).get("on"):
+            hand_back("mood", "the light mode failed (see ERROR above)")
+        rgb, inten, _ = E.sundown_level(E.default_state()["sleep"], time.localtime())
         lit = ENGINE.state.get("power", True) and not ENGINE.state.get("blackout")
-        return {f["id"]: SAFE_WARM if lit else (0.0, 0.0, 0.0) for f in ENGINE.fixtures}
+        return {f["id"]: tuple(c * inten / 100 * bool(lit) for c in rgb) for f in ENGINE.all_fixtures}
 
 
 async def show_loop(app):
@@ -1184,19 +1263,22 @@ async def show_loop(app):
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
             st = ENGINE.state
-            rave = st["mode"] == "rave"
+            rave = st["mode"] == "rave" and not ENGINE.vac_prev and not (st.get("vacation") or {}).get("on")
             dark = st["rave"].get("dark", "BLACK")
             # RAVE + BLACK: brightness stays put and hits are sent as colour (one packet, true black between hits)
             test = ENGINE.testing()
-            if test and ENGINE.test_kind == "FILM":
-                h = ENGINE.film_hint
-                await DRIVER.send(frame, fast=h["fast"], keep_on=h["keep_on"], unlimited=True)
-            else:
-                await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
-                                  keep_on=test or (rave and dark != "OFF"), unlimited=test,
-                                  off=getattr(ENGINE, "off_ids", ()),
-                                  work=(getattr(ENGINE, "work_full", set()) - set(getattr(ENGINE, "off_ids", ()))),
-                                  work_white=ENGINE.state.get("work") or {})
+            try:
+                if test and ENGINE.test_kind == "FILM":
+                    h = ENGINE.film_hint
+                    await DRIVER.send(frame, fast=h["fast"], keep_on=h["keep_on"], unlimited=True)
+                else:
+                    await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
+                                      keep_on=test or (rave and dark != "OFF"), unlimited=test,
+                                      off=getattr(ENGINE, "off_ids", ()),
+                                      work=(getattr(ENGINE, "work_full", set()) - set(getattr(ENGINE, "off_ids", ()))),
+                                      work_white=ENGINE.state.get("work") or {})
+            except Exception as ex:
+                loop_error("lamps", ex)
             n += 1
             if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
                 await broadcast({"type": "frame",
@@ -1214,18 +1296,23 @@ async def show_loop(app):
                                  "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
                                  "waiting": ENGINE.state["mode"] if ENGINE.waiting else None,
                                  "groove": groove_now(),
+                                 "vac_clock": ENGINE.vac_prev["clock"].strftime("%a %H:%M") if ENGINE.vac_prev and "clock" in ENGINE.vac_prev else None,
                                  "setpos": ({"t": round(ENGINE.set_pos(time.monotonic()), 3), "playing": bool(ENGINE.set.get("playing"))}
                                             if getattr(ENGINE, "set", None) else None),
                                  "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None, "tapinfo": (lambda ti: {"n": ti["n"], "bpm": ti["bpm"], "one": ti.get("one", False)} if ti and time.monotonic() - ti["t"] < 5 else None)(getattr(ENGINE, "tap_info", None)),
                                  "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40), "div": getattr(ENGINE, "sync_div", 1.0)} if getattr(ENGINE, "sync_on", False) else None,
                                  "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}
                                          if getattr(ENGINE, "arr_pos", None) is not None and ENGINE.arr_pos < len(ENGINE.state["rave"].get("arrange", {}).get("steps", [])) else None)})
-            if _dirty["t"] and time.monotonic() - _dirty["t"] > 1:
-                save_state()
-                _dirty["t"] = 0
         except Exception as ex:                         # one bad value must never stop the lights for good
             n += 1
             loop_error("show loop", ex)
+        if _dirty["t"] and time.monotonic() - _dirty["t"] > 1 and not ENGINE.vac_prev:   # a preview's state is temporary
+            try:
+                save_state()
+                _dirty["t"] = 0
+            except Exception as ex:                     # disk full, file held by a virus scanner: try again in 10 s
+                _dirty["t"] = time.monotonic() + 9
+                loop_error("save", ex)
         await asyncio.sleep(1 / FPS)
 
 

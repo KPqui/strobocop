@@ -108,7 +108,13 @@ def load_config():
         cfg = json.loads(f.read_text(encoding="utf-8"))
     else:
         keep_copy(bak, cfg)
-    return order_by_place(same_model(cfg))
+    before = json.dumps(cfg)
+    if json.dumps(same_model(cfg)) != before:             # in the file too: the M5Stack setup reads the lamps from there
+        try:
+            write_safe(f, cfg)
+        except OSError as ex:
+            print(f"SETTINGS: could not write {f.name}: {ex}")
+    return order_by_place(cfg)
 
 
 CALIBRATION = ("gain", "tint")     # per-lamp colour fixes that belong to the bulb model, not to the place

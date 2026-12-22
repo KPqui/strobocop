@@ -404,3 +404,15 @@ def test_taking_turns_with_the_m5stack(start, monkeypatch):
         await hears(b"take KEY")                                    # a new tap on the phone counts again
         assert server.BOARD["has"]
     asyncio.run(go())
+
+
+def test_new_lamp_calibration_reaches_the_m5stack(start):
+    fx = [{"id": "a", "room": "music", "module": "M", "gain": [100, 50, 100]}, {"id": "n", "room": "bedroom", "module": "M"},
+          {"id": "o", "room": "bedroom", "module": "OTHER"}]
+    data = start().data
+    (data / "fixtures.json").write_text(json.dumps({"driver": "sim", "fixtures": fx, "groups": {}}))
+    for _ in range(2):                                              # and a second start changes nothing more
+        start()
+        cfg = json.loads((data / "fixtures.json").read_text())
+        assert [f.get("gain") for f in cfg["fixtures"]] == [[100, 50, 100], [100, 50, 100], None]
+        assert sorted(g["name"] for g in cfg["groups"].values()) == ["BEDROOM", "MUSIC ROOM"]

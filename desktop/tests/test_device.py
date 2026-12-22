@@ -231,9 +231,10 @@ def test_phone_page(tmp_path):
                 try:
                     so.sendall(junk)
                     so.shutdown(socket.SHUT_WR)
-                    assert so.recv(100) == b""
-                except ConnectionError:
-                    pass
+                    got = so.recv(100)
+                except OSError:                                                                 # already hung up on us: fine
+                    got = b""
+                assert got == b""
         code, page = ask("GET", "/?k=KEY")
         assert code == 200 and page == (APP / "device" / "page.html").read_text()
         rooms = [r["name"] for r in json.loads(ask("GET", "/state?k=KEY")[1])["rooms"]]

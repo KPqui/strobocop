@@ -6,8 +6,8 @@ The PC works out a year of evenings in advance (setup_device.py) and writes them
                After the last line: all off.
   conf.json    lamps, Wi-Fi, pins, page key (private, never in the repo)
 This file plays them back, slowly: it connects to one lamp, tells it its light, and lets it go again. A phone in the
-home Wi-Fi can change rooms on page.html. While STROBOCOP runs on the PC, the PC has the lamps and this steps back,
-unless somebody takes over on the page.
+home Wi-Fi can change rooms on page.html. While STROBOCOP runs on the PC, the PC has the lamps and this steps back.
+Whoever touches the lights last has them: a tap on the page takes them, a tap in STROBOCOP takes them back.
 """
 import asyncio
 import hashlib
@@ -42,6 +42,13 @@ def packet(*data):
     for v in b:
         x ^= v
     return bytes(b) + bytes([x])
+
+
+def full_strength(hexa):
+    """"ff8040" -> (255, 128, 64), brought up to full strength: how bright it is, is the level's business."""
+    c = [int(hexa[k:k + 2], 16) for k in (0, 2, 4)]
+    m = max(c) or 1
+    return tuple([x * 255 // m for x in c]) if max(c) else (255, 255, 255)
 
 
 def fit(lamp, light):
@@ -240,14 +247,16 @@ class Player:
             if name and not 0 <= now - t < HOLD:
                 del self.own[i]
                 name = None
-            if not name:
+            if name == "keep":                 # as STROBOCOP left it
+                out.append(None)
+            elif not name:
                 light = plan.get(i if self.away else 0, OFF)
                 out.append(SHOTS[now // 4 * 5 % len(SHOTS)] if light[1] == TV else light)
             elif not level:
                 out.append(OFF)
             else:
                 fx = EFFECTS.get(name)
-                out.append((level, fx[(now // STEP + i) % len(fx)] if fx else COLOURS[name]))
+                out.append((level, fx[(now // STEP + i) % len(fx)] if fx else COLOURS.get(name) or full_strength(name)))
         return out
 
     def due(self, now):
@@ -255,6 +264,8 @@ class Player:
         the Bluetooth ones), then longest waiting first."""
         out = []
         for i, lv in enumerate(self.wanted(now)):
+            if lv is None:
+                continue
             n, t = self.fails.get(i, (0, 0))
             if n and 0 <= now - t < RETRY[min(n, len(RETRY)) - 1]:
                 continue
@@ -265,18 +276,34 @@ class Player:
 
     async def tell(self, i, light):
         lamp = self.lamps[i]
+        if lamp["kind"] == "wiz":
+            return await self.tell_wiz([(i, light)])
         try:
-            ok = await (self.hw.wiz(lamp, wiz_params(lamp, light)) if lamp["kind"] == "wiz" else self.hw.govee(lamp, govee_packets(lamp, light)))
+            ok = await self.hw.govee(lamp, govee_packets(lamp, light))
         except Exception as ex:                # not in reach, radio error: next lamp, try again later
             print(lamp["name"], "not reached:", type(ex).__name__, ex)
             ok = False
+        self.note(i, light, ok)
+        return ok
+
+    async def tell_wiz(self, todo):
+        """All Wi-Fi lamps at the same moment."""
+        try:
+            done = await self.hw.wiz({self.lamps[i]["mac"]: wiz_params(self.lamps[i], light) for i, light in todo})
+        except Exception as ex:
+            print("Wi-Fi lamps not reached:", type(ex).__name__, ex)
+            done = ()
+        for i, light in todo:
+            self.note(i, light, self.lamps[i]["mac"] in done)
+        return len(done) == len(todo)
+
+    def note(self, i, light, ok):
         now = self.hw.now()
         if ok:
             self.told[i] = (light, now)
             self.fails.pop(i, None)
         else:
             self.fails[i] = (self.fails.get(i, (0, 0))[0] + 1, now)
-        return ok
 
     def toggle(self):
         """The button: off = this device leaves the lamps alone (somebody is home)."""
@@ -306,6 +333,9 @@ class Player:
                 self.hw.tell_pc("back")
                 self.step_back()               # at once; if the PC is off after all, this runs out
             return
+        if self.pc_here() and not self.took:   # the tap takes the lamps; the PC answers "yours" in a moment
+            self.took, self.said = True, self.hw.uptime()
+            self.hw.tell_pc("grab")
         if "away" in a:
             self.away = a["away"] == "1"
             if self.away:
@@ -314,6 +344,8 @@ class Player:
                 self.hw.remove("away.flag")
             self.own = {}
             what = "auto"
+        if len(what) == 6 and what not in EFFECTS:
+            full_strength(what)                # any colour from the circle; nonsense is refused here
         self.taps += 1
         room = self.rooms[int(a["room"])] if a.get("room") else None
         now = self.hw.now()
@@ -321,11 +353,12 @@ class Player:
             if room is not None and l.get("room") != room:
                 continue
             level, name, _ = self.own.get(i, (0, None, 0))
+            name = None if name == "keep" else name
             if what == "auto":
                 self.own.pop(i, None)
             elif what == "off":
                 self.own[i] = (0, name or "warm", now)
-            elif what in COLOURS or what in EFFECTS:
+            elif what in COLOURS or what in EFFECTS or len(what) == 6:
                 self.own[i] = (100 if what == "full" else level or 60, what, now)
             else:
                 self.own[i] = (max(1, min(100, int(what))), name or "warm", now)
@@ -341,7 +374,7 @@ class Player:
         for n, r in enumerate(self.rooms):
             ids = [i for i, l in enumerate(self.lamps) if l.get("room") == r]
             o = self.own.get(ids[0])
-            rooms.append({"name": r, "light": want[ids[0]], "set": o[1] if o else None,
+            rooms.append({"name": r, "light": want[ids[0]] or OFF, "set": o[1] if o else None,
                           "miss": sum(i in self.fails for i in ids), "wait": sum(i in self.fresh for i in ids)})
         return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms}
 
@@ -364,7 +397,7 @@ class Player:
                 code, kind, body = "403 Forbidden", "text/plain", "Open the link that the setup showed."
             elif method == "GET" and path == "/":
                 kind = "text/html; charset=utf-8"
-            elif method == "POST" and path == "/do" and ("pc" in a or not self.pc_here()):
+            elif method == "POST" and path == "/do":
                 self.do(a)
                 body = json.dumps(self.state())
             elif path in ("/do", "/state"):
@@ -461,7 +494,23 @@ class Player:
                 self.fresh = set()
             else:
                 n = self.taps
-                for i, lv in self.due(self.hw.now()):
+                due = self.due(self.hw.now())
+                self.fresh &= set([x[0] for x in due])          # nobody waits for a lamp that has nothing to do
+                wiz = [x for x in due if self.lamps[x[0]]["kind"] == "wiz"]
+                if wiz:
+                    await self.tell_wiz(wiz)
+                    self.hw.feed()
+                    self.show()
+                    for i, _ in wiz:
+                        if n != self.taps:     # a tap meanwhile: this light is out of date already
+                            self.told.pop(i, None)
+                        else:
+                            self.fresh.discard(i)
+                    if n != self.taps:
+                        continue
+                for i, lv in due:
+                    if self.lamps[i]["kind"] == "wiz":
+                        continue
                     await self.tell(i, lv)
                     if n != self.taps:         # a tap meanwhile: this list is out of date, also for this lamp
                         self.told.pop(i, None)
@@ -478,7 +527,10 @@ class Player:
     async def pause(self, s):
         for _ in range(s * 10):
             word, up = self.hw.heard_pc(), self.hw.uptime()
-            if word == b"yours" and self.took or word == b"bye":
+            if word == b"yours keep" and self.took and self.pc is not None:
+                for i in range(len(self.lamps)):               # STROBOCOP showed a scene: the other rooms stay as they are
+                    self.own.setdefault(i, (0, "keep", self.hw.now()))
+            if word in (b"yours", b"yours keep") and self.took or word == b"bye":
                 if self.pc is not None:        # the lamps are ours now: all of them at once
                     self.fresh = set(range(len(self.lamps)))
                     self.taps += 1
@@ -493,6 +545,7 @@ class Player:
                 self.said = up
                 self.hw.tell_pc("take")
             if self.fresh:
+                await self.hw.sleep(0.01)      # never without a breath: the page and the PC need their turn
                 break
             if self.hw.pressed():
                 self.toggle()

@@ -388,7 +388,7 @@ def test_taking_turns_with_the_m5stack(start, monkeypatch):
         assert log == [] and not server.BOARD["has"]
         await hears(b"take KEY")
         await hears(b"take KEY")                                    # it repeats itself: only the answer again
-        assert log == ["stop", b"yours", b"yours"] and server.BOARD["has"]
+        assert log == ["stop", b"yours keep", b"yours keep"] and server.BOARD["has"]
         await hears(b"back KEY")
         assert log[3:] == ["start"] and not server.BOARD["has"]
         await hears(b"take KEY")
@@ -397,12 +397,21 @@ def test_taking_turns_with_the_m5stack(start, monkeypatch):
         t = asyncio.create_task(server.device_hello())
         await asyncio.sleep(0.2)
         t.cancel()
-        assert log[4:] == ["stop", b"yours", "start"] and not server.BOARD["has"]
+        assert log[4:] == ["stop", b"yours keep", "start"] and not server.BOARD["has"]
         server.BOARD["mine"] = time.monotonic() + 30                # taken back on the PC: it is told so
         await hears(b"take KEY")
         assert log[7:] == [b"mine"] and not server.BOARD["has"]
-        await hears(b"take KEY")                                    # a new tap on the phone counts again
+        await hears(b"take KEY")
         assert server.BOARD["has"]
+        server.BOARD["out"] = ear.out                               # device_hello above opened a real one
+        await server.board_back()
+        assert log[-2:] == [b"mine", "start"]
+        await hears(b"grab KEY")                                    # a new tap on the phone counts at once
+        assert server.BOARD["has"] and log[-2:] == ["stop", b"yours keep"]
+        await server.board_turn(False)
+        server.ENGINE.state["mode"], server.ENGINE.state["sleep"]["auto"] = "mood", True
+        await hears(b"grab KEY")
+        assert log[-1] == b"yours"                                  # it was SUNDOWN: the other rooms go on with it
     asyncio.run(go())
 
 

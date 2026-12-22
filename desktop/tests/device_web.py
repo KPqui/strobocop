@@ -49,10 +49,12 @@ class Hw:
         self.log(lamp, [list(p[:8]) for p in pk])
         return True
 
-    async def wiz(self, lamp, params):
+    async def wiz(self, jobs):
         await asyncio.sleep_ms(50)
-        self.log(lamp, params)
-        return True
+        for l in p.lamps:
+            if l.get("mac") in jobs:
+                self.log(l, jobs[l["mac"]])
+        return set(jobs)
 
     def log(self, lamp, x):
         SHOWN[lamp["name"]] = x

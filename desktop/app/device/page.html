@@ -1,32 +1,47 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lights</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#14161b"><title>Lights</title>
 <style>
-body{margin:0;background:#14161b;color:#f3ecdf;font:400 18px/1.3 system-ui,sans-serif}main{max-width:480px;margin:auto;padding:16px;display:grid;gap:20px}
-h1{font-size:26px;font-weight:300;margin:0}h2{font-size:15px;font-weight:400;color:#b9b3a8;margin:0 0 8px}p{margin:0;color:#b9b3a8;min-height:24px}
-.g{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}#rooms{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}.t{grid-template-columns:repeat(3,1fr)}
-button{font:inherit;color:inherit;background:#2a2d34;border:0;border-radius:8px;min-height:52px;padding:6px;touch-action:manipulation}button:active{transform:translateY(2px)}
-:focus-visible{outline:3px solid #f3ecdf;outline-offset:2px}.on{background:#d8b483;color:#1b1510}#rooms i{display:block;height:6px;border-radius:3px;margin-top:6px;background:#000}
-.c{border-radius:50%;width:52px;justify-self:center}.c.on{outline:3px solid #d8b483;outline-offset:3px}.w{width:100%}[inert]{opacity:.4}
+body{margin:0;background:#14161b;color:#f3ecdf;font:400 18px/1.3 system-ui,sans-serif}main{max-width:480px;margin:auto;padding:14px 16px 24px;display:grid;gap:18px}
+h1{font-size:26px;font-weight:300;margin:0}h2{font-size:15px;font-weight:400;color:#b9b3a8;margin:0 0 8px}p{margin:0;color:#b9b3a8;min-height:24px;font-size:16px}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#rooms{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
+button{font:inherit;color:inherit;background:#2a2d34;border:0;border-radius:8px;min-height:50px;padding:6px;touch-action:manipulation}button:active{transform:translateY(2px)}
+:focus-visible{outline:3px solid #f3ecdf;outline-offset:2px}.on{background:#d8b483;color:#1b1510}#rooms i{display:block;height:6px;border-radius:3px;margin-top:6px;background:#000}.w{width:100%}
+.row{display:flex;gap:12px;align-items:center}.row b{font-weight:400;min-width:52px;text-align:right}
+input{flex:1;min-width:0;height:44px;margin:0;-webkit-appearance:none;appearance:none;background:none}input::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#3a3126,#ffdca8)}input::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#3a3126,#ffdca8)}
+input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;touch-action:pan-y;width:36px;height:36px;margin-top:-14px;border-radius:50%;border:5px solid #14161b;background:#f3ecdf}input::-moz-range-thumb{pointer-events:auto;width:26px;height:26px;border-radius:50%;border:5px solid #14161b;background:#f3ecdf}
+@media(pointer:coarse){input{pointer-events:none}}
+#wheel{position:relative;width:min(260px,70vw);aspect-ratio:1;margin:0 auto;border-radius:50%;touch-action:pan-y;cursor:pointer;background:radial-gradient(closest-side,#fff,#fff0),conic-gradient(from 90deg,red,#ff0,lime,aqua,blue,#f0f,red)}
+#dot{position:absolute;width:40px;height:40px;margin:-20px;border-radius:50%;border:4px solid #14161b;box-shadow:0 0 0 3px #fff;touch-action:none;box-sizing:border-box;cursor:grab}
 </style>
-<main><h1>Lights</h1><p id="say" role="status"></p><button class="w" id="pc" hidden></button>
-<div id="ctl" style="display:grid;gap:20px"><section><h2>Where</h2><div class="g" id="rooms"></div></section>
-<section><h2>Brightness</h2><div class="g"><button data-s="off">Off</button><button data-s="8">Low</button><button data-s="40">Medium</button><button data-s="100">Bright</button></div><button class="w" data-s="full" style="margin-top:8px">Full white light</button></section>
-<section><h2>Colour</h2><div class="g" id="cols"></div></section>
-<section><h2>Slow colour change</h2><div class="g t"><button data-s="embers">Embers</button><button data-s="sea">Sea</button><button data-s="night">Night</button></div></section>
-<button class="w" data-s="auto" id="auto">Back to Sundown</button><button class="w" id="away" aria-pressed="false">Vacation lights</button></div></main>
+<main><h1>Lights</h1><p id="say" role="status"></p>
+<section><h2>Where</h2><div class="g" id="rooms"></div></section>
+<section><h2>Brightness</h2><div class="row"><button data-s="off" style="min-width:64px">Off</button><input type="range" id="lv" min="1" max="100" aria-label="Brightness"><b id="lvV"></b></div></section>
+<section><h2>Colour</h2><div id="wheel" role="img" aria-label="Colour circle: tap a colour"><div id="dot" hidden></div></div>
+<div class="g" style="margin-top:12px"><button data-s="warm">Warm</button><button data-s="white">White</button><button data-s="full">Full white</button></div></section>
+<section><h2>Slow colour change</h2><div class="g"><button data-s="embers">Embers</button><button data-s="sea">Sea</button><button data-s="night">Night</button></div></section>
+<button class="w" data-s="auto" id="auto">Back to Sundown</button><button class="w" id="away" aria-pressed="false">Vacation lights</button><button class="w" id="pc" hidden>Give the lights back to the PC</button></main>
 <script>
-const $=i=>document.getElementById(i),k=new URLSearchParams(location.search).get('k')||'';let room='',S=null;
-const C={warm:'#ffa050',white:'#ffd6aa',red:'#ff0000',pink:'#ff0060',violet:'#7a00ff',blue:'#003cff',teal:'#00c8b4',green:'#00ff50'};
-$('cols').innerHTML=Object.keys(C).map(c=>`<button class="c" data-s="${c}" aria-label="${c}" style="background:${C[c]}"></button>`).join('');
-async function ask(path,q='',m='GET'){try{const r=await fetch(`${path}?k=${encodeURIComponent(k)}${q}`,{method:m,signal:AbortSignal.timeout(8000)});if(!r.ok)throw 0;S=await r.json();draw()}catch(e){$('say').textContent='No answer from the light box. Is this phone in the home Wi-Fi?'}}
+const $=i=>document.getElementById(i),k=new URLSearchParams(location.search).get('k')||'';let room='',S=null,busy=false,next=null,hold=0;
+// one request at a time, always the newest: a dragged slider never piles up
+async function ask(path,q='',m='GET'){if(busy){if(m=='POST')next=[path,q,m];return}busy=true;
+try{const r=await fetch(`${path}?k=${encodeURIComponent(k)}${q}`,{method:m,signal:AbortSignal.timeout(8000)});if(!r.ok)throw 0;S=await r.json();draw()}catch(e){$('say').textContent='No answer from the light box. Is this phone in the home Wi-Fi?'}
+busy=false;if(next){const n=next;next=null;ask(...n)}}
+const set=v=>{hold=Date.now()+1500;ask('/do',`&set=${v}&room=${room}`,'POST')};
+const rgb=(l,c)=>`rgb(${c.map(x=>Math.round(x*Math.pow(l/100,.5)))})`;
+function place(c){const m=Math.max(...c),d=m-Math.min(...c),s=m?d/m:0,[r,g,b]=c,h=d?(m==r?(g-b)/d+6:m==g?(b-r)/d+2:(r-g)/d+4)%6*60:0,a=h*Math.PI/180;
+$('dot').hidden=false;$('dot').style.left=50+s*50*Math.cos(a)+'%';$('dot').style.top=50+s*50*Math.sin(a)+'%';$('dot').style.background=`rgb(${c})`}
+function pick(e){const b=$('wheel').getBoundingClientRect(),x=(e.clientX-b.left)/b.width*2-1,y=(e.clientY-b.top)/b.height*2-1,s=Math.min(1,Math.hypot(x,y)),h=(Math.atan2(y,x)*3/Math.PI+6)%6;
+const c=[0,4,2].map(q=>Math.round(255*(1-s+s*Math.min(1,Math.max(0,Math.abs((h+q)%6-3)-1)))));place(c);set(c.map(v=>v.toString(16).padStart(2,'0')).join(''))}
+$('wheel').onclick=pick;let drag=false;$('dot').onpointerdown=e=>{drag=true;$('dot').setPointerCapture(e.pointerId)};$('dot').onpointermove=e=>{if(drag)pick(e)};$('dot').onpointerup=$('dot').onpointercancel=()=>drag=false;$('dot').onclick=e=>e.stopPropagation();
+$('lv').oninput=e=>{$('lvV').textContent=e.target.value+'%';set(e.target.value)};
 function draw(){const R=$('rooms'),names=[['','All'],...S.rooms.map((r,i)=>[String(i),r.name[0].toUpperCase()+r.name.slice(1)])];
-if(R.childElementCount!=names.length){R.replaceChildren(...names.map(([v,n])=>{const b=document.createElement('button');b.append(n,document.createElement('i'));b.onclick=()=>{room=v;draw()};return b}))}
-[...R.children].forEach((b,i)=>{const on=names[i][0]===room,[l,c]=(S.rooms[i?i-1:0]||{light:[0,[0,0,0]]}).light;b.className=on?'on':'';b.setAttribute('aria-pressed',on);b.lastChild.style.background=i?`rgb(${c.map(x=>Math.round(x*Math.pow(l/100,.5)))})`:'none'});
-const sel=S.rooms.filter((r,i)=>room===''||String(i)===room),set=sel.every(r=>r.set===sel[0].set)?sel[0].set:null,wait=sel.reduce((a,r)=>a+r.wait,0),miss=S.rooms.reduce((a,r)=>a+r.miss,0);
-document.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',b.dataset.s===(set||(S.away?'':'auto'))));
-$('auto').textContent=S.away?'Back to vacation lights':'Back to Sundown';$('away').textContent=S.away?'Turn vacation lights off':'Turn vacation lights on';$('away').setAttribute('aria-pressed',S.away);$('ctl').inert=S.pc;$('pc').hidden=!S.pc&&!S.took;$('pc').textContent=S.took?'Give the lights back to the PC':'Take over from the PC';
-$('say').textContent=S.pc?S.took?'Asking the PC for the lights ...':'StroboCop is running on the PC and has the lights.':wait?`Setting ${wait} lamp${wait>1?'s':''} ...`:miss?`${miss} lamp${miss>1?'s do':' does'} not answer.`:S.on?'':'Switched off at the box. Any button turns it on.'}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(b)ask('/do',`&set=${b.dataset.s}&room=${room}`,'POST')});
-$('away').onclick=()=>ask('/do',`&away=${S&&S.away?0:1}`,'POST');
-$('pc').onclick=async()=>{await ask('/do',`&pc=${S&&S.took?'back':'take'}`,'POST');setTimeout(()=>ask('/state'),1500)};
-ask('/state');setInterval(()=>document.hidden||ask('/state'),4000);
+if(R.childElementCount!=names.length)R.replaceChildren(...names.map(([v,n])=>{const b=document.createElement('button');b.append(n,document.createElement('i'));b.onclick=()=>{room=v;hold=0;draw()};return b}));
+[...R.children].forEach((b,i)=>{const on=names[i][0]===room,r=S.rooms[i-1];b.className=on?'on':'';b.setAttribute('aria-pressed',on);b.lastChild.style.background=r?r.set=='keep'?'#555':rgb(...r.light):'none'});
+const sel=S.rooms.filter((r,i)=>room===''||String(i)===room),set=sel.every(r=>r.set===sel[0].set)?sel[0].set:null,[l,c]=sel[0].light,wait=sel.reduce((a,r)=>a+r.wait,0),miss=S.rooms.reduce((a,r)=>a+r.miss,0);
+document.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',b.dataset.s=='off'?set&&!l&&set!='keep':b.dataset.s===(set||(S.away||sel.some(r=>r.set)?'':'auto'))));
+if(Date.now()>hold&&!drag&&!$('lv').matches(':active')){$('lv').value=l||1;$('lvV').textContent=l?l+'%':'off';l?place(c):$('dot').hidden=true}
+$('auto').textContent=S.away?'Back to vacation lights':'Back to Sundown';$('away').textContent=S.away?'Turn vacation lights off':'Turn vacation lights on';$('away').setAttribute('aria-pressed',S.away);$('pc').hidden=!S.took;
+$('say').textContent=S.pc?S.took?'Taking the lights from the PC ...':'StroboCop on the PC has the lights. Tap anything here to take over.':miss&&!wait?`${miss} lamp${miss>1?'s do':' does'} not answer.`:S.on?'':'Switched off at the box. Any button turns it on.'}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(b){hold=0;ask('/do',`&set=${b.dataset.s}&room=${room}`,'POST')}});
+$('away').onclick=()=>ask('/do',`&away=${S&&S.away?0:1}`,'POST');$('pc').onclick=()=>ask('/do','&pc=back','POST');
+ask('/state');setInterval(()=>document.hidden||busy||ask('/state'),3000);
 </script></html>

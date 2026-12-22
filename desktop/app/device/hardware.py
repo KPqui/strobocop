@@ -125,7 +125,8 @@ class Hardware:
             print("no phone page:", ex)
 
     def heard_pc(self):
-        """What STROBOCOP on the PC says: "strobocop" = it has the lamps, "yours" = we may, "mine" = it took them back,
+        """What STROBOCOP on the PC says: "strobocop" = it has the lamps, "yours" = we may ("keep": it was
+        no SUNDOWN), "mine" = it took them back,
         "bye" = it quits."""
         try:                                   # anyone in the home Wi-Fi could say this; it only makes us step back
             word, addr = self.ear.recvfrom(32) if self.ear else (b"", None)
@@ -133,7 +134,7 @@ class Hardware:
             return None
         if word == b"strobocop":
             self.pc_ip = addr[0]
-        return word if word in (b"strobocop", b"yours", b"mine", b"bye") else None
+        return word if word in (b"strobocop", b"yours", b"yours keep", b"mine", b"bye") else None
 
     def tell_pc(self, word):
         if self.ear and self.pc_ip:
@@ -170,10 +171,12 @@ class Hardware:
                     pass
         return False
 
-    async def wiz(self, lamp, params):
-        """WiZ: found by its mac with a broadcast, then one small UDP message; its answer is the proof."""
+    async def wiz(self, jobs):
+        """All WiZ lamps in one go: jobs = {mac: params}, returns the macs that answered. Lamps are found by their mac
+        with one broadcast for all of them; a lamp that stays silent is asked again, then searched again."""
+        done = set()
         if not await self.wifi():
-            return False
+            return done
         import socket
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
@@ -183,40 +186,46 @@ class Hardware:
             except OSError:
                 pass
             s.bind(("0.0.0.0", 0))
-            for _ in range(3):
-                ip = self.wiz_ip.get(lamp["mac"])
-                if not ip:
-                    ip = await self._ask(s, "255.255.255.255", {"method": "getPilot", "params": {}}, lamp["mac"])
-                    if not ip:
-                        continue
-                    self.wiz_ip[lamp["mac"]] = ip
-                if await self._ask(s, ip, {"method": "setPilot", "params": params}, None):
-                    return True
-                self.wiz_ip.pop(lamp["mac"], None)            # maybe a new address from the router
-            return False
+
+            def say(ip, method, params):
+                try:
+                    s.sendto(json.dumps({"method": method, "params": params}).encode(), (ip, 38899))
+                except OSError:                               # the radio is busy for a moment: the next round says it again
+                    pass
+            for turn, wait in enumerate((15, 25, 50, 75)):    # x 20 ms
+                left = [m for m in jobs if m not in done]
+                if turn == 2:
+                    for m in left:
+                        self.wiz_ip.pop(m, None)              # maybe a new address from the router
+                if [m for m in left if m not in self.wiz_ip]:
+                    say("255.255.255.255", "getPilot", {})
+                for m in left:
+                    if m in self.wiz_ip:
+                        say(self.wiz_ip[m], "setPilot", jobs[m])
+                for _ in range(wait):
+                    await asyncio.sleep_ms(20)
+                    while True:
+                        try:
+                            data, frm = s.recvfrom(1024)
+                        except OSError:
+                            break
+                        try:
+                            res = json.loads(data)
+                        except ValueError:
+                            continue
+                        if res.get("method") == "setPilot":
+                            done.update([m for m in jobs if self.wiz_ip.get(m) == frm[0]])
+                            continue
+                        m = (res.get("result") or {}).get("mac", "").lower()
+                        if m and self.wiz_ip.get(m) != frm[0]:
+                            self.wiz_ip[m] = frm[0]
+                            if m in jobs:
+                                say(frm[0], "setPilot", jobs[m])
+                    if len(done) == len(jobs):
+                        return done
+            return done
         finally:
             s.close()
-
-    async def _ask(self, s, ip, msg, mac):
-        """Address of the lamp that answered (with this mac, if given), None after 1.5 s."""
-        s.sendto(json.dumps(msg).encode(), (ip, 38899))
-        for _ in range(15):
-            await asyncio.sleep_ms(100)
-            while True:
-                try:
-                    data, frm = s.recvfrom(1024)
-                except OSError:
-                    break
-                try:
-                    res = json.loads(data)
-                except ValueError:
-                    continue
-                if mac is None:
-                    if frm[0] == ip and res.get("method") == "setPilot":
-                        return ip
-                elif (res.get("result") or {}).get("mac", "").lower() == mac:
-                    return frm[0]
-        return None
 
     # ---- the rest
     def online(self):

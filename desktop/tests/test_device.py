@@ -254,7 +254,10 @@ def test_phone_page(tmp_path):
         until(lambda x: x["k1"][2][2] == 26 or x["k1"][2][2] == 10, 3)
         ask("POST", "/do?k=KEY&room=&set=off")
         until(lambda x: len(x) == 6 and not x["w1"]["state"] and all(v[-1][1:3] == [1, 0] for n, v in x.items() if n != "w1"), 5)
-        for bad in ("/do?k=KEY&set=nonsense", "/do?k=KEY&room=99&set=off", "/do?k=KEY&room=x&set=off"):
+        ask("POST", "/do?k=KEY&room=0&set=804000")                                              # a colour from the circle
+        until(lambda x: colour(x["m1"]) == [255, 127, 0], 4)
+        ask("POST", "/do?k=KEY&room=&set=off")
+        for bad in ("/do?k=KEY&set=nonsense", "/do?k=KEY&set=zzzzzz", "/do?k=KEY&room=99&set=off", "/do?k=KEY&room=x&set=off"):
             with pytest.raises((http.client.HTTPException, OSError)):                            # no answer, but it lives on
                 ask("POST", bad)
         ask("POST", "/do?k=KEY&set=auto")
@@ -264,8 +267,6 @@ def test_phone_page(tmp_path):
         assert not json.loads(ask("POST", "/do?k=KEY&away=0")[1])["away"] and not (tmp_path / "away.flag").exists()
         (tmp_path / "pc").write_text("strobocop")                                                        # the PC takes over
         time.sleep(0.5)
-        s = json.loads(ask("POST", "/do?k=KEY&set=off")[1])
-        assert s["pc"] and s["rooms"][0]["light"][0] == 50
         time.sleep(3)
         old = (tmp_path / "shown.json").stat().st_mtime_ns
         time.sleep(2)
@@ -278,6 +279,18 @@ def test_phone_page(tmp_path):
         until(lambda x: (tmp_path / "shown.json").stat().st_mtime_ns != old, 6)
         ask("POST", "/do?k=KEY&set=red")
         until(lambda x: colour(x["k1"]) == [255, 0, 0], 6)
+        (tmp_path / "pc").write_text("strobocop")                                               # the PC again, showing a scene
+        ask("POST", "/do?k=KEY&pc=back")
+        time.sleep(0.5)
+        (tmp_path / "shown.json").write_text("{}")
+        assert json.loads(ask("POST", "/do?k=KEY&room=1&set=blue")[1])["took"]                 # a tap is enough to take over
+        time.sleep(0.4)
+        assert (tmp_path / "told.txt").read_text() in ("grab", "take")
+        (tmp_path / "pc").write_text("yours keep")
+        until(lambda x: x.get("k1") and colour(x["k1"]) == [0, 60, 255], 4)
+        time.sleep(2.5)
+        s = json.loads(ask("GET", "/state?k=KEY")[1])["rooms"]
+        assert [r["set"] for r in s] == ["keep", "blue", "keep"]                                # the other rooms stay as they were
         (tmp_path / "pc").write_text("mine")                                                    # taken back on the PC
         time.sleep(0.5)
         s = json.loads(ask("GET", "/state?k=KEY")[1])

@@ -914,6 +914,8 @@ async def ws_handler(request):
                 continue
             m = json.loads(msg.data)
             op = m.get("op")
+            if BOARD["has"] and (op in LIGHT_OPS or op == "set" and m["path"][0] in LIGHT_PATHS):
+                await board_back()
             if op == "set":
                 pth, val = m["path"], m["value"]
                 if pth == ["mode"]:
@@ -1190,9 +1192,6 @@ async def ws_handler(request):
             elif op == "groups":
                 save_groups(m["groups"])
                 await broadcast({"type": "config", "config": CFG})
-            elif op == "board_back":
-                BOARD["mine"] = time.monotonic() + 30
-                await board_turn(False)
             elif op == "add_wiz":
                 if local and os.name == "nt":                # only from the PC: it opens a console window there
                     os.startfile(str(APP / "AddWizLamp.bat"))
@@ -1575,7 +1574,7 @@ def sync_autostart():
         print("autostart:", ex)
 
 
-BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock(), "fp": None, "busy": False, "ip": None, "seen": -1e9}      # somebody took the lamps over on the phone page of device/player.py
+BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock(), "fp": None, "busy": False, "ip": None, "seen": -1e9, "out": None}      # somebody took the lamps over on the phone page of device/player.py
 
 
 async def board_turn(has):
@@ -1612,27 +1611,43 @@ class BoardEar(asyncio.DatagramProtocol):
     """The device says "take <key>" every 10 s while it wants the lamps, and "back <key>" when it returns them,
     and "here <key>" every minute while the PC has them."""
     def connection_made(self, transport):
-        self.out = transport
+        self.out = BOARD["out"] = transport
 
     def datagram_received(self, data, addr):
         try:
             key = json.loads((DATA / "device.json").read_text())["key"].encode()
         except (OSError, ValueError, KeyError):
             return
-        if data in (b"here " + key, b"take " + key, b"back " + key):
+        if data in (b"here " + key, b"take " + key, b"grab " + key, b"back " + key):
             BOARD["ip"], BOARD["seen"] = addr[0], time.monotonic()
         if data == b"here " + key:
             asyncio.ensure_future(board_update(addr[0]))
-        if data in (b"take " + key, b"back " + key):
-            asyncio.ensure_future(self.answer(data.startswith(b"take"), addr))
+        if data.startswith(b"grab"):
+            BOARD.pop("mine", None)                        # a new tap on the phone beats an older one here
+        if data in (b"take " + key, b"grab " + key, b"back " + key):
+            asyncio.ensure_future(self.answer(not data.startswith(b"back"), addr))
 
     async def answer(self, has, addr):
         if has and time.monotonic() < BOARD.pop("mine", 0):    # just taken back on the PC: tell it so, once
             self.out.sendto(b"mine", addr)
             return
+        st = ENGINE.state
+        sundown = st.get("mode") == "mood" and st["sleep"].get("auto")
         await board_turn(has)
         if has:
-            self.out.sendto(b"yours", addr)
+            self.out.sendto(b"yours" if sundown else b"yours keep", addr)
+
+
+async def board_back():
+    """A tap in STROBOCOP: the lamps come back to the PC."""
+    BOARD["mine"] = time.monotonic() + 30
+    if BOARD["out"] and BOARD["ip"]:
+        BOARD["out"].sendto(b"mine", (BOARD["ip"], 38777))
+    await board_turn(False)
+
+
+LIGHT_OPS = {"quick", "cook", "house", "hit", "go", "rot_go", "arr_go", "bed_now", "bed_shift", "preset", "sync", "vacation", "vac_preview", "set_cmd", "board_back"}
+LIGHT_PATHS = {"mode", "direct", "rave", "mood", "sleep", "power", "lamp_off", "blackout", "vacation", "master", "boost", "home_scene", "work"}
 
 
 async def device_hello():

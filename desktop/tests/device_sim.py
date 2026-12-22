@@ -20,6 +20,7 @@ P.open = fresh_open
 random.seed(int(sys.argv[2]))
 WIFI, BATTERY = sys.argv[3] == "wifi", sys.argv[4] == "battery"
 conf = json.loads(open("conf.json").read())
+AWAY = P.read("away.flag") is not None
 START, END = conf["made"], int(sys.argv[5])
 N = len(conf["lamps"])
 
@@ -82,11 +83,24 @@ class Hw:
                 W["lamp"][i] = p[2]
         return True
 
-    async def wiz(self, lamp, level):
-        return await self.govee(lamp, P.govee_packets(lamp, level))
+    async def wiz(self, lamp, params):
+        i = [l["name"] for l in conf["lamps"]].index(lamp["name"])
+        W["writes"][i] += 1
+        await self.sleep(1)
+        a, b = W["gone"].get(i, (0, 0))
+        if a <= W["t"] < b:
+            return False
+        W["lamp"][i] = params if params["state"] else 0
+        return True
 
     def feed(self):
         pass
+
+    async def serve(self, handler):
+        pass
+
+    def heard_pc(self):
+        return False
 
     def pressed(self):
         return False
@@ -98,9 +112,15 @@ class Hw:
         pass
 
 
-truth = P.Plan()
+truth = P.Plan("plan.txt" if AWAY else "sundown.txt")
 stat = {"wrong": 0, "all": 0, "worst": 0, "dayon": 0}
 bad_since = [None] * N
+
+
+def shows(lamp, light):
+    if not light[0]:
+        return 0
+    return P.wiz_params(lamp, light) if lamp["kind"] == "wiz" else P.govee_packets(lamp, light)[-1][2]
 
 
 class Player(P.Player):
@@ -113,7 +133,7 @@ class Player(P.Player):
             if a <= W["t"] < b + 700:
                 bad_since[i] = None
                 continue
-            if W["lamp"][i] != want.get(i, 0):
+            if W["lamp"][i] != shows(conf["lamps"][i], want.get(i if AWAY else 0, P.OFF)):
                 bad_since[i] = bad_since[i] or W["t"]
                 stat["wrong"] += s
                 stat["worst"] = max(stat["worst"], W["t"] - bad_since[i])

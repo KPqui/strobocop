@@ -6,8 +6,10 @@ sys.path.insert(0, sys.argv[1])
 import player as P
 
 T0 = 1800000000
+open("away.flag", "w").close()
+open("sundown.txt", "w").close()
 with open("plan.txt", "w") as f:
-    for h, i, lv in ((0, 0, 60), (1, 1, 70), (2, 0, 0), (5, 0, 50), (6, 1, 0), (8, 0, 0)):
+    for h, i, lv in ((0, 0, 60), (1, 1, 70), (3, 0, 0), (6, 0, 50), (8, 1, 0), (10, 0, 0)):
         f.write("%d %d %d\n" % (T0 + h * 3600, i, lv))
 
 
@@ -34,6 +36,9 @@ class Hw:
     def pressed(self):
         self.press -= 1
         return self.press == 0
+
+    def heard_pc(self):
+        return False
 
     def led(self, x):
         self.shown = x

@@ -1,4 +1,4 @@
-"""Puts the stand-alone VACATION player on an ESP32 over USB. Start it with SetupDevice.bat.
+"""Puts the stand-alone SUNDOWN and VACATION player on an ESP32 over USB. Start it with SetupDevice.bat.
 
 Steps: read the lamps, find the device, write MicroPython (from micropython.org), work out the evenings, copy everything,
 play a 90 s preview on the real lamps. Private data (addresses, Wi-Fi) goes from this PC to the device and nowhere else.
@@ -21,6 +21,7 @@ DATA = APP.parent / "DATA"
 sys.path[:0] = [str(APP), str(HERE)]
 import export  # noqa: E402
 
+DAYS = 366                # the evenings are worked out for a year
 USB = {0x303A: "Espressif / M5Stack", 0x10C4: "USB serial (CP210x)", 0x1A86: "USB serial (CH34x)", 0x0403: "USB serial (FTDI)"}
 FIRMWARE = "https://micropython.org/resources/firmware/{}-20241129-v1.24.1.bin"
 CHIPS = {"ESP32-S3": ("ESP32_GENERIC_S3", "0x0"), "ESP32-C3": ("ESP32_GENERIC_C3", "0x0"),
@@ -93,7 +94,7 @@ def read_profiles(folder):
 
 
 def ask_wifi(tmp, needed):
-    print("\nWi-Fi gives the device the right time" + (" and reaches your WiZ lamps." if needed else "."),
+    print("\nWi-Fi gives the device the right time and the page for your phone" + (", and reaches your WiZ lamps." if needed else "."),
           "It must be a 2.4 GHz network.\nThe password is stored on the device, readable for anyone who takes it.")
     known = wifi_profiles(tmp)
     names = sorted(known)
@@ -137,8 +138,8 @@ def main():
     chip = chip_of(tool("esptool", "--port", port, "chip_id"))
     if not chip:
         stop("This is not an ESP32 with Bluetooth that this program knows. The device was not changed.")
-    n = input("\nFor how many evenings, starting today? (Enter = 14): ").strip()
-    days = max(1, min(60, int(n))) if n.isdigit() else 14
+    away = choose("What should it do from now on? You can change it later on the phone page.",
+                  ["SUNDOWN every evening", "VACATION: lights as if somebody is home"]) == 1
     if not yes(f"Found {chip} on {port}. Everything on the device will be ERASED and replaced. Go on?"):
         stop("Nothing was changed.")
     tmp = Path(tempfile.mkdtemp())
@@ -155,15 +156,21 @@ def main():
         tool("esptool", "--port", port, "--baud", "460800", "write_flash", offset, tmp / "fw.bin")
         time.sleep(4)
         now = time.time()
-        plan = export.plan_lines(fixtures, state, datetime.date.today(), days)
-        (tmp / "plan.txt").write_text("\n".join(plan) + "\n", newline="\n")
-        (tmp / "conf.json").write_text(json.dumps(export.conf(fixtures, model, wifi, now)))
+        today = datetime.date.today()
+        for f, lines in (("plan.txt", export.plan_lines(fixtures, state, today, DAYS)),
+                         ("sundown.txt", export.sundown_lines(state, today, DAYS))):
+            (tmp / f).write_text("\n".join(lines) + "\n", newline="\n")
+        conf = export.conf(fixtures, model, wifi, now, load("device.json").get("key"))      # same link again: saved icons keep working
+        (DATA / "device.json").write_text(json.dumps({"key": conf["key"]}))
+        (tmp / "conf.json").write_text(json.dumps(conf))
+        (tmp / "away.flag").write_text("1")
         quit_strobocop()
         mp = ("mpremote", "connect", port)
         print("Copying the evenings and settings ...")
         tool(*mp, "mip", "install", "aioble")
-        for f in (HERE / "player.py", HERE / "hardware.py", tmp / "plan.txt", tmp / "conf.json"):
-            tool(*mp, "fs", "cp", f, ":" + f.name)
+        for f in (HERE / "player.py", HERE / "hardware.py", HERE / "page.html", tmp / "plan.txt", tmp / "sundown.txt",
+                  tmp / "conf.json", *([tmp / "away.flag"] if away else [])):
+            tool(*mp, "fs", "cp", f, ":" + f.name, timeout=900)
         tool(*mp, "exec", f"import machine,time; g=time.gmtime({int(time.time())}-(946684800 if time.gmtime(0)[0]==2000 else 0)); "
                           "machine.RTC().datetime((g[0],g[1],g[2],g[6],g[3],g[4],g[5],0)); "
                           f"open('time.txt','w').write('{int(time.time())}')")
@@ -175,10 +182,16 @@ def main():
         tool(*mp, "reset")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)              # holds the Wi-Fi password
-    print(f"\nREADY: {days} evenings, the last one starts {datetime.date.today() + datetime.timedelta(days=days - 1)}." if good
+    print(f"\nREADY until {today + datetime.timedelta(days=DAYS - 1)}. Then, or after changing lamps or SUNDOWN, run this again." if good
           else "\nIt is installed, but do NOT rely on it: use the lamp makers' own apps for now.")
     print("Plug the device into a USB charger in the middle of the flat, close to the Bluetooth lamps.\n"
-          "Keep STROBOCOP and the Govee app closed while the device runs: a lamp only listens to one at a time.")
+          "It steps back while STROBOCOP runs on this PC. Keep the Govee app closed: a lamp only listens to one at a time.")
+    if wifi:
+        import segno
+        link = f"http://strobocop.local/?k={conf['key']}"
+        print("\nLight control for phones in your Wi-Fi, also with the PC off. Scan it, then add it to the home screen:\n")
+        segno.make(link, error="m").terminal(compact=True)
+        print("\n" + link)
 
 
 if __name__ == "__main__":

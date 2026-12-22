@@ -78,14 +78,33 @@ lamp = {"name": "x", "address": "AA:BB:CC:00:00:01", "color_cmd": "B"}
 
 async def go():
     t = time.ticks_ms()
-    assert await hw.govee(lamp, P.govee_packets(lamp, 40)) is True
-    assert GOT == P.govee_packets(lamp, 40) and CONNECTS == [0, 1]
+    assert await hw.govee(lamp, P.govee_packets(lamp, (40, P.WARM))) is True
+    assert GOT == P.govee_packets(lamp, (40, P.WARM)) and CONNECTS == [0, 1]
     CONNECTS.clear()
-    assert await hw.govee(lamp, P.govee_packets(lamp, 0)) is True
+    assert await hw.govee(lamp, P.govee_packets(lamp, P.OFF)) is True
     assert CONNECTS == [1] and GOT[-1] == P.packet(0x33, 1, 0)          # remembers which kind of address it has
     LAMP["there"] = False
-    assert await hw.govee(lamp, P.govee_packets(lamp, 0)) is False      # out of reach: gives up, never hangs
+    assert await hw.govee(lamp, P.govee_packets(lamp, P.OFF)) is False      # out of reach: gives up, never hangs
     assert time.ticks_diff(time.ticks_ms(), t) < 40000
+
+    class WLAN:                                                         # Wi-Fi: already connected
+        def __init__(self, x): pass
+        def active(self, *a): return True
+        def isconnected(self): return True
+    net = Mod()
+    net.WLAN, net.STA_IF = WLAN, 0
+    sys.modules["network"] = net
+    hw.conf["wifi"] = {"ssid": "x", "key": "y"}
+    await hw.serve(None)
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    to = socket.getaddrinfo("127.0.0.1", 38777)[0][-1]
+    heard = [hw.heard_pc()]
+    for msg in (b"something", b"strobocop"):
+        s.sendto(msg, to)
+        await asyncio.sleep_ms(50)
+        heard.append(hw.heard_pc())
+    assert heard == [False, False, True] and not hw.heard_pc()          # the PC's sign, and only that
     print("RADIO OK")
 
 asyncio.run(go())

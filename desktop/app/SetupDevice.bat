@@ -1,5 +1,5 @@
 @echo off
-title STROBOCOP - vacation device
+title STROBOCOP - light device without the PC
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
   echo Run Strobocop.bat once first.

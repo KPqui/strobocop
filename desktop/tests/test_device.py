@@ -17,6 +17,7 @@ FX = [{"id": i, "name": i, "room": r, "address": "AA:BB:CC:00:00:0%d" % n, "colo
       for n, (i, r) in enumerate((("m1", "music"), ("m2", "music"), ("m3", "music"), ("k1", "kitchen"), ("c1", "corridor")))]
 FX.append({"id": "w1", "name": "w1", "room": "music", "model": "WIZ", "mac": "00:11:22:33:44:55"})
 FIRST = datetime.date(2027, 1, 10)
+micropython = pytest.mark.skipif(not shutil.which("micropython"), reason="micropython not installed")
 
 
 @pytest.fixture(autouse=True)
@@ -48,16 +49,18 @@ def test_lamp_it_cannot_control_is_named():
     assert export.lamps([{"id": "x", "name": "X", "model": "H6008", "address": ""}]) == ([], ["X"])
 
 
-@pytest.mark.skipif(not shutil.which("micropython"), reason="micropython not installed")
+@micropython
 @pytest.mark.parametrize("wifi,battery", [("wifi", "none"), ("none", "battery"), ("none", "none")])
-@pytest.mark.parametrize("seed", [1, 2])
-def test_a_week_with_power_cuts(tmp_path, wifi, battery, seed):
-    lines = export.plan_lines(FX, {}, FIRST, 7)
+@pytest.mark.parametrize("seed,away", [(1, True), (2, True), (3, False)])
+def test_a_week_with_power_cuts(tmp_path, wifi, battery, seed, away):
+    for f, lines in (("plan.txt", export.plan_lines(FX, {}, FIRST, 7)), ("sundown.txt", export.sundown_lines({}, FIRST, 7))):
+        (tmp_path / f).write_text("\n".join(lines) + "\n")
+    if away:
+        (tmp_path / "away.flag").write_text("1")
     start = int(time.mktime((2027, 1, 10, 11, 0, 0, 0, 0, -1)))
     conf = export.conf(FX, "other", None, start)
     for l in conf["lamps"]:                                                 # one brightness scale, to compare with the plan
         l["bri_scale"] = 100
-    (tmp_path / "plan.txt").write_text("\n".join(lines) + "\n")
     (tmp_path / "conf.json").write_text(json.dumps(conf))
     out = subprocess.run(["micropython", str(APP.parent / "tests" / "device_sim.py"), str(APP / "device"), str(seed), wifi, battery,
                           str(start + 9 * 86400)], cwd=tmp_path, capture_output=True, text=True, timeout=110)
@@ -65,7 +68,7 @@ def test_a_week_with_power_cuts(tmp_path, wifi, battery, seed):
     r = json.loads(out.stdout.strip().splitlines()[-1])
     print(wifi, battery, seed, r)
     assert r["cuts"] >= 4 and r["end"] == [0] * 6                           # over: everything off
-    assert r["per_lamp_day"] < 500                                          # commands per lamp and day
+    assert r["per_lamp_day"] < (500 if away else 900)                                          # commands per lamp and day
     if "wifi" == wifi or battery == "battery":
         assert r["wrong_pct"] < 3 and r["day_on_min"] < 60
 
@@ -109,7 +112,7 @@ def test_whole_installation_with_a_pretend_device(tmp_path, monkeypatch, capsys,
     seen = []
     mk = SD.tempfile.mkdtemp
     monkeypatch.setattr(SD.tempfile, "mkdtemp", lambda: seen.append(mk()) or seen[-1])
-    answers = iter(["2", "", "y", "1", "y"] if yes else ["2", "3", "n"])
+    answers = iter(["2", "2", "y", "1", "y"] if yes else ["2", "1", "n"])
     monkeypatch.setattr("builtins.input", lambda *_: next(answers))
     if not yes:
         with pytest.raises(SystemExit):
@@ -117,14 +120,137 @@ def test_whole_installation_with_a_pretend_device(tmp_path, monkeypatch, capsys,
         assert not any("erase" in c for c in calls)
         return
     SD.main()
-    assert list(sent) == [":player.py", ":hardware.py", ":plan.txt", ":conf.json", ":main.py"]      # starts by itself only at the end
+    assert list(sent) == [":player.py", ":hardware.py", ":page.html", ":plan.txt", ":sundown.txt", ":conf.json", ":away.flag", ":main.py"]      # starts by itself only at the end
     conf = json.loads(sent[":conf.json"])
     assert conf["wifi"] == {"ssid": "Home", "key": "secret"} and conf["pins"]["neopixel"] == 35 and len(conf["lamps"]) == 6
-    assert not Path(seen[0]).exists() and "secret" not in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert not Path(seen[0]).exists() and "secret" not in out and f"http://strobocop.local/?k={conf['key']}" in out
+    assert json.loads((tmp_path / "device.json").read_text())["key"] == conf["key"]
 
 
-@pytest.mark.skipif(not shutil.which("micropython"), reason="micropython not installed")
+@micropython
 def test_preview_and_button(tmp_path):
     out = subprocess.run(["micropython", str(APP.parent / "tests" / "device_preview.py"), str(APP / "device")], cwd=tmp_path,
                          capture_output=True, text=True, timeout=30)
     assert "PREVIEW OK" in out.stdout, out.stdout[-800:] + out.stderr[-1500:]
+
+
+# ---- SUNDOWN and the phone page ------------------------------------------------
+import http.client  # noqa: E402
+import random  # noqa: E402
+import socket  # noqa: E402
+
+import engine as E  # noqa: E402
+import player  # noqa: E402
+from drivers import govee_ble, wiz  # noqa: E402
+
+
+def test_sundown_is_what_the_pc_shows():
+    lines = [tuple(map(int, x.split())) for x in export.sundown_lines({"sleep": {"bedtime": "01:30", "bright": 80}}, FIRST, 3)]
+    sl = dict(E.default_state()["sleep"], bedtime="01:30", bright=80)
+    assert lines == sorted(lines) and 60 < len(lines) < 300 and lines[-1][2] == 0
+    t0 = int(time.mktime((2027, 1, 10, 12, 0, 0, 0, 0, -1)))
+    now = (0, 0, 0, 0)
+    for t in range(t0, t0 + 3 * 86400, 120):
+        now = next((x[2:] for x in lines if x[0] == t), now)
+        rgb, lv, _ = E.sundown_level(sl, time.localtime(t))
+        assert abs((now[0] / 100) ** 0.45 - (lv / 100) ** 0.45) < 0.12                       # never far off, as the eye sees it
+
+
+def test_a_year_is_found_quickly_and_right(tmp_path):
+    f = tmp_path / "s.txt"
+    f.write_text("\n".join(export.sundown_lines({}, FIRST, 366)) + "\n")
+    rows = [tuple(map(int, x.split())) for x in f.read_text().splitlines()]
+    rnd = random.Random(1)
+    for _ in range(60):
+        t = rnd.randrange(rows[0][0] - 9999, rows[-1][0] + 9999)
+        want = next(((r[2], r[3:]) if r[2] else player.OFF for r in reversed(rows) if r[0] <= t), None)
+        assert player.Plan(str(f)).at(t).get(0) == want
+    assert f.stat().st_size < 700_000
+
+
+def test_same_light_as_the_pc():
+    rnd = random.Random(2)
+    for _ in range(3000):
+        rgb, level = [rnd.choice((0, 255, rnd.randrange(256))) for _ in range(3)], rnd.randrange(1, 101)
+        rgb[rnd.randrange(3)] = 255
+        tint = rnd.choice((0, 40))
+        x = [c * level / 100 for c in rgb]
+        a, b = player.wiz_params({"tint": tint}, (level, rgb)), wiz.pilot(x, False, tint / 100)
+        assert a.keys() == b.keys() and all(abs(a[k] - b[k]) <= 1 for k in a), (rgb, level, a, b)
+    p = player.govee_packets({"color_cmd": "B"}, (50, (255, 90, 0)))
+    assert p == [govee_ble.power(True), govee_ble.colour("B", 255, 90, 0), govee_ble.brightness(50, 100)]
+
+
+def colour(packets):
+    return packets[1][3:6] if len(packets) == 3 else None
+
+
+@micropython
+def test_phone_page(tmp_path):
+    now = int(time.time())
+    (tmp_path / "sundown.txt").write_text(f"{now - 600} 0 50 255 150 60\n{now + 9000} 0 0 0 0 0\n")
+    (tmp_path / "plan.txt").write_text(f"{now - 600} 0 70\n{now + 9000} 0 0\n")
+    (tmp_path / "conf.json").write_text(json.dumps(export.conf(FX, "other", None, now - 9999, "KEY")))
+    shutil.copy(APP / "device" / "page.html", tmp_path)
+    with socket.socket() as so:
+        so.bind(("127.0.0.1", 0))
+        port = so.getsockname()[1]
+    proc = subprocess.Popen(["micropython", str(APP.parent / "tests" / "device_web.py"), str(APP / "device"), str(port)], cwd=tmp_path)
+
+    def ask(method, path):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+        c.request(method, path)
+        a = c.getresponse()
+        return a.status, a.read().decode()
+
+    def until(ok, secs=20):
+        end = time.time() + secs
+        while True:
+            try:
+                x = json.loads((tmp_path / "shown.json").read_text())
+                if ok(x):
+                    return
+            except (OSError, ValueError):
+                x = None
+            assert time.time() < end, x
+            time.sleep(0.1)
+    try:
+        for _ in range(50):
+            try:
+                assert ask("GET", "/")[0] == 403
+                break
+            except OSError:
+                time.sleep(0.1)
+        assert ask("POST", "/do?set=off")[0] == 403 and ask("GET", "/conf.json?k=KEY")[0] == 404
+        code, page = ask("GET", "/?k=KEY")
+        assert code == 200 and page == (APP / "device" / "page.html").read_text()
+        rooms = [r["name"] for r in json.loads(ask("GET", "/state?k=KEY")[1])["rooms"]]
+        assert rooms == ["music", "kitchen", "corridor"]
+        s = json.loads(ask("POST", "/do?k=KEY&room=1&set=blue")[1])["rooms"]
+        assert s[1]["light"] == [60, [0, 60, 255]] and s[0]["light"] == [50, [255, 150, 60]] and s[1]["wait"] == 1
+        until(lambda x: x.get("k1") and colour(x["k1"]) == [0, 60, 255], 3)                      # quick: that lamp first
+        ask("POST", "/do?k=KEY&room=1&set=10")
+        until(lambda x: x["k1"][2][2] == 26 or x["k1"][2][2] == 10, 3)
+        ask("POST", "/do?k=KEY&room=&set=off")
+        until(lambda x: len(x) == 6 and not x["w1"]["state"] and all(v[-1][1:3] == [1, 0] for n, v in x.items() if n != "w1"), 5)
+        for bad in ("/do?k=KEY&set=nonsense", "/do?k=KEY&room=99&set=off", "/do?k=KEY&room=x&set=off"):
+            with pytest.raises((http.client.HTTPException, OSError)):                            # no answer, but it lives on
+                ask("POST", bad)
+        ask("POST", "/do?k=KEY&set=auto")
+        until(lambda x: x["w1"]["state"] and colour(x["k1"]) == [255, 150, 60], 6)
+        assert json.loads(ask("POST", "/do?k=KEY&away=1")[1])["away"] and (tmp_path / "away.flag").exists()
+        until(lambda x: colour(x["m1"]) == list(player.WARM) and x["k1"][-1][1:3] == [1, 0], 6)
+        assert not json.loads(ask("POST", "/do?k=KEY&away=0")[1])["away"] and not (tmp_path / "away.flag").exists()
+        (tmp_path / "pc").write_text("")                                                        # the PC takes over
+        time.sleep(0.5)
+        s = json.loads(ask("POST", "/do?k=KEY&set=off")[1])
+        assert s["pc"] and s["rooms"][0]["light"][0] == 50
+        time.sleep(3)
+        old = (tmp_path / "shown.json").stat().st_mtime_ns
+        time.sleep(2)
+        assert (tmp_path / "shown.json").stat().st_mtime_ns == old                              # hands off
+        (tmp_path / "pc").unlink()
+        until(lambda x: (tmp_path / "shown.json").stat().st_mtime_ns != old, 10)                # and back again
+    finally:
+        proc.kill()

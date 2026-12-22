@@ -1438,6 +1438,19 @@ def sync_autostart():
         print("autostart:", ex)
 
 
+async def device_hello():
+    """Tells the stand-alone device (device/player.py) that the PC has the lamps now; it steps back until this stops."""
+    from drivers.wiz import lan_broadcasts, lan_socket
+    while True:
+        try:
+            with lan_socket() as so:
+                for bc in lan_broadcasts():
+                    so.sendto(b"strobocop", (bc, 38777))
+        except OSError:
+            pass                                   # no network right now
+        await asyncio.sleep(10)
+
+
 async def on_start(app):
     await DRIVER.start()
     DET.sensitivity = ENGINE.state.get("audio", {}).get("sensitivity", 50)
@@ -1450,6 +1463,8 @@ async def on_start(app):
         E.vacation.keep_awake(True)
     MAIN_LOOP["loop"] = asyncio.get_running_loop()
     app["loop"] = asyncio.create_task(show_loop(app))
+    if DRIVER.name != "sim":
+        app["device"] = asyncio.create_task(device_hello())
     app["follow"] = asyncio.create_task(FOLLOW.run(follow_clock, follow_hello))
 
 

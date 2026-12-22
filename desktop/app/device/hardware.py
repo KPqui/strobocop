@@ -8,6 +8,7 @@ import machine
 
 from player import CHAR, EPOCH, SERVICE, WDT_MS
 
+PC_PORT = 38777           # STROBOCOP on the PC says "strobocop" here every 10 s (device_hello in server.py)
 PACE_MS = 150             # between two commands to a bulb: slow on purpose, Govee flags bulbs that get too many
 COLOURS = {"ok": (0, 12, 0), "lamp": (14, 6, 0), "clock": (0, 0, 16), "off": (0, 0, 0)}   # green, orange, blue, dark
 
@@ -30,6 +31,7 @@ class Hardware:
             self.i2c = machine.I2C(0, sda=machine.Pin(p["rtc"][0]), scl=machine.Pin(p["rtc"][1]), freq=100000)
         self.addr_type = {}
         self.wiz_ip = {}
+        self.ear = None
         self.wdt = machine.WDT(timeout=WDT_MS) if watchdog else None
 
     # ---- time
@@ -75,7 +77,9 @@ class Hardware:
             return False
         import network
         sta = network.WLAN(network.STA_IF)
-        sta.active(True)
+        if not sta.active():
+            network.hostname("strobocop")      # http://strobocop.local
+            sta.active(True)
         if sta.isconnected():
             return True
         try:
@@ -102,10 +106,24 @@ class Hardware:
                 break
             except (OSError, OverflowError):
                 pass
-        if not any(l["kind"] == "wiz" for l in self.conf["lamps"]):
-            import network                     # Wi-Fi was only needed for the time: leave the radio to Bluetooth
-            network.WLAN(network.STA_IF).active(False)
         return t
+
+    async def serve(self, handler):
+        """The page for phones, and an ear for the PC. Without Wi-Fi there is neither."""
+        if not self.conf.get("wifi"):
+            return
+        await self.wifi()
+        import socket
+        await asyncio.start_server(handler, "0.0.0.0", 80)
+        self.ear = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.ear.setblocking(False)
+        self.ear.bind(socket.getaddrinfo("0.0.0.0", PC_PORT)[0][-1])
+
+    def heard_pc(self):
+        try:                                   # anyone in the home Wi-Fi could say this; it only makes us step back
+            return self.ear is not None and self.ear.recvfrom(32)[0] == b"strobocop"
+        except OSError:
+            return False
 
     # ---- lamps
     async def govee(self, lamp, packets):
@@ -134,7 +152,7 @@ class Hardware:
                     pass
         return False
 
-    async def wiz(self, lamp, level):
+    async def wiz(self, lamp, params):
         """WiZ: found by its mac with a broadcast, then one small UDP message; its answer is the proof."""
         if not await self.wifi():
             return False
@@ -147,7 +165,6 @@ class Hardware:
             except OSError:
                 pass
             s.bind(("0.0.0.0", 0))
-            p = {"state": True, "temp": 2700, "dimming": max(10, min(100, level))} if level else {"state": False}
             for _ in range(3):
                 ip = self.wiz_ip.get(lamp["mac"])
                 if not ip:
@@ -155,7 +172,7 @@ class Hardware:
                     if not ip:
                         continue
                     self.wiz_ip[lamp["mac"]] = ip
-                if await self._ask(s, ip, {"method": "setPilot", "params": p}, None):
+                if await self._ask(s, ip, {"method": "setPilot", "params": params}, None):
                     return True
                 self.wiz_ip.pop(lamp["mac"], None)            # maybe a new address from the router
             return False

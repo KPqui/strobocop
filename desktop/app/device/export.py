@@ -1,5 +1,7 @@
-"""Works out the evenings in advance for the device: DATA/fixtures.json + state.json -> plan.txt + conf.json (private)."""
+"""Works out a year of evenings in advance for the device: DATA/fixtures.json + state.json -> sundown.txt, plan.txt (vacation)
+and conf.json (all private)."""
 import datetime
+import secrets
 import time
 
 import engine as E
@@ -26,7 +28,30 @@ def lamps(fixtures):
                         "color_cmd": f.get("color_cmd") or "B", "bri_scale": f.get("bri_scale")})
         else:
             no.append(f.get("name", f["id"]))
+            continue
+        out[-1].update({k: f[k] for k in ("trim", "gain", "tint") if f.get(k) is not None}, room=f.get("room") or "music")
     return out, no
+
+
+def sundown_lines(state, first, days):
+    """["<unix time> 0 <level> <r> <g> <b>"]: SUNDOWN of `days` evenings, a line for every change you can see."""
+    sl = dict(E.default_state()["sleep"], **(state.get("sleep") or {}), tonight=None)
+    out = []
+    for k in range(days):
+        day = first + datetime.timedelta(days=k)
+        noon = int(time.mktime((day.year, day.month, day.day, 12, 0, 0, 0, 0, -1)))
+        last, seen = (0, 0, 0, 0), 0.0
+        for t in range(noon, noon + 18 * 3600, 120):
+            rgb, lv, _ = E.sundown_level(sl, time.localtime(t))
+            new, s = (round(lv), *map(round, rgb)), (lv / 100) ** (1 / E.GAMMA)
+            if not new[0]:
+                new = (0, 0, 0, 0)
+            if bool(new[0]) != bool(last[0]) or new[0] and (abs(s - seen) >= 0.025 or max(abs(a - b) for a, b in zip(new[1:], last[1:])) >= 10):
+                out.append("%d 0 %d %d %d %d" % (t, *new))
+                last, seen = new, s
+        if last[0]:                                            # bedtime set after 6 in the morning
+            out.append("%d 0 0 0 0 0" % (noon + 18 * 3600))
+    return out
 
 
 def plan_lines(fixtures, state, first, days):
@@ -48,5 +73,6 @@ def plan_lines(fixtures, state, first, days):
     return ["%d %d %d" % (t, i, lv) for t, _, i, lv in sorted(ch)]
 
 
-def conf(fixtures, model, wifi, made):
-    return {"lamps": lamps(fixtures)[0], "pins": MODELS[model]["pins"], "wifi": wifi, "made": int(made)}
+def conf(fixtures, model, wifi, made, key=None):
+    return {"lamps": lamps(fixtures)[0], "pins": MODELS[model]["pins"], "wifi": wifi, "made": int(made),
+            "key": key or secrets.token_urlsafe(8)}

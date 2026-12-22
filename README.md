@@ -75,16 +75,20 @@ switched off while it is on, the lamps come back after an hour.
 - Settings are saved as a whole, with a last good copy (`state.json.bak`, `fixtures.json.bak`).
 - Tests: `python -m pytest desktop/tests`
 
-## VACATION without the PC (new, not yet tried on a real device)
+## SUNDOWN, VACATION and simple light control without the PC (new, not yet tried on a real device)
 
-A small ESP32 board with Bluetooth (for example an M5Stack Atom Lite) can play VACATION by itself: no PC, no phone, no cloud.
-Plug it in and double-click `desktop\app\SetupDevice.bat`. It asks which board and which Wi-Fi, writes MicroPython and the
-evenings, and plays a 90 s preview. After the last evening the lamps stay off.
+A small ESP32 board with Bluetooth (for example an M5Stack Atom Lite) can run the everyday light by itself: no PC, no cloud.
+Plug it in and double-click `desktop\app\SetupDevice.bat`. It asks which board and which Wi-Fi, writes MicroPython and a year of
+evenings, plays a 90 s preview, and shows a QR code for the phone page. Run it again after changing lamps or SUNDOWN.
+- **Phone page** (`http://strobocop.local`, home Wi-Fi only, needs the key from the link): pick a room or all, then off / brightness /
+  colour / slow colour change, back to Sundown, or vacation lights on / off. A room set by hand returns to Sundown after 12 h.
+- **With STROBOCOP running on the PC** the board steps back; about 45 s after the PC is gone it takes the lamps again.
+- Fast effects to the music stay on the PC: the board connects to one Bluetooth lamp after the other.
 - Time comes from Wi-Fi, or from the board's battery clock if it has one. With neither, evenings shift by as long as the power was gone.
 - After a power cut it carries on by itself. A lamp out of reach is skipped and tried again; a hanging board restarts itself.
 - Hold the button half a second: on / off. Green = working, orange = a lamp doesn't answer, blue = time not confirmed, dark = off.
-- Lamp addresses and the Wi-Fi password are only on the PC and, readable, on the board.
-- No TV flicker, so the bulbs get few commands. Uses MicroPython and aioble (both MIT).
+- Lamp addresses and the Wi-Fi password are only on the PC and, readable, on the board. The page is plain HTTP inside the home Wi-Fi.
+- VACATION has no TV flicker, so the bulbs get few commands. Uses MicroPython and aioble (both MIT).
 
 ## App window
 

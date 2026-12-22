@@ -2,7 +2,7 @@
 
 Shared notes for anyone working on StroboCop. Decisions with reasons live in decisions.md.
 
-## Where it stands (0.46)
+## Where it stands (0.47)
 - BASIC pages in the brass look: HOME, PLAY, MUSIC. ADVANCED (old full controls) and SETUP sit beside them.
 - HOME: whole flat and rooms on/off; a closed room is just its switch, an opened room shows lamps, quick lights,
   ROOM SETUPS (which lamps are on, found by lamp-name words: bedroom couch reading / bed reading, kitchen reading /
@@ -43,5 +43,6 @@ Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shado
 ## ESP32 board: the everyday light without the PC (desktop/app/device)
 Goal: Sundown, vacation and quick light changes from a phone work with the PC off. The PC stays the place for shows and setup.
 Data: the PC works out a year of evenings and copies them over USB; hand-set rooms live in the board's memory only.
-Order: 1. vacation on real lamps, 2. Sundown, 3. phone page and taking turns with the PC. All written, none tried on a board yet.
+Order: 1. vacation on real lamps, 2. Sundown, 3. phone page and taking turns with the PC. All written; the first setup and the phone page
+ran on a real board. New board features arrive over Wi-Fi (device/update.py); device/main.py is the one file that never changes that way.
 Can fail: Bluetooth range (one board may not reach every room), memory of small boards, time after a power cut without Wi-Fi.

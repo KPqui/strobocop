@@ -59,6 +59,12 @@ class Hw:
         with open("shown.json", "w") as f:
             f.write(json.dumps(SHOWN))
 
+    def online(self):
+        return True
+
+    def restart(self):
+        P.write("restarted", "1")
+
     def feed(self):
         pass
 

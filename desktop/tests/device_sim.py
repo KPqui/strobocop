@@ -18,6 +18,7 @@ def fresh_open(*a):              # the Linux build closes a file number twice wh
 P.open = fresh_open
 
 random.seed(int(sys.argv[2]))
+P.write("trial.txt", "0")
 WIFI, BATTERY = sys.argv[3] == "wifi", sys.argv[4] == "battery"
 conf = json.loads(open("conf.json").read())
 AWAY = P.read("away.flag") is not None
@@ -91,6 +92,9 @@ class Hw:
         if a <= W["t"] < b:
             return False
         W["lamp"][i] = params if params["state"] else 0
+        return True
+
+    def online(self):
         return True
 
     def feed(self):

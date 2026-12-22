@@ -416,3 +416,25 @@ def test_new_lamp_calibration_reaches_the_m5stack(start):
         cfg = json.loads((data / "fixtures.json").read_text())
         assert [f.get("gain") for f in cfg["fixtures"]] == [[100, 50, 100], [100, 50, 100], None]
         assert sorted(g["name"] for g in cfg["groups"].values()) == ["BEDROOM", "MUSIC ROOM"]
+
+
+def test_m5stack_updates_wait_for_a_quiet_moment(start, monkeypatch):
+    server = start()
+    from device import update
+    (server.data / "device.json").write_text('{"key": "KEY", "secret": "x"}')
+    sent = []
+    monkeypatch.setattr(update, "push", lambda *a: sent.append(a[0]) or True)
+    go = lambda: asyncio.run(server.board_update("10.0.0.9"))
+    go()
+    assert sent == []                                               # first look: maybe a slider is still moving
+    go()
+    assert sent == ["http://10.0.0.9"]
+    server.ENGINE.state["sleep"]["bedtime"] = "01:15"
+    go()
+    assert len(sent) == 1
+    server.ENGINE.state["mode"] = "rave"
+    go()
+    assert len(sent) == 1                                           # never during a show
+    server.ENGINE.state["mode"] = "direct"
+    go()
+    assert len(sent) == 2

@@ -65,6 +65,7 @@ def test_a_week_with_power_cuts(tmp_path, wifi, battery, seed, away):
     out = subprocess.run(["micropython", str(APP.parent / "tests" / "device_sim.py"), str(APP / "device"), str(seed), wifi, battery,
                           str(start + 9 * 86400)], cwd=tmp_path, capture_output=True, text=True, timeout=110)
     assert out.returncode == 0, out.stdout[-500:] + out.stderr[-2000:]
+    assert not (tmp_path / "trial.txt").exists()                            # a version that runs is kept
     r = json.loads(out.stdout.strip().splitlines()[-1])
     print(wifi, battery, seed, r)
     assert r["cuts"] >= 4 and r["end"] == [0] * 6                           # over: everything off
@@ -122,12 +123,12 @@ def test_whole_installation_with_a_pretend_device(tmp_path, monkeypatch, capsys,
         return
     SD.main()
     assert all(("COM9" in c) == c.startswith("esptool") for c in calls)
-    assert list(sent) == [":player.py", ":hardware.py", ":page.html", ":plan.txt", ":sundown.txt", ":conf.json", ":away.flag", ":main.py"]      # starts by itself only at the end
+    assert list(sent) == [":player.py", ":hardware.py", ":page.html", ":lamps.json", ":plan.txt", ":sundown.txt", ":conf.json", ":fp.txt", ":away.flag", ":main.py"]      # starts by itself only at the end
     conf = json.loads(sent[":conf.json"])
     assert conf["wifi"] == {"ssid": "Home", "key": "secret"} and conf["pins"]["neopixel"] == 35 and len(conf["lamps"]) == 6
     out = capsys.readouterr().out
     assert not Path(seen[0]).exists() and "secret" not in out and f"http://strobocop.local/?k={conf['key']}" in out
-    assert json.loads((tmp_path / "device.json").read_text())["key"] == conf["key"]
+    assert json.loads((tmp_path / "device.json").read_text()) == {"key": conf["key"], "secret": conf["secret"]} and conf["secret"] not in out
 
 
 @micropython
@@ -282,3 +283,93 @@ def test_phone_page(tmp_path):
         until(lambda x: colour(x["m1"]) == [255, 150, 60], 12)                                  # the PC is gone: ours again
     finally:
         proc.kill()
+
+
+# ---- updates over Wi-Fi ----------------------------------------------------------
+from device import update  # noqa: E402
+
+
+def test_both_sides_sign_alike_and_know_what_is_new():
+    s = "ab" * 32
+    assert player.sign(s, "put", "n", "x.py", 12, "ff") == update.sign(s, "put", "n", "x.py", 12, "ff") != update.sign(s, "put", "n", "x.py", 13, "ff")
+    day = datetime.date(2027, 1, 10)
+    f = lambda fx=FX, st={}, d=day: update.fingerprint(fx, st, d)
+    assert f() == f(d=datetime.date(2027, 1, 31)) == f(st={"sleep": {"tonight": {"bed": 25}, "auto": True}})     # nothing for the device
+    assert len({f(), f(d=datetime.date(2027, 2, 1)), f(FX[:-1]), f(st={"sleep": {"bedtime": "01:00"}})}) == 4
+    assert set(update.files(FX, {})) == set(player.PARTS)
+
+
+@micropython
+def test_update_over_wifi(tmp_path):
+    now, secret = int(time.time()), "cd" * 32
+    old = {"player.py": "old", "hardware.py": "old", "page.html": "old", "plan.txt": f"{now + 9000} 0 0\n", "sundown.txt": f"{now + 9000} 0 0 0 0 0\n",
+           "conf.json": json.dumps(export.conf(FX, "other", None, now - 9999, "KEY", secret))}
+    for n, x in old.items():
+        (tmp_path / n).write_text(x)
+    with socket.socket() as so:
+        so.bind(("127.0.0.1", 0))
+        port = so.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    proc = subprocess.Popen(["micropython", str(APP.parent / "tests" / "device_web.py"), str(APP / "device"), str(port)], cwd=tmp_path)
+    try:
+        for _ in range(50):
+            try:
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        with pytest.raises(ValueError):                             # the PC gives nothing to a device it doesn't know
+            update.push(base, "ee" * 32, FX, {})
+
+        def raw(path, data=b""):
+            try:
+                with update.urllib.request.urlopen(update.urllib.request.Request(base + path, data=data), timeout=8) as r:
+                    return json.loads(r.read())
+            except (OSError, http.client.HTTPException, ValueError):
+                return None
+        nonce = raw("/hello?c=" + "0" * 32, None)["nonce"]
+        sha = update.hashlib.sha256(b"evil").hexdigest()
+        m = lambda *p, s=secret: update.sign(s, *p)
+        assert raw(f"/put?name=player.py&len=4&sha={sha}&mac={m('put', nonce, 'player.py', 4, sha, s='ee' * 32)}", b"evil") is None     # not signed by us
+        assert raw(f"/put?name=player.py&len=4&sha={sha}&mac={m('put', '0' * 32, 'player.py', 4, sha)}", b"evil") is None               # an old signature
+        assert raw(f"/put?name=main.py&len=4&sha={sha}&mac={m('put', nonce, 'main.py', 4, sha)}", b"evil") is None                      # not a file it may replace
+        assert raw(f"/put?name=player.py&len=4&sha={sha}&mac={m('put', nonce, 'player.py', 4, sha)}", b"live") == {"ok": False}         # changed on the way
+        assert raw(f"/commit?fp=x&mac={m('commit', nonce, 'x')}") == {"ok": False}                                                    # not complete
+        assert all((tmp_path / n).read_text() == x for n, x in old.items()) and not list(tmp_path.glob("*.new"))
+        t = time.time()
+        assert update.push(base, secret, FX[:3], {})
+        while not (tmp_path / "restarted").exists():
+            assert time.time() - t < 30
+            time.sleep(0.1)
+        proc.kill()
+        proc.wait()
+        for n, x in update.files(FX[:3], {}).items():
+            assert (tmp_path / n).read_bytes() == x, n
+        assert (tmp_path / "player.py.old").read_text() == "old" and (tmp_path / "trial.txt").read_text() == "0"
+        proc = subprocess.Popen(["micropython", str(APP.parent / "tests" / "device_web.py"), str(APP / "device"), str(port)], cwd=tmp_path)
+        time.sleep(1.5)
+        assert update.push(base, secret, FX[:3], {}) is False                                                                          # nothing new now
+        assert len(json.loads(raw("/state?k=KEY", None) and http_get(port, "/state?k=KEY"))["rooms"]) == 1                             # the new lamps count
+    finally:
+        proc.kill()
+
+
+def http_get(port, path):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+    c.request("GET", path)
+    return c.getresponse().read()
+
+
+@micropython
+def test_a_version_that_does_not_run_is_taken_back(tmp_path):
+    shutil.copy(APP / "device" / "main.py", tmp_path)
+    (tmp_path / "machine.py").write_text("import sys\ndef reset():\n    sys.exit(7)\n")
+    (tmp_path / "player.py").write_text("this is (broken")
+    (tmp_path / "player.py.old").write_text("def main():\n    print('OLD RUNS')\n")
+    (tmp_path / "trial.txt").write_text("0")
+    src = (tmp_path / "main.py").read_text().replace("time.sleep(10)", "time.sleep(0)")
+    (tmp_path / "main.py").write_text(src)
+    run = lambda: subprocess.run(["micropython", "main.py"], cwd=tmp_path, capture_output=True, text=True, timeout=10)
+    assert [run().returncode for _ in range(3)] == [7, 7, 7]
+    r = run()
+    assert "OLD RUNS" in r.stdout and not (tmp_path / "trial.txt").exists() and run().returncode == 0

@@ -73,6 +73,6 @@ def plan_lines(fixtures, state, first, days):
     return ["%d %d %d" % (t, i, lv) for t, _, i, lv in sorted(ch)]
 
 
-def conf(fixtures, model, wifi, made, key=None):
+def conf(fixtures, model, wifi, made, key=None, secret=None):
     return {"lamps": lamps(fixtures)[0], "pins": MODELS[model]["pins"], "wifi": wifi, "made": int(made),
-            "key": key or secrets.token_urlsafe(8)}
+            "key": key or secrets.token_urlsafe(8), "secret": secret or secrets.token_hex(32)}

@@ -218,6 +218,13 @@ class Hardware:
         return None
 
     # ---- the rest
+    def online(self):
+        import network
+        return network.WLAN(network.STA_IF).isconnected()
+
+    def restart(self):
+        machine.reset()
+
     async def sleep(self, s):
         await asyncio.sleep_ms(int(s * 1000))
 

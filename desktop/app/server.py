@@ -1525,7 +1525,7 @@ def sync_autostart():
         print("autostart:", ex)
 
 
-BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock()}      # somebody took the lamps over on the phone page of device/player.py
+BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock(), "fp": None, "busy": False}      # somebody took the lamps over on the phone page of device/player.py
 
 
 async def board_turn(has):
@@ -1538,8 +1538,29 @@ async def board_turn(has):
             logt("the lamps went to the M5Stack" if has else "the lamps are back on the PC")
 
 
+async def board_update(ip):
+    """A new version, new lamps or a changed SUNDOWN go to the stand-alone device over Wi-Fi: once nothing has changed
+    for a minute, and never during a show."""
+    from device import update
+    if BOARD["busy"] or BOARD["has"] or ENGINE.state["mode"] == "rave" or ENGINE.set_playing():
+        return
+    BOARD["busy"] = True
+    try:
+        fx, st = copy.deepcopy(CFG["fixtures"]), copy.deepcopy({k: ENGINE.state.get(k) for k in ("sleep", "vacation")})
+        secret = json.loads((DATA / "device.json").read_text()).get("secret")
+        fp, before = await asyncio.to_thread(update.fingerprint, fx, st), BOARD["fp"]
+        BOARD["fp"] = fp
+        if secret and fp == before and await asyncio.to_thread(update.push, f"http://{ip}", secret, fx, st):
+            logt("the M5Stack got the newest version, lamps and evenings")
+    except Exception as ex:                         # tried again in a minute
+        print(f"M5Stack update: {type(ex).__name__}: {ex}")
+    finally:
+        BOARD["busy"] = False
+
+
 class BoardEar(asyncio.DatagramProtocol):
-    """The device says "take <key>" every 10 s while it wants the lamps, and "back <key>" when it returns them."""
+    """The device says "take <key>" every 10 s while it wants the lamps, and "back <key>" when it returns them,
+    and "here <key>" every minute while the PC has them."""
     def connection_made(self, transport):
         self.out = transport
 
@@ -1548,6 +1569,8 @@ class BoardEar(asyncio.DatagramProtocol):
             key = json.loads((DATA / "device.json").read_text())["key"].encode()
         except (OSError, ValueError, KeyError):
             return
+        if data == b"here " + key:
+            asyncio.ensure_future(board_update(addr[0]))
         if data in (b"take " + key, b"back " + key):
             asyncio.ensure_future(self.answer(data.startswith(b"take"), addr))
 

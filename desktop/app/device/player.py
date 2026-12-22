@@ -9,7 +9,9 @@ home Wi-Fi can change rooms on page.html. While STROBOCOP runs on the PC, the PC
 unless somebody takes over on the page.
 """
 import asyncio
+import hashlib
 import json
+import os
 import time
 
 CHAR = "00010203-0405-0607-0809-0a0b0c0d2b11"
@@ -26,6 +28,7 @@ COLOURS = {"warm": WARM, "white": (255, 214, 170), "red": (255, 0, 0), "pink": (
 STEP = 30                 # s: in an effect every lamp moves on to the next colour this often
 EFFECTS = {"embers": ((255, 60, 0), (255, 110, 20), (200, 16, 0)), "sea": ((0, 60, 255), (0, 200, 180), (0, 20, 200)),
            "night": ((122, 0, 255), (255, 0, 96), (0, 60, 255))}
+PARTS = ("player.py", "hardware.py", "page.html", "lamps.json", "plan.txt", "sundown.txt")     # may come over Wi-Fi
 WDT_MS = 120000           # the chip restarts itself if the loop hangs this long
 
 
@@ -82,6 +85,25 @@ def wiz_params(lamp, light):
     if not (r or g or b or "w" in p):
         p["r"] = p["g"] = p["b"] = 1
     return p
+
+
+def hexed(b):
+    return "".join(["%02x" % x for x in b])
+
+
+def sign(secret, *parts):
+    """HMAC-SHA256, the same as sign() in update.py."""
+    k = secret.encode()                        # 64 characters, exactly one block
+    inner = hashlib.sha256(bytes([x ^ 0x36 for x in k]))
+    inner.update(" ".join([str(p) for p in parts]).encode())
+    return hexed(hashlib.sha256(bytes([x ^ 0x5C for x in k]) + inner.digest()).digest())
+
+
+def drop(name):
+    try:
+        os.remove(name)
+    except OSError:
+        pass
 
 
 def read(name, default=None):
@@ -153,6 +175,11 @@ class Plan:
 class Player:
     def __init__(self, conf, hw):
         self.conf, self.hw = conf, hw
+        try:
+            conf["lamps"] = json.loads(read("lamps.json") or "x")         # newer than the ones from the USB setup
+        except ValueError:
+            pass
+        self.nonce, self.got, self.news = None, set(), -1e9
         self.lamps = conf["lamps"]
         self.plan, self.sun = Plan(), Plan("sundown.txt")
         self.away = read("away.flag") is not None                   # VACATION instead of SUNDOWN
@@ -320,6 +347,8 @@ class Player:
                     raise ValueError
             method, path, _ = head.split(b"\r\n", 1)[0].decode().split(" ", 2)
             path, _, q = path.partition("?")
+            if path in ("/hello", "/put", "/commit"):
+                return await self.update(path, dict([x.split("=", 1) for x in q.split("&")]), head.split(b"\r\n\r\n", 1)[1], r, w)
             a = dict([x.split("=", 1) for x in q.split("&") if "=" in x])
             code, kind, body = "200 OK", "application/json", None
             if not self.conf.get("key") or a.get("k") != self.conf["key"]:
@@ -347,8 +376,55 @@ class Player:
             await w.drain()
         except (OSError, ValueError, KeyError, IndexError, asyncio.TimeoutError):    # a broken request costs only itself
             pass
-        w.close()
-        await w.wait_closed()
+        finally:
+            w.close()
+            await w.wait_closed()
+
+    async def update(self, path, a, body, r, w):
+        """The other half of update.py: STROBOCOP on the PC brings a new version, lamps or evenings."""
+        secret, ok, out = self.conf["secret"], False, {}
+        if path == "/hello":
+            if len(a["c"]) != 32:
+                return
+            self.nonce, self.got = hexed(os.urandom(16)), set()
+            out = {"nonce": self.nonce, "fp": read("fp.txt", ""), "proof": sign(secret, "hello", a["c"], self.nonce)}
+        elif self.nonce is None:
+            return
+        elif path == "/put":
+            name, n = a["name"], int(a["len"])
+            if a["mac"] != sign(secret, "put", self.nonce, name, n, a["sha"]) or name not in PARTS:
+                return
+            h = hashlib.sha256()
+            with open(name + ".new", "wb") as f:
+                while True:
+                    f.write(body)
+                    h.update(body)
+                    n -= len(body)
+                    if n <= 0:
+                        break
+                    body = await asyncio.wait_for(r.read(min(n, 2048)), 10)
+                    if not body:
+                        break
+            ok = n == 0 and hexed(h.digest()) == a["sha"]
+            if ok:
+                self.got.add(name)
+            else:
+                drop(name + ".new")
+        elif a["mac"] == sign(secret, "commit", self.nonce, a["fp"]) and len(self.got) == len(PARTS):
+            ok = True
+        w.write(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n" + json.dumps(out or {"ok": ok}).encode())
+        await w.drain()
+        if path == "/commit" and ok:
+            self.nonce = None
+            write("trial.txt", "0")            # from here on main.py can bring the old version back
+            for name in PARTS:
+                if name[-3:] == ".py" or name == "page.html":
+                    drop(name + ".old")
+                    os.rename(name, name + ".old")
+                os.rename(name + ".new", name)
+            write("fp.txt", a["fp"])
+            await self.hw.sleep(1)
+            self.hw.restart()
 
     def show(self):
         self.hw.led("off" if not self.on else "clock" if self.clock == "saved" else "lamp" if self.fails else "ok")
@@ -358,9 +434,13 @@ class Player:
         asked = saved = -1e9
         await self.hw.serve(self.web)
         await self.pause(12)                   # is the PC there? then leave the lamps alone from the start
+        trial = read("trial.txt") is not None
         while True:
             self.hw.feed()
             up = self.hw.uptime()
+            if trial and up > 60 and self.hw.online():              # it runs and can be reached: this version stays
+                trial = False
+                drop("trial.txt")
             if up - asked > (86400 if self.clock == "wifi" else 600):
                 asked = up
                 await self.ask_time()
@@ -397,6 +477,9 @@ class Player:
             elif word in (b"strobocop", b"mine"):
                 self.took = self.took and word == b"strobocop"
                 self.step_back()
+                if up - self.news > 60:
+                    self.news = up
+                    self.hw.tell_pc("here")    # the PC looks if it has something new for us
             if self.took and (word == b"strobocop" or up - self.said > 10):
                 self.said = up
                 self.hw.tell_pc("take")

@@ -19,9 +19,8 @@ HERE = Path(__file__).resolve().parent
 APP = HERE.parent
 DATA = APP.parent / "DATA"
 sys.path[:0] = [str(APP), str(HERE)]
-import export  # noqa: E402
+from device import export, update  # noqa: E402
 
-DAYS = 366                # the evenings are worked out for a year
 USB = {0x303A: "Espressif / M5Stack", 0x10C4: "USB serial (CP210x)", 0x1A86: "USB serial (CH34x)", 0x0403: "USB serial (FTDI)"}
 FIRMWARE = "https://micropython.org/resources/firmware/{}-20241129-v1.24.1.bin"
 CHIPS = {"ESP32-S3": ("ESP32_GENERIC_S3", "0x0"), "ESP32-C3": ("ESP32_GENERIC_C3", "0x0"),
@@ -167,19 +166,20 @@ def main():
             port = find_port(30)                                # it can come back under another number
         now = time.time()
         today = datetime.date.today()
-        for f, lines in (("plan.txt", export.plan_lines(fixtures, state, today, DAYS)),
-                         ("sundown.txt", export.sundown_lines(state, today, DAYS))):
-            (tmp / f).write_text("\n".join(lines) + "\n", newline="\n")
-        conf = export.conf(fixtures, model, wifi, now, load("device.json").get("key"))      # same link again: saved icons keep working
-        (DATA / "device.json").write_text(json.dumps({"key": conf["key"]}))
+        parts = update.files(fixtures, state)
+        for f, data in parts.items():
+            (tmp / f).write_bytes(data)
+        old = load("device.json")                               # same link again: saved icons keep working
+        conf = export.conf(fixtures, model, wifi, now, old.get("key"), old.get("secret"))
+        (DATA / "device.json").write_text(json.dumps({k: conf[k] for k in ("key", "secret")}))
+        (tmp / "fp.txt").write_text(update.fingerprint(fixtures, state))
         (tmp / "conf.json").write_text(json.dumps(conf))
         (tmp / "away.flag").write_text("1")
         quit_strobocop()
         mp = ("mpremote", "connect", port)
         print("Copying the evenings and settings ...")
         tool(*mp, "mip", "install", "aioble")
-        for f in (HERE / "player.py", HERE / "hardware.py", HERE / "page.html", tmp / "plan.txt", tmp / "sundown.txt",
-                  tmp / "conf.json", *([tmp / "away.flag"] if away else [])):
+        for f in [tmp / f for f in (*parts, "conf.json", "fp.txt", *(["away.flag"] if away else []))]:
             tool(*mp, "fs", "cp", f, ":" + f.name, timeout=900)
         tool(*mp, "exec", f"import machine,time; g=time.gmtime({int(time.time())}-(946684800 if time.gmtime(0)[0]==2000 else 0)); "
                           "machine.RTC().datetime((g[0],g[1],g[2],g[6],g[3],g[4],g[5],0)); "
@@ -192,7 +192,8 @@ def main():
         tool(*mp, "reset")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)              # holds the Wi-Fi password
-    print(f"\nREADY until {today + datetime.timedelta(days=DAYS - 1)}. Then, or after changing lamps or SUNDOWN, run this again." if good
+    print(f"\nREADY until {today + datetime.timedelta(days=update.DAYS - 1)}. From now on STROBOCOP keeps it up to date over Wi-Fi: "
+          "new versions, lamps and SUNDOWN changes. You don't need this setup again." if good
           else "\nIt is installed, but do NOT rely on it: use the lamp makers' own apps for now.")
     print("Plug the device into a USB charger in the middle of the flat, close to the Bluetooth lamps.\n"
           "It steps back while STROBOCOP runs on this PC. Keep the Govee app closed: a lamp only listens to one at a time.")

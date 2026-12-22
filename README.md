@@ -79,7 +79,10 @@ switched off while it is on, the lamps come back after an hour.
 
 A small ESP32 board with Bluetooth (for example an M5Stack Atom Lite) can run the everyday light by itself: no PC, no cloud.
 Plug it in and double-click `desktop\app\SetupDevice.bat`. It asks which board and which Wi-Fi, writes MicroPython and a year of
-evenings, plays a 90 s preview, and shows a QR code for the phone page. Run it again after changing lamps or SUNDOWN.
+evenings, plays a 90 s preview, and shows a QR code for the phone page. Once is enough: after that STROBOCOP keeps it up to date
+over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
+- **Updates:** while STROBOCOP runs, new versions, lamps and SUNDOWN changes reach the board by themselves within a few minutes, never
+  during a show. Every file is signed with a secret that was written over USB. A version that doesn't run is taken back after three tries.
 - **Phone page** (`http://strobocop.local`, home Wi-Fi only, needs the key from the link): pick a room or all, then off / brightness /
   colour / slow colour change, back to Sundown, or vacation lights on / off. A room set by hand returns to Sundown after 12 h.
 - **With STROBOCOP running on the PC** the board steps back; about 45 s after the PC is gone it takes the lamps again. "Take over

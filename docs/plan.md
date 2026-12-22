@@ -38,6 +38,8 @@ Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shado
 - Scenes that merge with Sundown (scene colours, Sundown's dimming and bedtime).
 - More house effects; cosy spots finer than a room (needs the lamp map).
 - Wall tablet in the hallway (with its mic) as the home control panel.
+- Motion light (lab): device/motion.py works out the whole flat from the lamps' own sensing, tests/motion_lab.py compares ways on
+  simulated people. Next: a walking test with real lamps (MotionTest.bat), then wire it into player.py.
 - Lamp map (SETUP, PC): where each lamp hangs in each room, listening spots with a facing direction, and which rooms play together.
 
 ## ESP32 board: the everyday light without the PC (desktop/app/device)

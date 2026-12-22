@@ -12,6 +12,7 @@ Whoever touches the lights last has them: a tap on the page takes them, a tap in
 import asyncio
 import hashlib
 import json
+import math
 import os
 import time
 
@@ -29,6 +30,8 @@ COLOURS = {"warm": WARM, "white": (255, 214, 170), "red": (255, 0, 0), "pink": (
 TV = (1, 1, 1)            # a lamp with this colour plays TV: a new picture every few seconds
 SHOTS = ((30, (150, 175, 255)), (14, (120, 150, 255)), (48, (190, 205, 255)), (24, (255, 190, 130)), (40, (150, 175, 255)),
          (18, (255, 120, 80)), (34, (140, 220, 170)))
+SCENES = {"cosy": (55, (255, 146, 39)), "daylight": (100, (255, 219, 186)), "moonlight": (28, (61, 91, 255)),
+          "velvet": (24, (255, 23, 84))}                               # as on HOME in STROBOCOP (a test compares them)
 STEP = 30                 # s: in an effect every lamp moves on to the next colour this often
 EFFECTS = {"embers": ((255, 60, 0), (255, 110, 20), (200, 16, 0)), "sea": ((0, 60, 255), (0, 200, 180), (0, 20, 200)),
            "night": ((122, 0, 255), (255, 0, 96), (0, 60, 255))}
@@ -203,6 +206,8 @@ class Player:
             if l.get("room") not in self.rooms:
                 self.rooms.append(l.get("room"))
         self.own = {}                          # lamp number -> (level, colour or effect name, when): set by hand
+        self.timer = {}                        # lamp number -> (from, seconds, light at that moment): fades to off
+        self.breath = set()                    # lamps whose light breathes softly
         self.fresh = set()                     # lamps somebody is waiting for
         self.taps = 0
         self.pc = None                         # when STROBOCOP on the PC was last heard
@@ -243,6 +248,14 @@ class Player:
         plan = self.plan.at(now) if self.away else self.sun.at(now)
         out = []
         for i in range(len(self.lamps)):
+            if i in self.timer:
+                t, secs, (level, rgb) = self.timer[i]
+                left = 1 - (now - t) / secs
+                if 0 < left <= 1:
+                    out.append((max(1, round(level * left)), rgb))
+                    continue
+                del self.timer[i]
+                self.own[i] = (0, "warm", now)
             level, name, t = self.own.get(i, (0, None, 0))
             if name and not 0 <= now - t < HOLD:
                 del self.own[i]
@@ -256,7 +269,9 @@ class Player:
                 out.append(OFF)
             else:
                 fx = EFFECTS.get(name)
-                out.append((level, fx[(now // STEP + i) % len(fx)] if fx else COLOURS.get(name) or full_strength(name)))
+                if i in self.breath:           # up and down by a seventh in 14 s, every lamp a little later than the one before
+                    level = max(1, min(100, round(level * (1 + 0.14 * math.sin(now * 0.449 + i * 0.8)))))
+                out.append((level, fx[(now // STEP + i) % len(fx)] if fx else COLOURS.get(name) or name in SCENES and SCENES[name][1] or full_strength(name)))
         return out
 
     def due(self, now):
@@ -344,18 +359,37 @@ class Player:
                 self.hw.remove("away.flag")
             self.own = {}
             what = "auto"
-        if len(what) == 6 and what not in EFFECTS:
+        if len(what) == 6 and what not in EFFECTS and what not in SCENES:
             full_strength(what)                # any colour from the circle; nonsense is refused here
         self.taps += 1
         room = self.rooms[int(a["room"])] if a.get("room") else None
         now = self.hw.now()
+        mins = int(a["timer"]) if "timer" in a else None
+        was = self.wanted(now)
         for i, l in enumerate(self.lamps):
             if room is not None and l.get("room") != room:
                 continue
             level, name, _ = self.own.get(i, (0, None, 0))
             name = None if name == "keep" else name
+            if mins is not None:
+                light = was[i] or (40, WARM)   # None: STROBOCOP left a light here that we don't know
+                self.timer.pop(i, None)
+                if mins and light[0]:
+                    self.timer[i] = (now, 60 * max(1, min(240, mins)), light)
+                continue
+            self.timer.pop(i, None)
+            if what == "breathe":
+                self.breath ^= {i}
+                continue
+            if what in SCENES:
+                self.own[i] = (SCENES[what][0], what, now)
+                self.fresh.add(i)
+                self.told.pop(i, None)
+                self.fails.pop(i, None)
+                continue
             if what == "auto":
                 self.own.pop(i, None)
+                self.breath.discard(i)
             elif what == "off":
                 self.own[i] = (0, name or "warm", now)
             elif what in COLOURS or what in EFFECTS or len(what) == 6:
@@ -375,7 +409,8 @@ class Player:
             ids = [i for i, l in enumerate(self.lamps) if l.get("room") == r]
             o = self.own.get(ids[0])
             rooms.append({"name": r, "light": want[ids[0]] or OFF, "set": o[1] if o else None,
-                          "miss": sum(i in self.fails for i in ids), "wait": sum(i in self.fresh for i in ids)})
+                          "miss": sum(i in self.fails for i in ids), "wait": sum(i in self.fresh for i in ids), "breathe": ids[0] in self.breath,
+                          "timer": max(0, round((self.timer[ids[0]][0] + self.timer[ids[0]][1] - self.hw.now()) / 60)) if ids[0] in self.timer else None})
         return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms}
 
     async def web(self, r, w):
@@ -522,7 +557,7 @@ class Player:
                     if n != self.taps or not self.on or self.pc_here():
                         break
             self.show()
-            await self.pause(1 if self.away and TV in [x[1] for x in self.plan.state.values()] else 5)
+            await self.pause(2 if self.breath else 1 if self.away and TV in [x[1] for x in self.plan.state.values()] else 5)
 
     async def pause(self, s):
         for _ in range(s * 10):

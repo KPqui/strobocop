@@ -429,3 +429,55 @@ def test_tv_plays_on_some_evenings(tmp_path):
     shots = [p.wanted(t + k)[n] for k in range(0, 120, 2)]
     assert len(set(shots)) >= 5 and all(player.wiz_params({}, x)["state"] for x in shots)
     assert all(player.wiz_params({"trim": 40}, (100, player.COLOURS["full"]))[k] == v for k, v in (("temp", 3600), ("dimming", 100)))
+
+
+def logic(start=1_800_000_000):
+    """The player's own logic without a network: time only moves when told to."""
+    class Hw:
+        t = start
+
+        def now(self):
+            return self.t
+
+        def uptime(self):
+            return self.t - start
+    p = player.Player({"made": 0, "key": "K", "lamps": export.lamps(TVS + [dict(TVS[0], id="k", room="kitchen", mac="00:11:22:33:66:01")])[0]}, Hw())
+    p.sun.at = lambda t: {0: (50, (255, 150, 60))}
+    return p
+
+
+def test_sleep_timer_fades_one_room_and_stays_off():
+    p = logic()
+    p.do({"set": "blue", "room": "1"})
+    p.do({"timer": "30", "room": "0"})
+    seen = []
+    for m in range(0, 31):
+        p.hw.t = 1_800_000_000 + 60 * m
+        seen.append(p.wanted(p.hw.t)[0][0])
+    assert seen[0] == 50 and seen[15] == 25 and seen[-1] == 0 and seen == sorted(seen, reverse=True)
+    assert p.wanted(p.hw.t)[3] == (60, (0, 60, 255))                    # the kitchen didn't notice
+    p.hw.t += 3 * 3600
+    assert p.wanted(p.hw.t)[0][0] == 0                                  # off is off, SUNDOWN doesn't bring it back tonight
+    p.hw.t += 10 * 3600
+    assert p.wanted(p.hw.t)[0][0] == 50                                 # but it does the next day
+    p.do({"timer": "60", "room": "0"})
+    p.do({"set": "warm", "room": "0"})
+    assert not p.timer                                                  # any tap on the room ends the timer
+    p.do({"timer": "30", "room": ""})
+    p.do({"timer": "0", "room": ""})
+    assert not p.timer and p.state()["rooms"][0]["timer"] is None
+
+
+def test_scenes_look_as_in_strobocop_and_breathe_softly():
+    for name, want in (("cosy", [c * 0.55 for c in E.kelvin_rgb(2200)]), ("daylight", E.kelvin_rgb(4500)),
+                       ("moonlight", [c * 0.28 for c in (0x3D, 0x5B, 0xFF)]), ("velvet", [c * 0.35 for c in (0xB0, 0x10, 0x3A)])):
+        level, rgb = player.SCENES[name]
+        assert [c * level / 100 for c in rgb] == pytest.approx(want, abs=3), name
+    p = logic()
+    p.do({"set": "cosy", "room": ""})
+    p.do({"set": "breathe", "room": "0"})
+    a = [p.wanted(p.hw.t + s)[0][0] for s in range(0, 60, 2)]
+    assert 45 <= min(a) < 50 and 60 < max(a) <= 63 and max(abs(x - y) for x, y in zip(a, a[1:])) <= 7
+    assert {p.wanted(p.hw.t + s)[3][0] for s in range(0, 60, 2)} == {55}
+    p.do({"set": "auto", "room": ""})
+    assert not p.breath

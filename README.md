@@ -105,7 +105,8 @@ over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
 
 ## App window
 
-STROBOCOP opens in its own window (Edge or Chrome in app mode, no tabs or address bar). Closing the window quits STROBOCOP.
+STROBOCOP opens in its own window (Edge or Chrome in app mode, no tabs or address bar). Closing the window leaves it
+running in the background; the icon next to the clock opens it again or quits it.
 
 ## RAVE
 

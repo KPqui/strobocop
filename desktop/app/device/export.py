@@ -35,7 +35,7 @@ def lamps(fixtures):
 
 def sundown_lines(state, first, days):
     """["<unix time> 0 <level> <r> <g> <b>"]: SUNDOWN of `days` evenings, a line for every change you can see."""
-    sl = dict(E.default_state()["sleep"], **(state.get("sleep") or {}), tonight=None)
+    sl = {**E.default_state()["sleep"], **(state.get("sleep") or {}), "tonight": None}
     out = []
     for k in range(days):
         day = first + datetime.timedelta(days=k)

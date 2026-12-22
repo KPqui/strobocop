@@ -105,6 +105,10 @@ def test_whole_installation_with_a_pretend_device(tmp_path, monkeypatch, capsys,
         return "Chip is ESP32-S3 (QFN56)" if "chip_id" in a else ""
     monkeypatch.setattr(SD, "DATA", tmp_path)
     (tmp_path / "fixtures.json").write_text(json.dumps({"fixtures": FX}))
+    st = E.default_state()                                                                      # a state as the app saves it, all keys there
+    st["sleep"].update(bedtime="00:15", tonight={"day": "2027-01-10", "bed": 25.5, "ah": 20.0, "au": 0.5})
+    st["vacation"] = {"on": True, "bed_h": 23.5, "tv": True, "morning": True, "lively": 2}
+    (tmp_path / "state.json").write_text(json.dumps(st))
     monkeypatch.setattr(SD, "tool", tool)
     ports = iter(["COM9", "COM12"])                                         # another number after installing
     monkeypatch.setattr(SD, "find_port", lambda wait=0: next(ports))
@@ -373,3 +377,17 @@ def test_a_version_that_does_not_run_is_taken_back(tmp_path):
     assert [run().returncode for _ in range(3)] == [7, 7, 7]
     r = run()
     assert "OLD RUNS" in r.stdout and not (tmp_path / "trial.txt").exists() and run().returncode == 0
+
+
+def test_a_problem_before_erasing_costs_nothing(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(SD, "DATA", tmp_path)
+    (tmp_path / "fixtures.json").write_text(json.dumps({"fixtures": FX}))
+    monkeypatch.setattr(SD, "tool", lambda *a, **k: calls.append(a) or "Chip is ESP32-S3 (QFN56)")
+    monkeypatch.setattr(SD, "find_port", lambda wait=0: "COM9")
+    monkeypatch.setattr(SD.update, "files", lambda *a: 1 / 0)
+    answers = iter(["2", "", "1", "y"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(answers))
+    with pytest.raises(ZeroDivisionError):
+        SD.main()
+    assert len(calls) == 1 and "chip_id" in calls[0]

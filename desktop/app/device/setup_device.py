@@ -148,6 +148,9 @@ def main():
                   ["SUNDOWN every evening", "VACATION: lights as if somebody is home"]) == 1
     if not yes(f"Found {chip} on {port}. Everything on the device will be ERASED and replaced. Go on?"):
         stop("Nothing was changed.")
+    print("\nWorking out a year of evenings ...")
+    today = datetime.date.today()
+    parts = update.files(fixtures, state)                       # before anything is erased: a problem here must cost nothing
     tmp = Path(tempfile.mkdtemp())
     try:
         wifi = ask_wifi(tmp, any(l["kind"] == "wiz" for l in lamps))
@@ -165,8 +168,6 @@ def main():
             time.sleep(4)
             port = find_port(30)                                # it can come back under another number
         now = time.time()
-        today = datetime.date.today()
-        parts = update.files(fixtures, state)
         for f, data in parts.items():
             (tmp / f).write_bytes(data)
         old = load("device.json")                               # same link again: saved icons keep working

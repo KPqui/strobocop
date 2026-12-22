@@ -161,6 +161,8 @@ body.homeMode #views button.on{background:#C89B5A;color:#1A1426}
 #viewHome .rState{font-size:12px;font-weight:600;letter-spacing:1px;color:#1A1426;background:#F3E6CF;border-radius:10px;padding:4px 10px}
 #viewHome .rBtns{display:flex;gap:8px;flex-wrap:wrap;position:relative;margin-top:auto}
 #viewHome .sb{flex:1;min-width:110px;min-height:44px;border-radius:12px;border:1px solid #4A4256;background:#1D1C26;color:var(--ink);font:400 14px "Segoe UI",system-ui,sans-serif;cursor:pointer;padding:0 10px}
+#viewHome .sb.mood.on{background:#3A2A1E;border-color:var(--br);color:var(--brl)}
+#viewHome .rBtns.moods{margin-top:0}
 #viewHome .sb.gold{border-color:var(--br);background:#2A2018;color:var(--brl)}
 #viewHome .side{display:flex;flex-direction:column;gap:18px;min-width:0}
 #viewHome .panel{border-radius:22px;padding:22px;background:var(--card);border:1px solid var(--edge);display:flex;flex-direction:column;gap:12px}
@@ -1163,6 +1165,20 @@ function hFree(){
 // 'auto' goes last: setting it is what lets SUNDOWN take over, otherwise the lamps keep the old scene or show
 function hSundown(){ set(['home_scene'], null); set(['mode'], 'mood'); set(['sleep', 'auto'], true); }
 
+// ROOM MOODS (KP 2026-12-20): one tap on a room's tile changes only that room, the rest of the flat keeps its mood.
+// Cook = WORK LIGHT (ends after 3 h), the others are long QUICK LIGHTs that fade back by themselves.
+const MOODS = {
+  cook:   {n:'Cook', t:'bright work light in this room · tap again to end · ends by itself after 3 h'},
+  dinner: {n:'Dinner', s:7200, t:'warm and low for 2 h'},
+  movie:  {n:'Movie', s:10800, t:'just enough light to find the remote, 3 h'},
+  read:   {n:'Read', s:7200, t:'warm reading light for 2 h'},
+  glow:   {n:'Night light', s:1800, t:'a faint warm glow for 30 min'},
+};
+function hMoods(r){
+  const keys = {kitchen:['cook','dinner'], music:['movie','read','dinner'], bedroom:['read','movie','glow'], corridor:['glow']}[r] || ['read','dinner','movie'];
+  return keys.map(k => Object.assign({k}, MOODS[k]));
+}
+
 function homeBuild(){
   const rooms = hRooms(), big = rooms.includes('music') ? 'music' : rooms[0];
   rooms.sort((a, b) => (b === big) - (a === big));
@@ -1179,7 +1195,13 @@ function homeBuild(){
      <button class="sb" data-hq="${r === 'corridor' ? 'bright' : 'light'}" data-s="600">${r === 'corridor' ? 'Bright' : 'Light'} · 10 min</button>
      <button class="sb gold hide" data-hq="off">Back to normal</button>
     </div>
+    <div class="rBtns moods">${hMoods(r).map(m => `<button class="sb mood" data-mood="${m.k}" data-s="${m.s || 0}" title="${hEsc(m.t)}">${hEsc(m.n)}</button>`).join('')}</div>
    </article>`).join('');
+  $('hRooms').querySelectorAll('[data-mood]').forEach(b => b.onclick = () => {
+    const room = b.closest('[data-hroom]').dataset.hroom, k = b.dataset.mood;
+    if (k === 'cook') { send({op:'cook', room}); return; }
+    if (b.classList.contains('on')) send({op:'quick', room, off: true});
+    else send({op:'quick', room, what: k, s: +b.dataset.s}); });
   $('hRooms').querySelectorAll('[data-htog]').forEach(b => b.onclick = () => hToggleRoom(b.dataset.htog));
   $('hRooms').querySelectorAll('[data-hlamp]').forEach(b => b.onclick = () => {
     const id = b.dataset.hlamp, offs = (S.lamp_off || []).slice(), i = offs.indexOf(id);
@@ -1300,6 +1322,10 @@ function homeFrame(m){
     const ids = hIds(el.dataset.hroom), left = Math.max(0, ...ids.map(i => q[i] || 0)), st = el.querySelector('.rState');
     st.classList.toggle('hide', !left); if (left) st.textContent = 'QUICK · ' + hLeft(left);
     el.querySelector('[data-hq="off"]').classList.toggle('hide', !left);
+    { const wk = (S.work || {}).ids || [], cook = el.querySelector('[data-mood="cook"]');
+      if (cook) { const on = ids.length && ids.every(i => wk.includes(i)); cook.classList.toggle('on', on); cook.textContent = on ? 'Cooking · tap to end' : 'Cook'; }
+      const qw = m.quick_what || {};
+      el.querySelectorAll('[data-mood]:not([data-mood="cook"])').forEach(b => b.classList.toggle('on', ids.some(i => q[i] && qw[i] === b.dataset.mood))); }
     const lit = ids.filter(i => !offs.includes(i)).map(i => HOME.rgb[i]).find(c => c && c !== '#000000');
     el.querySelector('.glow').style.background = lit || 'transparent'; });
   document.querySelectorAll('#hSrc button').forEach(b => b.classList.toggle('on', b.dataset.src === m.source));

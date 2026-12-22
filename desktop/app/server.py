@@ -379,12 +379,45 @@ def quick_ids(room=None, lamp=None):
 
 
 QUICK_LINKS = [            # (label, room, lamp, what, seconds): phone shortcuts and the buttons on the QUICK page
+    ("Kitchen cooking", "kitchen", "", "cook", 3 * 3600),     # WORK LIGHT on the whole kitchen, tap again = off
     ("Kitchen glow", "kitchen", "main", "glow", 90),
     ("Kitchen light 10 min", "kitchen", "", "light", 600),
     ("Corridor glow", "corridor", "", "glow", 90),
     ("Corridor bright 10 min", "corridor", "", "bright", 600),
 ]
 # the /q page itself (room on/off + these) is the first shortcut: "Rooms"
+
+
+COOK_S = 3 * 3600
+
+
+def cook_toggle(ids, on=None):
+    """ROOM MOOD "Cook": WORK LIGHT on these lamps (bright, cooler white, out of every show) while the rest of the
+    flat keeps its mood. Ends by itself after 3 h, so it can't burn all night (KP 2026-12-20: 2 taps to cook)."""
+    w = ENGINE.state.setdefault("work", {"ids": [], "level": 100, "kelvin": 3600})
+    cur = list(w.get("ids") or [])
+    if on is None:
+        on = not all(i in cur for i in ids)
+    w["ids"] = sorted(set(cur) | set(ids)) if on else [i for i in cur if i not in ids]
+    if on:
+        w["until"] = time.time() + COOK_S
+        ENGINE.state["lamp_off"] = [i for i in (ENGINE.state.get("lamp_off") or []) if i not in ids]
+        ENGINE.state["power"] = True
+    return on
+
+
+def cook_expire():
+    w = ENGINE.state.get("work") or {}
+    if w.get("ids") and w.get("until") and time.time() > w["until"]:
+        w["ids"], w["until"] = [], None
+        _dirty["t"] = time.monotonic()
+        logt("ROOM MOOD: cooking light ended after 3 h")
+        try:
+            asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
+        except RuntimeError:
+            pass
+        return True
+    return False
 
 
 def quick_url(room, lamp, what, secs):
@@ -420,6 +453,11 @@ async def quick_page(request):
     elif qy.get("off"):
         ENGINE.quick_off(quick_ids(qy.get("room"), qy.get("lamp")) or None)
         msg = "Back to normal"
+    elif qy.get("what") == "cook":
+        on = cook_toggle(quick_ids(qy.get("room"), qy.get("lamp")))
+        _dirty["t"] = time.monotonic()
+        await broadcast({"type": "state", "state": ENGINE.state})
+        raise web.HTTPFound(f"/q?k={KEY}&msg=" + urllib.parse.quote("Cooking light " + ("on (3 h)" if on else "off")))
     elif qy.get("what"):
         ids = quick_ids(qy.get("room"), qy.get("lamp"))
         try:
@@ -693,6 +731,7 @@ def hand_back(mode, why):
 def fallback_check():
     """KP (2026-12-20): the lights must keep working without anyone fixing them. A RAVE left running (or waiting)
     with no set playing and no music heard for 10 minutes goes back to SUNDOWN. DIRECT / scenes are a choice: kept."""
+    cook_expire()
     if (ENGINE.state.get("vacation") or {}).get("on") and not ENGINE.lightable():
         FB["dark"] = FB["dark"] or time.monotonic()
         if time.monotonic() - FB["dark"] > VAC_DARK_S:
@@ -784,6 +823,10 @@ async def ws_handler(request):
                 ENGINE.bed_now(m.get("minutes"))
             elif op == "bed_shift":                   # LATER / EARLIER TONIGHT
                 ENGINE.bed_shift(float(m.get("minutes") or 0), bool(m.get("reset")))
+                _dirty["t"] = time.monotonic()
+                await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "cook":                        # ROOM MOOD "Cook" on HOME
+                cook_toggle(quick_ids(m.get("room"), None), m.get("on"))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "quick":                       # QUICK LIGHT from the page
@@ -1288,7 +1331,7 @@ async def show_loop(app):
                                  "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
                                  "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                                  "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
-                                 "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks, "quick": ENGINE.quick_left(),
+                                 "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks, "quick": ENGINE.quick_left(), "quick_what": {k: e["what"] for k, e in getattr(ENGINE, "quick", {}).items() if e["until"] > time.monotonic()},
                                  "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(), "hitlag": DRIVER.hit_lag() if hasattr(DRIVER, "hit_lag") else {}, "test": ENGINE.test_info(),
                                  "auto": getattr(ENGINE, "auto_state", "") if ENGINE.state["mode"] == "rave" else "",
                                  "auto_g": round(getattr(ENGINE, "auto_g", 1.0), 3),

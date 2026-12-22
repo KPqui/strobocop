@@ -1048,6 +1048,9 @@ class Engine:
         "dim": (90, 45, 15),            # soft warm light
         "light": (255, 190, 130),       # proper warm light
         "bright": (255, 215, 170),      # bright, for someone leaving
+        "dinner": (150, 70, 22),        # ROOM MOODS on HOME: warm and low, for eating
+        "movie": (40, 17, 5),           # just enough to find the remote
+        "read": (255, 175, 105),        # warm reading light
     }
 
     def quick_on(self, ids, what="glow", secs=60):

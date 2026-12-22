@@ -174,7 +174,7 @@ def plan(day, fixtures, cfg, sunset_h):
     # bedtime: the room goes dark, corridor for a moment, then one small light (reading) on some nights
     if cor:
         lamps.put(cor, bed - 0.03, bed + u(0.06, 0.14), "ROOM", 0.5)
-    if rnd.random() < 0.5:
+    if rnd.random() < (0.75 if other else 0.5):                         # other rooms = mostly the bedroom: reading in bed
         lamps.put([rnd.choice(other or main)], bed + 0.03, bed + u(0.2, 0.6), "DIM", 0.25)
     if rnd.random() < 0.4:                                              # a short light at night
         a = u(bed + 1, 28)

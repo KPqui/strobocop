@@ -120,7 +120,7 @@ def main():
         n = name.lower()
         guess = "kitchen" if any(w in n for w in ("kitchen", "küche", "kueche")) else \
             "corridor" if any(w in n for w in ("corridor", "hall", "flur")) else "music"
-        rooms = sorted({x.get("room") or "music" for x in cfg["fixtures"]} | {"music", "corridor", "kitchen"})
+        rooms = sorted({x.get("room") or "music" for x in cfg["fixtures"]} | {"music", "corridor", "kitchen", "bedroom"})
         room = input(f"  Room ({' / '.join(rooms)}; Enter = {guess}): ").strip().lower() or guess
         old = next((x for x in cfg["fixtures"] if x.get("name", "").lower() == name.lower() and not x.get("mac")), None)
         new = {"driver": "wiz", "model": "WIZ", "mac": mac, "ip": ip, "module": module, "room": room}

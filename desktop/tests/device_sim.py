@@ -100,7 +100,7 @@ class Hw:
         pass
 
     def heard_pc(self):
-        return False
+        return None
 
     def pressed(self):
         return False

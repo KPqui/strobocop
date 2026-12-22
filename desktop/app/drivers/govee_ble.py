@@ -384,3 +384,5 @@ class GoveeBleDriver:
     async def stop(self):
         for t in self.tasks:
             t.cancel()
+        if self.tasks:                             # wait until the bulbs are let go: they take one connection at a time
+            await asyncio.wait(self.tasks, timeout=8)

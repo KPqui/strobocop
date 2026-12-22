@@ -112,7 +112,12 @@ async def go():
         s.sendto(msg, to)
         await asyncio.sleep_ms(50)
         heard.append(hw.heard_pc())
-    assert heard == [False, False, True] and not hw.heard_pc()          # the PC's sign, and only that
+    assert heard == [None, None, b"strobocop"] and not hw.heard_pc()          # the PC's sign, and only that
+    pc = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    pc.bind(socket.getaddrinfo("127.0.0.1", 38778)[0][-1])
+    hw.pc_ip, hw.conf["key"] = "127.0.0.1", "KEY"
+    hw.tell_pc("take")
+    assert pc.recv(50) == b"take KEY"
     print("RADIO OK")
 
 asyncio.run(go())

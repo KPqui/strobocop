@@ -5,7 +5,8 @@ The PC works out a year of evenings in advance (setup_device.py) and writes them
   plan.txt     "<unix time> <lamp number> <level 0-100>": VACATION, level 0 = off. After the last line: all off.
   conf.json    lamps, Wi-Fi, pins, page key (private, never in the repo)
 This file plays them back, slowly: it connects to one lamp, tells it its light, and lets it go again. A phone in the
-home Wi-Fi can change rooms on page.html. While STROBOCOP runs on the PC, the PC has the lamps and this steps back.
+home Wi-Fi can change rooms on page.html. While STROBOCOP runs on the PC, the PC has the lamps and this steps back,
+unless somebody takes over on the page.
 """
 import asyncio
 import json
@@ -21,7 +22,7 @@ HOLD = 12 * 3600          # s: a room set by hand goes back to SUNDOWN after thi
 PC_GONE = 45              # s without a sign of STROBOCOP on the PC (it sends one every 10 s) until the lamps are ours again
 OFF = (0, (0, 0, 0))      # a light is (level 0-100, (r, g, b) at full strength)
 COLOURS = {"warm": WARM, "white": (255, 214, 170), "red": (255, 0, 0), "pink": (255, 0, 96), "violet": (122, 0, 255),
-           "blue": (0, 60, 255), "teal": (0, 200, 180), "green": (0, 255, 80)}
+           "blue": (0, 60, 255), "teal": (0, 200, 180), "green": (0, 255, 80), "full": (255, 200, 145)}     # full = Cook in the app
 STEP = 30                 # s: in an effect every lamp moves on to the next colour this often
 EFFECTS = {"embers": ((255, 60, 0), (255, 110, 20), (200, 16, 0)), "sea": ((0, 60, 255), (0, 200, 180), (0, 20, 200)),
            "night": ((122, 0, 255), (255, 0, 96), (0, 60, 255))}
@@ -61,6 +62,8 @@ def wiz_params(lamp, light):
     x = level / 100 * max(rgb) / 255
     if x < 0.005:
         return {"state": False}
+    if light[1] == COLOURS["full"]:            # the bulb's own white: much brighter than any mix
+        return {"state": True, "temp": 3600, "dimming": max(10, round(level))}
     m = max(rgb)
     col = [c * 255 / m for c in rgb]
     if x < 0.06:
@@ -161,6 +164,7 @@ class Player:
         self.fresh = set()                     # lamps somebody is waiting for
         self.taps = 0
         self.pc = None                         # when STROBOCOP on the PC was last heard
+        self.took, self.said = False, -1e9     # taken over on the page; when the PC was last told so
         self.told = {}                         # lamp number -> (light, when)
         self.fails = {}                        # lamp number -> (count, when)
         self.on = read("off.flag") is None
@@ -250,9 +254,22 @@ class Player:
     def pc_here(self):
         return self.pc is not None and self.hw.uptime() - self.pc < PC_GONE
 
+    def step_back(self):
+        """The PC has the lamps: from here on nobody knows what they show."""
+        self.pc = self.hw.uptime()
+        self.told, self.fails = {}, {}
+        if not self.took:
+            self.own = {}
+
     def do(self, a):
         """One tap on the page. room = number or nothing for all; set = auto, off, a level, a colour or an effect."""
         what = a.get("set", "")
+        if "pc" in a:
+            self.took, self.said = a["pc"] == "take", -1e9
+            if not self.took:
+                self.hw.tell_pc("back")
+                self.step_back()               # at once; if the PC is off after all, this runs out
+            return
         if "away" in a:
             self.away = a["away"] == "1"
             if self.away:
@@ -273,7 +290,7 @@ class Player:
             elif what == "off":
                 self.own[i] = (0, name or "warm", now)
             elif what in COLOURS or what in EFFECTS:
-                self.own[i] = (level or 60, what, now)
+                self.own[i] = (100 if what == "full" else level or 60, what, now)
             else:
                 self.own[i] = (max(1, min(100, int(what))), name or "warm", now)
             self.fresh.add(i)
@@ -290,7 +307,7 @@ class Player:
             o = self.own.get(ids[0])
             rooms.append({"name": r, "light": want[ids[0]], "set": o[1] if o else None,
                           "miss": sum(i in self.fails for i in ids), "wait": sum(i in self.fresh for i in ids)})
-        return {"pc": self.pc_here(), "away": self.away, "on": self.on, "rooms": rooms}
+        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms}
 
     async def web(self, r, w):
         """The page for phones in the home Wi-Fi. Only with the key from the link."""
@@ -309,7 +326,7 @@ class Player:
                 code, kind, body = "403 Forbidden", "text/plain", "Open the link that the setup showed."
             elif method == "GET" and path == "/":
                 kind = "text/html; charset=utf-8"
-            elif method == "POST" and path == "/do" and not self.pc_here():
+            elif method == "POST" and path == "/do" and ("pc" in a or not self.pc_here()):
                 self.do(a)
                 body = json.dumps(self.state())
             elif path in ("/do", "/state"):
@@ -351,8 +368,6 @@ class Player:
             if up - saved > 900:
                 saved = up
                 write("time.txt", str(self.hw.now()))
-            if self.pc_here():
-                self.told, self.fails, self.own = {}, {}, {}
             if self.pc_here() or not self.on:
                 self.fresh = set()
             else:
@@ -373,8 +388,18 @@ class Player:
 
     async def pause(self, s):
         for _ in range(s * 10):
-            if self.hw.heard_pc():
-                self.pc = self.hw.uptime()
+            word, up = self.hw.heard_pc(), self.hw.uptime()
+            if word == b"yours" and self.took:
+                if self.pc is not None:        # somebody just took over: all lamps at once
+                    self.fresh = set(range(len(self.lamps)))
+                    self.taps += 1
+                self.pc = None
+            elif word in (b"strobocop", b"mine"):
+                self.took = self.took and word == b"strobocop"
+                self.step_back()
+            if self.took and (word == b"strobocop" or up - self.said > 10):
+                self.said = up
+                self.hw.tell_pc("take")
             if self.fresh:
                 break
             if self.hw.pressed():

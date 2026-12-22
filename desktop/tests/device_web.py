@@ -1,5 +1,5 @@
 """Runs in the real MicroPython: the phone page over a real connection, on pretend lamps.
-Usage: device_web.py <device folder> <port>. A file "pc" in the current folder = STROBOCOP runs on the PC."""
+Usage: device_web.py <device folder> <port>. A file "pc" in the current folder = what the PC says; "told.txt" = what it is told."""
 import asyncio
 import json
 import os
@@ -35,7 +35,11 @@ class Hw:
         await asyncio.start_server(handler, "127.0.0.1", int(sys.argv[2]))
 
     def heard_pc(self):
-        return P.read("pc") is not None
+        x = P.read("pc")
+        return x.encode() if x else None
+
+    def tell_pc(self, word):
+        P.write("told.txt", word)
 
     async def sleep(self, s):
         await asyncio.sleep_ms(int(s * 1000))

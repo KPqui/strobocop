@@ -38,7 +38,7 @@ class Hw:
         return self.press == 0
 
     def heard_pc(self):
-        return False
+        return None
 
     def led(self, x):
         self.shown = x

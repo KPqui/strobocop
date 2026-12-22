@@ -7,9 +7,9 @@ button{font:inherit;color:inherit;background:#2a2d34;border:0;border-radius:8px;
 :focus-visible{outline:3px solid #f3ecdf;outline-offset:2px}.on{background:#d8b483;color:#1b1510}#rooms i{display:block;height:6px;border-radius:3px;margin-top:6px;background:#000}
 .c{border-radius:50%;width:52px;justify-self:center}.c.on{outline:3px solid #d8b483;outline-offset:3px}.w{width:100%}[inert]{opacity:.4}
 </style>
-<main><h1>Lights</h1><p id="say" role="status"></p>
+<main><h1>Lights</h1><p id="say" role="status"></p><button class="w" id="pc" hidden></button>
 <div id="ctl" style="display:grid;gap:20px"><section><h2>Where</h2><div class="g" id="rooms"></div></section>
-<section><h2>Brightness</h2><div class="g"><button data-s="off">Off</button><button data-s="8">Low</button><button data-s="40">Medium</button><button data-s="100">Bright</button></div></section>
+<section><h2>Brightness</h2><div class="g"><button data-s="off">Off</button><button data-s="8">Low</button><button data-s="40">Medium</button><button data-s="100">Bright</button></div><button class="w" data-s="full" style="margin-top:8px">Full white light</button></section>
 <section><h2>Colour</h2><div class="g" id="cols"></div></section>
 <section><h2>Slow colour change</h2><div class="g t"><button data-s="embers">Embers</button><button data-s="sea">Sea</button><button data-s="night">Night</button></div></section>
 <button class="w" data-s="auto" id="auto">Back to Sundown</button><button class="w" id="away" aria-pressed="false">Vacation lights</button></div></main>
@@ -23,9 +23,10 @@ if(R.childElementCount!=names.length){R.replaceChildren(...names.map(([v,n])=>{c
 [...R.children].forEach((b,i)=>{const on=names[i][0]===room,[l,c]=(S.rooms[i?i-1:0]||{light:[0,[0,0,0]]}).light;b.className=on?'on':'';b.setAttribute('aria-pressed',on);b.lastChild.style.background=i?`rgb(${c.map(x=>Math.round(x*Math.pow(l/100,.5)))})`:'none'});
 const sel=S.rooms.filter((r,i)=>room===''||String(i)===room),set=sel.every(r=>r.set===sel[0].set)?sel[0].set:null,wait=sel.reduce((a,r)=>a+r.wait,0),miss=S.rooms.reduce((a,r)=>a+r.miss,0);
 document.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',b.dataset.s===(set||(S.away?'':'auto'))));
-$('auto').textContent=S.away?'Back to vacation lights':'Back to Sundown';$('away').textContent=S.away?'Turn vacation lights off':'Turn vacation lights on';$('away').setAttribute('aria-pressed',S.away);$('ctl').inert=S.pc;
-$('say').textContent=S.pc?'StroboCop is running on the PC and has the lights.':wait?`Setting ${wait} lamp${wait>1?'s':''} ...`:miss?`${miss} lamp${miss>1?'s do':' does'} not answer.`:S.on?'':'Switched off at the box. Any button turns it on.'}
+$('auto').textContent=S.away?'Back to vacation lights':'Back to Sundown';$('away').textContent=S.away?'Turn vacation lights off':'Turn vacation lights on';$('away').setAttribute('aria-pressed',S.away);$('ctl').inert=S.pc;$('pc').hidden=!S.pc&&!S.took;$('pc').textContent=S.took?'Give the lights back to the PC':'Take over from the PC';
+$('say').textContent=S.pc?S.took?'Asking the PC for the lights ...':'StroboCop is running on the PC and has the lights.':wait?`Setting ${wait} lamp${wait>1?'s':''} ...`:miss?`${miss} lamp${miss>1?'s do':' does'} not answer.`:S.on?'':'Switched off at the box. Any button turns it on.'}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(b)ask('/do',`&set=${b.dataset.s}&room=${room}`,'POST')});
 $('away').onclick=()=>ask('/do',`&away=${S&&S.away?0:1}`,'POST');
+$('pc').onclick=async()=>{await ask('/do',`&pc=${S&&S.took?'back':'take'}`,'POST');setTimeout(()=>ask('/state'),1500)};
 ask('/state');setInterval(()=>document.hidden||ask('/state'),4000);
 </script></html>

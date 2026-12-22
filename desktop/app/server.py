@@ -428,7 +428,7 @@ def cook_expire():
     if w.get("ids") and w.get("until") and time.time() > w["until"]:
         w["ids"], w["until"] = [], None
         _dirty["t"] = time.monotonic()
-        logt("ROOM MOOD: cooking light ended after 3 h")
+        logt("ROOM MOOD: full light ended after 3 h")
         try:
             asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
         except RuntimeError:
@@ -1078,6 +1078,9 @@ async def ws_handler(request):
             elif op == "groups":
                 save_groups(m["groups"])
                 await broadcast({"type": "config", "config": CFG})
+            elif op == "board_back":
+                BOARD["mine"] = time.monotonic() + 30
+                await board_turn(False)
             elif op == "add_wiz":
                 if local and os.name == "nt":                # only from the PC: it opens a console window there
                     os.startfile(str(APP / "AddWizLamp.bat"))
@@ -1331,7 +1334,9 @@ async def show_loop(app):
             # RAVE + BLACK: brightness stays put and hits are sent as colour (one packet, true black between hits)
             test = ENGINE.testing()
             try:
-                if test and ENGINE.test_kind == "FILM":
+                if BOARD["has"]:
+                    pass
+                elif test and ENGINE.test_kind == "FILM":
                     h = ENGINE.film_hint
                     await DRIVER.send(frame, fast=h["fast"], keep_on=h["keep_on"], unlimited=True)
                 else:
@@ -1344,7 +1349,7 @@ async def show_loop(app):
                 loop_error("lamps", ex)
             n += 1
             if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
-                await broadcast({"type": "frame",
+                await broadcast({"type": "frame", "board": BOARD["has"],
                                  "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
                                  "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                                  "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
@@ -1455,6 +1460,41 @@ def sync_autostart():
         print("autostart:", ex)
 
 
+BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock()}      # somebody took the lamps over on the phone page of device/player.py
+
+
+async def board_turn(has):
+    """Gives the lamps to the stand-alone device, or takes them back."""
+    async with BOARD["lock"]:
+        BOARD["t"] = time.monotonic()
+        if has != BOARD["has"]:
+            BOARD["has"] = has
+            await (DRIVER.stop() if has else DRIVER.start())
+            logt("the lamps went to the M5Stack" if has else "the lamps are back on the PC")
+
+
+class BoardEar(asyncio.DatagramProtocol):
+    """The device says "take <key>" every 10 s while it wants the lamps, and "back <key>" when it returns them."""
+    def connection_made(self, transport):
+        self.out = transport
+
+    def datagram_received(self, data, addr):
+        try:
+            key = json.loads((DATA / "device.json").read_text())["key"].encode()
+        except (OSError, ValueError, KeyError):
+            return
+        if data in (b"take " + key, b"back " + key):
+            asyncio.ensure_future(self.answer(data.startswith(b"take"), addr))
+
+    async def answer(self, has, addr):
+        if has and time.monotonic() < BOARD.pop("mine", 0):    # just taken back on the PC: tell it so, once
+            self.out.sendto(b"mine", addr)
+            return
+        await board_turn(has)
+        if has:
+            self.out.sendto(b"yours", addr)
+
+
 async def device_hello():
     """Tells the stand-alone device (device/player.py) that the PC has the lamps now; it steps back until this stops."""
     from drivers.wiz import lan_broadcasts, lan_socket
@@ -1466,8 +1506,15 @@ async def device_hello():
                     so.sendto(b"strobocop", (bc, 38777))
         except OSError:
             pass                                   # no network right now
+    try:
+        await asyncio.get_running_loop().create_datagram_endpoint(BoardEar, local_addr=("0.0.0.0", 38778))
+    except OSError as ex:
+        print("the M5Stack can't take over:", ex)
     while True:
-        await asyncio.to_thread(say)               # looking up the network must not hold up a show
+        if BOARD["has"] and time.monotonic() - BOARD["t"] > 60:
+            await board_turn(False)                # it went silent (unplugged?): never leave the lamps to nobody
+        if not BOARD["has"]:
+            await asyncio.to_thread(say)           # looking up the network must not hold up a show
         await asyncio.sleep(10)
 
 

@@ -9,6 +9,7 @@ import machine
 from player import CHAR, EPOCH, SERVICE, WDT_MS
 
 PC_PORT = 38777           # STROBOCOP on the PC says "strobocop" here every 10 s (device_hello in server.py)
+EAR_PORT = 38778          # and hears us here
 PACE_MS = 150             # between two commands to a bulb: slow on purpose, Govee flags bulbs that get too many
 COLOURS = {"ok": (0, 12, 0), "lamp": (14, 6, 0), "clock": (0, 0, 16), "off": (0, 0, 0)}   # green, orange, blue, dark
 
@@ -32,6 +33,7 @@ class Hardware:
         self.addr_type = {}
         self.wiz_ip = {}
         self.ear = None
+        self.pc_ip = None
         self.wdt = machine.WDT(timeout=WDT_MS) if watchdog else None
 
     # ---- time
@@ -123,10 +125,22 @@ class Hardware:
             print("no phone page:", ex)
 
     def heard_pc(self):
+        """What STROBOCOP on the PC says: "strobocop" = it has the lamps, "yours" = we may, "mine" = it took them back."""
         try:                                   # anyone in the home Wi-Fi could say this; it only makes us step back
-            return self.ear is not None and self.ear.recvfrom(32)[0] == b"strobocop"
+            word, addr = self.ear.recvfrom(32) if self.ear else (b"", None)
         except OSError:
-            return False
+            return None
+        if word == b"strobocop":
+            self.pc_ip = addr[0]
+        return word if word in (b"strobocop", b"yours", b"mine") else None
+
+    def tell_pc(self, word):
+        if self.ear and self.pc_ip:
+            import socket
+            try:
+                self.ear.sendto(("%s %s" % (word, self.conf["key"])).encode(), socket.getaddrinfo(self.pc_ip, EAR_PORT)[0][-1])
+            except OSError:
+                pass
 
     # ---- lamps
     async def govee(self, lamp, packets):

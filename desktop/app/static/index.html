@@ -90,6 +90,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 </style>
 </head>
 <body>
+<button id="boardBar" class="hide" style="position:sticky;top:0;z-index:60;width:100%;min-height:48px;border:0;background:#FFB000;color:#050607;font:600 15px system-ui,sans-serif;padding:8px 16px;cursor:pointer">The M5Stack has the lights, so nothing here reaches the lamps. Tap to take them back.</button>
 <div id="waitBanner" style="display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;background:#FFB000;color:#050607;font:800 13px var(--mono);letter-spacing:.08em;padding:10px 16px;border-radius:8px;box-shadow:0 4px 20px #0008"></div>
 <label id="mstBar" title="one brightness for all lamps, in every mode"><span id="mstLbl">MASTER</span><input type="range" id="mst" min="1" max="100" step="1" aria-label="master brightness, all lamps"><b id="mstV">-</b></label>
 <header>
@@ -1176,7 +1177,8 @@ const MOODS = {
 };
 function hMoods(r){
   const keys = {kitchen:['cook','dinner'], music:['movie','read','dinner'], bedroom:['read','movie','glow'], corridor:['glow']}[r] || ['read','dinner','movie'];
-  return keys.map(k => Object.assign({k}, MOODS[k]));
+  if (r !== 'kitchen') keys.push('cook');          // the same full white light, by a name that fits the room
+  return keys.map(k => Object.assign({k}, MOODS[k], k === 'cook' && r !== 'kitchen' ? {n:'Full light', t:'as bright as the bulbs go, white · tap again to end · ends by itself after 3 h'} : {}));
 }
 
 function homeBuild(){
@@ -1288,8 +1290,10 @@ function homeRender(){
 
 
 // what HOME must say by itself: STROBOCOP not answering, or lamps it can't reach (for 10 s: short dropouts are normal)
+let BOARD = false;
 const LOST = {}; let LASTMSG = Date.now(), GONE = false;
 function homeWarn(status){
+  if (BOARD) status = {};                       // the M5Stack has the lamps: not being connected is right
   const now = Date.now(), lost = [];
   for (const [id, s] of Object.entries(status || {})) {
     if (s === 'sim' || s.startsWith('online') || s.startsWith('error')) delete LOST[id];
@@ -1306,6 +1310,7 @@ function gone(){ GONE = true; homeWarn(); $('hLine').textContent = 'No connectio
   $('drv').textContent = 'NOT CONNECTED: START STROBOCOP.BAT'; $('drv').style.color = '#FF4A3D'; }
 
 function hLeft(s){ return s >= 60 ? Math.ceil(s / 60) + ' MIN' : s + ' S'; }
+$('boardBar').onclick = () => send({op:'board_back'});
 function homeFrame(m){
   if ('blackout' in m && S.blackout !== m.blackout) { S.blackout = m.blackout; homeRender(); }   // BLACKOUT is pressed as a hit, not saved by set()
   homeWarn(m.status);
@@ -1323,7 +1328,7 @@ function homeFrame(m){
     st.classList.toggle('hide', !left); if (left) st.textContent = 'QUICK · ' + hLeft(left);
     el.querySelector('[data-hq="off"]').classList.toggle('hide', !left);
     { const wk = (S.work || {}).ids || [], cook = el.querySelector('[data-mood="cook"]');
-      if (cook) { const on = ids.length && ids.every(i => wk.includes(i)); cook.classList.toggle('on', on); cook.textContent = on ? 'Cooking · tap to end' : 'Cook'; }
+      if (cook) { const on = ids.length && ids.every(i => wk.includes(i)); cook.classList.toggle('on', on); const kit = el.dataset.hroom === 'kitchen'; cook.textContent = on ? (kit ? 'Cooking' : 'Full light') + ' · tap to end' : kit ? 'Cook' : 'Full light'; }
       const qw = m.quick_what || {};
       el.querySelectorAll('[data-mood]:not([data-mood="cook"])').forEach(b => b.classList.toggle('on', ids.some(i => q[i] && qw[i] === b.dataset.mood))); }
     const lit = ids.filter(i => !offs.includes(i)).map(i => HOME.rgb[i]).find(c => c && c !== '#000000');
@@ -1756,7 +1761,7 @@ function connect(){
     LASTMSG = Date.now(); GONE = false;
     const m = JSON.parse(ev.data);
     if (m.type && m.type.startsWith('set_')) { setMsg(m); return; }
-    if (m.type === 'frame') { if (REMOTE && m.setpos) SETA.update(m.setpos); if ($('setGroove')) $('setGroove').textContent = m.groove ? ({PULSE:'FOUR TO THE FLOOR · sweeps, fans, kick pump', BROKEN:'BROKEN BEAT' + (m.groove.half ? ' (HALF-TIME)' : '') + ' · lamps hit on the real drums, windows swing', WASH:'PADS / NO BEAT · slow tide round the room', FLOAT:'AMBIENT · slow waves, near dark'})[m.groove.kind] || m.groove.kind : ''; setFrame(m); }
+    if (m.type === 'frame') { BOARD = !!m.board; $('boardBar').classList.toggle('hide', !BOARD); if (REMOTE && m.setpos) SETA.update(m.setpos); if ($('setGroove')) $('setGroove').textContent = m.groove ? ({PULSE:'FOUR TO THE FLOOR · sweeps, fans, kick pump', BROKEN:'BROKEN BEAT' + (m.groove.half ? ' (HALF-TIME)' : '') + ' · lamps hit on the real drums, windows swing', WASH:'PADS / NO BEAT · slow tide round the room', FLOAT:'AMBIENT · slow waves, near dark'})[m.groove.kind] || m.groove.kind : ''; setFrame(m); }
     if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; if (['localhost','127.0.0.1'].includes(location.hostname)) $('qr').src = '/qr.svg?' + Date.now(); else $('qr').style.display = 'none'; buildStatic(); render(); }
     else if (m.type === 'config') { CFG = m.config; homeBuild(); document.querySelectorAll('#stage .keepB[data-keep]').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep) || {}; b.classList.toggle('on', !!f.keep_on); b.textContent = 'KEEP ' + (f.keep_on ? 'ON' : 'OFF'); }); document.querySelectorAll('#stage .keepS:not(.trimS)').forEach(sl => { const f = CFG.fixtures.find(x => x.id === sl.dataset.keeps) || {}; if (document.activeElement !== sl) { sl.value = f.keep_on || f.keep_level || 25; $('kv_' + sl.dataset.keeps).textContent = sl.value + '%'; } }); render(); }
     else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }

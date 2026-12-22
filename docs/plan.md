@@ -2,7 +2,7 @@
 
 Shared notes for anyone working on StroboCop. Decisions with reasons live in decisions.md.
 
-## Where it stands (0.43)
+## Where it stands (0.44)
 - HOME is the start page: room tiles with live lamps, one-tap room / lamp on-off, quick lights, ROOM MOODS
   (Cook = work light for 3 h, Dinner, Movie, Read, Night light), Tonight (Sundown curve, bedtime, level, warmth),
   scenes (Sundown first), Lights to the music (triangle, TAP, 1, input, sync check), Away (vacation).

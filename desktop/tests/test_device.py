@@ -180,6 +180,7 @@ def test_same_light_as_the_pc():
         x = [c * level / 100 for c in rgb]
         a, b = player.wiz_params({"tint": tint}, (level, rgb)), wiz.pilot(x, False, tint / 100)
         assert a.keys() == b.keys() and all(abs(a[k] - b[k]) <= 1 for k in a), (rgb, level, a, b)
+    assert player.wiz_params({}, (100, player.COLOURS["full"])) == {"state": True, "temp": 3600, "dimming": 100}
     p = player.govee_packets({"color_cmd": "B"}, (50, (255, 90, 0)))
     assert p == [govee_ble.power(True), govee_ble.colour("B", 255, 90, 0), govee_ble.brightness(50, 100)]
 
@@ -252,7 +253,7 @@ def test_phone_page(tmp_path):
         assert json.loads(ask("POST", "/do?k=KEY&away=1")[1])["away"] and (tmp_path / "away.flag").exists()
         until(lambda x: colour(x["m1"]) == list(player.WARM) and x["k1"][-1][1:3] == [1, 0], 6)
         assert not json.loads(ask("POST", "/do?k=KEY&away=0")[1])["away"] and not (tmp_path / "away.flag").exists()
-        (tmp_path / "pc").write_text("")                                                        # the PC takes over
+        (tmp_path / "pc").write_text("strobocop")                                                        # the PC takes over
         time.sleep(0.5)
         s = json.loads(ask("POST", "/do?k=KEY&set=off")[1])
         assert s["pc"] and s["rooms"][0]["light"][0] == 50
@@ -260,7 +261,23 @@ def test_phone_page(tmp_path):
         old = (tmp_path / "shown.json").stat().st_mtime_ns
         time.sleep(2)
         assert (tmp_path / "shown.json").stat().st_mtime_ns == old                              # hands off
+        s = json.loads(ask("POST", "/do?k=KEY&pc=take")[1])                                      # taken over on the page
+        assert s["took"] and s["pc"]
+        time.sleep(1)
+        assert (tmp_path / "told.txt").read_text() == "take" and (tmp_path / "shown.json").stat().st_mtime_ns == old   # not before the PC agrees
+        (tmp_path / "pc").write_text("yours")
+        until(lambda x: (tmp_path / "shown.json").stat().st_mtime_ns != old, 6)
+        ask("POST", "/do?k=KEY&set=red")
+        until(lambda x: colour(x["k1"]) == [255, 0, 0], 6)
+        (tmp_path / "pc").write_text("mine")                                                    # taken back on the PC
+        time.sleep(0.5)
+        s = json.loads(ask("GET", "/state?k=KEY")[1])
+        assert s["pc"] and not s["took"]
         (tmp_path / "pc").unlink()
-        until(lambda x: (tmp_path / "shown.json").stat().st_mtime_ns != old, 10)                # and back again
+        time.sleep(0.3)
+        ask("POST", "/do?k=KEY&pc=back")
+        assert (tmp_path / "told.txt").read_text() == "back"
+        old = (tmp_path / "shown.json").stat().st_mtime_ns
+        until(lambda x: colour(x["m1"]) == [255, 150, 60], 12)                                  # the PC is gone: ours again
     finally:
         proc.kill()

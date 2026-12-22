@@ -314,6 +314,23 @@ def allowed(request):
     return request.query.get("k") == KEY or request.cookies.get("sc_key") == KEY
 
 
+@web.middleware
+async def no_strangers(request, handler):
+    """This PC needs no key, so a website open in its browser must not get in: not under its own name (Origin), not
+    under a name it points at this PC (Host), not through pictures, frames or forms (Sec-Fetch-Site)."""
+    try:
+        name = urllib.parse.urlsplit("//" + request.host).hostname or ""
+    except ValueError:
+        name = ""
+    h = request.headers
+    here = name in ("localhost", "127.0.0.1", "::1") or name.endswith(".localhost")
+    if ((request.remote or "") in ("127.0.0.1", "::1") and not here
+            or h.get("Origin", f"http://{request.host}") != f"http://{request.host}"
+            or h.get("Sec-Fetch-Site") == "cross-site" and not (request.path == "/" and h.get("Sec-Fetch-Dest") == "document")):
+        raise web.HTTPForbidden()
+    return await handler(request)
+
+
 def set_path(obj, path, value):
     for p in path[:-1]:
         obj = obj[p]
@@ -439,7 +456,7 @@ def cook_expire():
     if w.get("ids") and w.get("until") and time.time() > w["until"]:
         w["ids"], w["until"] = [], None
         _dirty["t"] = time.monotonic()
-        logt("ROOM MOOD: cooking light ended after 3 h")
+        logt("ROOM MOOD: full light ended after 3 h")
         try:
             asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
         except RuntimeError:
@@ -1089,6 +1106,9 @@ async def ws_handler(request):
             elif op == "groups":
                 save_groups(m["groups"])
                 await broadcast({"type": "config", "config": CFG})
+            elif op == "board_back":
+                BOARD["mine"] = time.monotonic() + 30
+                await board_turn(False)
             elif op == "add_wiz":
                 if local and os.name == "nt":                # only from the PC: it opens a console window there
                     os.startfile(str(APP / "AddWizLamp.bat"))
@@ -1342,7 +1362,9 @@ async def show_loop(app):
             # RAVE + BLACK: brightness stays put and hits are sent as colour (one packet, true black between hits)
             test = ENGINE.testing()
             try:
-                if test and ENGINE.test_kind == "FILM":
+                if BOARD["has"]:
+                    pass
+                elif test and ENGINE.test_kind == "FILM":
                     h = ENGINE.film_hint
                     await DRIVER.send(frame, fast=h["fast"], keep_on=h["keep_on"], unlimited=True)
                 else:
@@ -1355,7 +1377,7 @@ async def show_loop(app):
                 loop_error("lamps", ex)
             n += 1
             if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
-                await broadcast({"type": "frame",
+                await broadcast({"type": "frame", "board": BOARD["has"],
                                  "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
                                  "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                                  "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
@@ -1466,6 +1488,64 @@ def sync_autostart():
         print("autostart:", ex)
 
 
+BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock()}      # somebody took the lamps over on the phone page of device/player.py
+
+
+async def board_turn(has):
+    """Gives the lamps to the stand-alone device, or takes them back."""
+    async with BOARD["lock"]:
+        BOARD["t"] = time.monotonic()
+        if has != BOARD["has"]:
+            BOARD["has"] = has
+            await (DRIVER.stop() if has else DRIVER.start())
+            logt("the lamps went to the M5Stack" if has else "the lamps are back on the PC")
+
+
+class BoardEar(asyncio.DatagramProtocol):
+    """The device says "take <key>" every 10 s while it wants the lamps, and "back <key>" when it returns them."""
+    def connection_made(self, transport):
+        self.out = transport
+
+    def datagram_received(self, data, addr):
+        try:
+            key = json.loads((DATA / "device.json").read_text())["key"].encode()
+        except (OSError, ValueError, KeyError):
+            return
+        if data in (b"take " + key, b"back " + key):
+            asyncio.ensure_future(self.answer(data.startswith(b"take"), addr))
+
+    async def answer(self, has, addr):
+        if has and time.monotonic() < BOARD.pop("mine", 0):    # just taken back on the PC: tell it so, once
+            self.out.sendto(b"mine", addr)
+            return
+        await board_turn(has)
+        if has:
+            self.out.sendto(b"yours", addr)
+
+
+async def device_hello():
+    """Tells the stand-alone device (device/player.py) that the PC has the lamps now; it steps back until this stops."""
+    from drivers.wiz import lan_broadcasts, lan_socket
+
+    def say():
+        try:
+            with lan_socket() as so:
+                for bc in lan_broadcasts():
+                    so.sendto(b"strobocop", (bc, 38777))
+        except OSError:
+            pass                                   # no network right now
+    try:
+        await asyncio.get_running_loop().create_datagram_endpoint(BoardEar, local_addr=("0.0.0.0", 38778))
+    except OSError as ex:
+        print("the M5Stack can't take over:", ex)
+    while True:
+        if BOARD["has"] and time.monotonic() - BOARD["t"] > 60:
+            await board_turn(False)                # it went silent (unplugged?): never leave the lamps to nobody
+        if not BOARD["has"]:
+            await asyncio.to_thread(say)           # looking up the network must not hold up a show
+        await asyncio.sleep(10)
+
+
 async def on_start(app):
     await DRIVER.start()
     DET.sensitivity = ENGINE.state.get("audio", {}).get("sensitivity", 50)
@@ -1478,6 +1558,8 @@ async def on_start(app):
         E.vacation.keep_awake(True)
     MAIN_LOOP["loop"] = asyncio.get_running_loop()
     app["loop"] = asyncio.create_task(show_loop(app))
+    if DRIVER.name != "sim":
+        app["device"] = asyncio.create_task(device_hello())
     app["follow"] = asyncio.create_task(FOLLOW.run(follow_clock, follow_hello))
 
 
@@ -1491,7 +1573,7 @@ async def on_stop(app):
 def main():
     stop_old_instance()
     choose_port()
-    app = web.Application()
+    app = web.Application(middlewares=[no_strangers])
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/api/quit", quit_handler)

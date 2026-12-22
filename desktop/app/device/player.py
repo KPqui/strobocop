@@ -1,0 +1,468 @@
+"""SUNDOWN, VACATION and simple light control without the PC: runs on an ESP32 with MicroPython.
+
+The PC works out a year of evenings in advance (setup_device.py) and writes them here:
+  sundown.txt  "<unix time> 0 <level 0-100> <r> <g> <b>" per line, sorted: the same light for every lamp
+  plan.txt     "<unix time> <lamp number> <level 0-100>": VACATION, level 0 = off. After the last line: all off.
+  conf.json    lamps, Wi-Fi, pins, page key (private, never in the repo)
+This file plays them back, slowly: it connects to one lamp, tells it its light, and lets it go again. A phone in the
+home Wi-Fi can change rooms on page.html. While STROBOCOP runs on the PC, the PC has the lamps and this steps back,
+unless somebody takes over on the page.
+"""
+import asyncio
+import json
+import time
+
+CHAR = "00010203-0405-0607-0809-0a0b0c0d2b11"
+SERVICE = "00010203-0405-0607-0809-0a0b0c0d1910"
+WARM = (255, 160, 80)
+REFRESH = 1800            # s: every lamp is told its light again this often (a lamp forgets it in a power cut)
+RETRY = (60, 120, 300, 600)   # s until a lamp that didn't answer is tried again
+EPOCH = 946684800 if time.gmtime(0)[0] == 2000 else 0      # ESP32 counts from 2000, the plan from 1970
+HOLD = 12 * 3600          # s: a room set by hand goes back to SUNDOWN after this
+PC_GONE = 45              # s without a sign of STROBOCOP on the PC (it sends one every 10 s) until the lamps are ours again
+OFF = (0, (0, 0, 0))      # a light is (level 0-100, (r, g, b) at full strength)
+COLOURS = {"warm": WARM, "white": (255, 214, 170), "red": (255, 0, 0), "pink": (255, 0, 96), "violet": (122, 0, 255),
+           "blue": (0, 60, 255), "teal": (0, 200, 180), "green": (0, 255, 80), "full": (255, 200, 145)}     # full = Cook in the app
+STEP = 30                 # s: in an effect every lamp moves on to the next colour this often
+EFFECTS = {"embers": ((255, 60, 0), (255, 110, 20), (200, 16, 0)), "sea": ((0, 60, 255), (0, 200, 180), (0, 20, 200)),
+           "night": ((122, 0, 255), (255, 0, 96), (0, 60, 255))}
+WDT_MS = 120000           # the chip restarts itself if the loop hangs this long
+
+
+def packet(*data):
+    b = bytearray(data) + bytearray(19 - len(data))
+    x = 0
+    for v in b:
+        x ^= v
+    return bytes(b) + bytes([x])
+
+
+def fit(lamp, light):
+    """LEVEL and COLOUR BALANCE of this lamp, as set in STROBOCOP."""
+    level, rgb = light
+    return level * lamp.get("trim", 100) / 100, [c * g / 100 for c, g in zip(rgb, lamp.get("gain") or (100, 100, 100))]
+
+
+def govee_packets(lamp, light):
+    """The same commands as drivers/govee_ble.py: power, colour at full strength, brightness."""
+    level, rgb = fit(lamp, light)
+    if not level:
+        return [packet(0x33, 0x01, 0)]
+    v, (r, g, b) = lamp.get("color_cmd") or "B", [round(c) for c in rgb]
+    col = (packet(0x33, 0x05, 0x02, r, g, b) if v == "A"
+           else packet(0x33, 0x05, 0x15, 0x01, r, g, b, 0, 0, 0, 0, 0, 0xFF, 0xFF) if v == "C"
+           else packet(0x33, 0x05, 0x0D, r, g, b))
+    scale = lamp.get("bri_scale") or (100 if v == "B" else 255)
+    return [packet(0x33, 0x01, 1), col, packet(0x33, 0x04, max(1, min(scale, round(level * scale / 100))))]
+
+
+def wiz_params(lamp, light):
+    """The same light as pilot() in drivers/wiz.py (a test compares them)."""
+    level, rgb = fit(lamp, light)
+    x = level / 100 * max(rgb) / 255
+    if x < 0.005:
+        return {"state": False}
+    if light[1] == COLOURS["full"]:            # the bulb's own white: much brighter than any mix
+        return {"state": True, "temp": 3600, "dimming": max(10, round(level))}
+    m = max(rgb)
+    col = [c * 255 / m for c in rgb]
+    if x < 0.06:
+        col, pct = [c * (x / 0.06) ** 1.5 for c in col], 10
+    else:
+        pct = 10 + 90 * ((x - 0.06) / 0.94) ** 0.6
+    w = min(col)
+    r, g, b = [round(c - w) for c in col]
+    p = {"state": True, "r": r, "g": g, "b": b, "dimming": max(10, min(100, round(pct)))}
+    if w >= 1:
+        cool = min(1, rgb[2] / max(1e-6, rgb[0])) ** 2
+        t = w * lamp.get("tint", 0) / 100 * (1 - 2 * cool) if cool < 0.5 else 0
+        p["w"], p["r"], p["g"] = round(w - t), min(255, r + round(t)), min(255, g + round(t * 0.42))
+        if cool * w >= 1:
+            p["c"] = round(w * cool)
+    if not (r or g or b or "w" in p):
+        p["r"] = p["g"] = p["b"] = 1
+    return p
+
+
+def read(name, default=None):
+    try:
+        with open(name) as f:
+            return f.read()
+    except OSError:
+        return default
+
+
+def write(name, text):
+    try:
+        with open(name, "w") as f:
+            f.write(text)
+    except OSError as ex:
+        print("could not write", name, ex)
+
+
+class Plan:
+    """A plan file read line by line, so a year of evenings needs no memory. The file is only open while it is read."""
+    def __init__(self, name="plan.txt"):
+        self.name = name
+        self.t = None
+
+    def at(self, t):
+        """{lamp number: light} at unix time t."""
+        if self.t is None or t < self.t or t - self.t > 86400:      # first use, or the clock was changed: search
+            self.state, self.pos, self.next = {}, self.find(t - 2 * 86400), 0     # everything is off every morning
+        self.t = t
+        if self.next is None or t < self.next:
+            return self.state
+        with open(self.name) as f:
+            f.seek(self.pos)
+            while True:
+                line = f.readline()
+                if not line:
+                    self.next = None           # nothing left: everything is off by now
+                    return self.state
+                try:
+                    a, i, lv, *rgb = [int(x) for x in line.split()]
+                except ValueError:             # a damaged line costs one change, not the evening
+                    a = None
+                if a is not None:
+                    if a > t:
+                        self.next = a
+                        return self.state
+                    self.state[i] = (lv, tuple(rgb) if len(rgb) == 3 else WARM) if lv else OFF
+                self.pos += len(line)
+
+    def find(self, t):
+        """Position of a line shortly before unix time t (halving the file, so a restart doesn't read a year)."""
+        with open(self.name) as f:
+            lo, hi = 0, f.seek(0, 2)
+            while hi - lo > 2000:
+                f.seek((lo + hi) // 2)
+                f.readline()
+                p = f.tell()
+                try:
+                    early = int(f.readline().split()[0]) < t
+                except (ValueError, IndexError):
+                    early = False
+                if early and p < hi:
+                    lo = p
+                else:
+                    hi = (lo + hi) // 2
+        return lo
+
+
+class Player:
+    def __init__(self, conf, hw):
+        self.conf, self.hw = conf, hw
+        self.lamps = conf["lamps"]
+        self.plan, self.sun = Plan(), Plan("sundown.txt")
+        self.away = read("away.flag") is not None                   # VACATION instead of SUNDOWN
+        self.rooms = []
+        for l in self.lamps:
+            if l.get("room") not in self.rooms:
+                self.rooms.append(l.get("room"))
+        self.own = {}                          # lamp number -> (level, colour or effect name, when): set by hand
+        self.fresh = set()                     # lamps somebody is waiting for
+        self.taps = 0
+        self.pc = None                         # when STROBOCOP on the PC was last heard
+        self.took, self.said = False, -1e9     # taken over on the page; when the PC was last told so
+        self.told = {}                         # lamp number -> (light, when)
+        self.fails = {}                        # lamp number -> (count, when)
+        self.on = read("off.flag") is None
+        self.clock = None                      # "wifi", "battery", "saved" or None: how the time was found
+
+    def start_time(self):
+        """Time after switching on: the battery clock if there is one, else the last time written to flash (late by as
+        long as the power was gone). Wi-Fi time replaces it as soon as it answers."""
+        lo = self.conf["made"]
+        t = self.hw.rtc_time()
+        if t and t >= lo:
+            self.hw.set_time(t)
+            self.clock = "battery"
+            return
+        try:
+            t = max(lo, int(read("time.txt", "0")))
+        except ValueError:
+            t = lo
+        if self.hw.now() < t:                  # after a soft restart the running clock is still right
+            self.hw.set_time(t)
+        self.clock = "saved"
+
+    async def ask_time(self):
+        t = await self.hw.wifi_time()
+        if t and t >= self.conf["made"]:       # a nonsense answer is ignored
+            self.hw.set_time(t)
+            self.hw.set_rtc(t)
+            self.clock = "wifi"
+            return True
+        return False
+
+    def wanted(self, now):
+        """[light] of every lamp now."""
+        plan = self.plan.at(now) if self.away else self.sun.at(now)
+        out = []
+        for i in range(len(self.lamps)):
+            level, name, t = self.own.get(i, (0, None, 0))
+            if name and not 0 <= now - t < HOLD:
+                del self.own[i]
+                name = None
+            if not name:
+                out.append(plan.get(i if self.away else 0, OFF))
+            elif not level:
+                out.append(OFF)
+            else:
+                fx = EFFECTS.get(name)
+                out.append((level, fx[(now // STEP + i) % len(fx)] if fx else COLOURS[name]))
+        return out
+
+    def due(self, now):
+        """The lamps to talk to now, [(lamp number, light)]: those somebody waits for first (the quick Wi-Fi ones before
+        the Bluetooth ones), then longest waiting first."""
+        out = []
+        for i, lv in enumerate(self.wanted(now)):
+            n, t = self.fails.get(i, (0, 0))
+            if n and 0 <= now - t < RETRY[min(n, len(RETRY)) - 1]:
+                continue
+            told = self.told.get(i)
+            if told is None or told[0] != lv or not 0 <= now - told[1] < REFRESH:
+                out.append((i not in self.fresh, i in self.fresh and self.lamps[i]["kind"] != "wiz", told[1] if told else 0, i, lv))
+        return [x[3:] for x in sorted(out)]
+
+    async def tell(self, i, light):
+        lamp = self.lamps[i]
+        try:
+            ok = await (self.hw.wiz(lamp, wiz_params(lamp, light)) if lamp["kind"] == "wiz" else self.hw.govee(lamp, govee_packets(lamp, light)))
+        except Exception as ex:                # not in reach, radio error: next lamp, try again later
+            print(lamp["name"], "not reached:", type(ex).__name__, ex)
+            ok = False
+        now = self.hw.now()
+        if ok:
+            self.told[i] = (light, now)
+            self.fails.pop(i, None)
+        else:
+            self.fails[i] = (self.fails.get(i, (0, 0))[0] + 1, now)
+        return ok
+
+    def toggle(self):
+        """The button: off = this device leaves the lamps alone (somebody is home)."""
+        self.on = not self.on
+        if self.on:
+            self.hw.remove("off.flag")
+            self.told, self.fails = {}, {}
+        else:
+            write("off.flag", "1")
+
+    def pc_here(self):
+        return self.pc is not None and self.hw.uptime() - self.pc < PC_GONE
+
+    def step_back(self):
+        """The PC has the lamps: from here on nobody knows what they show."""
+        self.pc = self.hw.uptime()
+        self.told, self.fails = {}, {}
+        if not self.took:
+            self.own = {}
+
+    def do(self, a):
+        """One tap on the page. room = number or nothing for all; set = auto, off, a level, a colour or an effect."""
+        what = a.get("set", "")
+        if "pc" in a:
+            self.took, self.said = a["pc"] == "take", -1e9
+            if not self.took:
+                self.hw.tell_pc("back")
+                self.step_back()               # at once; if the PC is off after all, this runs out
+            return
+        if "away" in a:
+            self.away = a["away"] == "1"
+            if self.away:
+                write("away.flag", "1")
+            else:
+                self.hw.remove("away.flag")
+            self.own = {}
+            what = "auto"
+        self.taps += 1
+        room = self.rooms[int(a["room"])] if a.get("room") else None
+        now = self.hw.now()
+        for i, l in enumerate(self.lamps):
+            if room is not None and l.get("room") != room:
+                continue
+            level, name, _ = self.own.get(i, (0, None, 0))
+            if what == "auto":
+                self.own.pop(i, None)
+            elif what == "off":
+                self.own[i] = (0, name or "warm", now)
+            elif what in COLOURS or what in EFFECTS:
+                self.own[i] = (100 if what == "full" else level or 60, what, now)
+            else:
+                self.own[i] = (max(1, min(100, int(what))), name or "warm", now)
+            self.fresh.add(i)
+            self.told.pop(i, None)
+            self.fails.pop(i, None)
+        if not self.on:
+            self.toggle()
+
+    def state(self):
+        want = self.wanted(self.hw.now())
+        rooms = []
+        for n, r in enumerate(self.rooms):
+            ids = [i for i, l in enumerate(self.lamps) if l.get("room") == r]
+            o = self.own.get(ids[0])
+            rooms.append({"name": r, "light": want[ids[0]], "set": o[1] if o else None,
+                          "miss": sum(i in self.fails for i in ids), "wait": sum(i in self.fresh for i in ids)})
+        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms}
+
+    async def web(self, r, w):
+        """The page for phones in the home Wi-Fi. Only with the key from the link."""
+        try:
+            head = b""
+            while b"\r\n\r\n" not in head:
+                b = await asyncio.wait_for(r.read(512), 5)
+                head += b
+                if not b or len(head) > 4096:      # junk must not fill the memory
+                    raise ValueError
+            method, path, _ = head.split(b"\r\n", 1)[0].decode().split(" ", 2)
+            path, _, q = path.partition("?")
+            a = dict([x.split("=", 1) for x in q.split("&") if "=" in x])
+            code, kind, body = "200 OK", "application/json", None
+            if not self.conf.get("key") or a.get("k") != self.conf["key"]:
+                code, kind, body = "403 Forbidden", "text/plain", "Open the link that the setup showed."
+            elif method == "GET" and path == "/":
+                kind = "text/html; charset=utf-8"
+            elif method == "POST" and path == "/do" and ("pc" in a or not self.pc_here()):
+                self.do(a)
+                body = json.dumps(self.state())
+            elif path in ("/do", "/state"):
+                body = json.dumps(self.state())
+            else:
+                code, kind, body = "404 Not Found", "text/plain", "Not here."
+            w.write(("HTTP/1.0 %s\r\nContent-Type: %s\r\nCache-Control: no-store\r\n\r\n" % (code, kind)).encode())
+            if body is None:
+                with open("page.html", "rb") as f:
+                    while True:
+                        b = f.read(1024)
+                        if not b:
+                            break
+                        w.write(b)
+                        await w.drain()
+            else:
+                w.write(body.encode())
+            await w.drain()
+        except (OSError, ValueError, KeyError, IndexError, asyncio.TimeoutError):    # a broken request costs only itself
+            pass
+        w.close()
+        await w.wait_closed()
+
+    def show(self):
+        self.hw.led("off" if not self.on else "clock" if self.clock == "saved" else "lamp" if self.fails else "ok")
+
+    async def run(self):
+        self.start_time()
+        asked = saved = -1e9
+        await self.hw.serve(self.web)
+        await self.pause(12)                   # is the PC there? then leave the lamps alone from the start
+        while True:
+            self.hw.feed()
+            up = self.hw.uptime()
+            if up - asked > (86400 if self.clock == "wifi" else 600):
+                asked = up
+                await self.ask_time()
+                self.hw.feed()
+            if up - saved > 900:
+                saved = up
+                write("time.txt", str(self.hw.now()))
+            if self.pc_here() or not self.on:
+                self.fresh = set()
+            else:
+                n = self.taps
+                for i, lv in self.due(self.hw.now()):
+                    await self.tell(i, lv)
+                    if n != self.taps:         # a tap meanwhile: this list is out of date, also for this lamp
+                        self.told.pop(i, None)
+                        break
+                    self.fresh.discard(i)
+                    self.hw.feed()
+                    self.show()
+                    await self.pause(2)
+                    if n != self.taps or not self.on or self.pc_here():
+                        break
+            self.show()
+            await self.pause(5)
+
+    async def pause(self, s):
+        for _ in range(s * 10):
+            word, up = self.hw.heard_pc(), self.hw.uptime()
+            if word == b"yours" and self.took:
+                if self.pc is not None:        # somebody just took over: all lamps at once
+                    self.fresh = set(range(len(self.lamps)))
+                    self.taps += 1
+                self.pc = None
+            elif word in (b"strobocop", b"mine"):
+                self.took = self.took and word == b"strobocop"
+                self.step_back()
+            if self.took and (word == b"strobocop" or up - self.said > 10):
+                self.said = up
+                self.hw.tell_pc("take")
+            if self.fresh:
+                break
+            if self.hw.pressed():
+                self.toggle()
+                self.show()
+            await self.hw.sleep(0.1)
+
+    async def preview(self, secs=90):
+        """Every lamp once (is it in reach?), then the first evening of the plan squeezed into secs."""
+        print("\nTesting", len(self.lamps), "lamps, one after the other:")
+        bad = []
+        for i, l in enumerate(self.lamps):
+            ok = await self.tell(i, (60, WARM)) or await self.tell(i, (60, WARM))
+            print("  ", l["name"], "OK" if ok else "NOT REACHED")
+            if ok:
+                await self.tell(i, OFF)
+            else:
+                bad.append(l["name"])
+        name = "plan.txt" if self.away else "sundown.txt"
+        with open(name) as f:
+            first = int(f.readline().split()[0])
+        end = first + 12 * 3600
+        print("One evening in", secs, "s:")
+        t0 = self.hw.uptime()
+        plan = Plan(name)
+        shown = {}
+        while True:
+            k = (self.hw.uptime() - t0) / secs
+            if k >= 1:
+                break
+            want = plan.at(int(first + (end - first) * k))
+            for i in range(len(self.lamps)):
+                lv = want.get(i if self.away else 0, OFF)
+                if self.lamps[i]["name"] not in bad and shown.get(i, OFF) != lv:
+                    shown[i] = lv
+                    await self.tell(i, shown[i])
+                    break
+            await self.hw.sleep(0.2)
+        for i in shown:
+            await self.tell(i, OFF)
+        print("PREVIEW DONE.", "Not reached: " + ", ".join(bad) if bad else "All lamps answered.")
+        return bad
+
+
+def main():
+    from hardware import Hardware
+    hw = None
+    try:
+        conf = json.loads(read("conf.json"))
+        hw = Hardware(conf)
+        asyncio.run(Player(conf, hw).run())
+    except KeyboardInterrupt:                  # the PC talks to it over USB
+        raise
+    except Exception as ex:
+        import sys
+        import machine
+        sys.print_exception(ex)
+        write("error.txt", "%s: %s" % (type(ex).__name__, ex))
+        time.sleep(10)
+        machine.reset()
+
+
+def preview():
+    from hardware import Hardware
+    conf = json.loads(read("conf.json"))
+    asyncio.run(Player(conf, Hardware(conf, watchdog=False)).preview())

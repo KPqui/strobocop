@@ -330,3 +330,77 @@ def test_old_separate_masters_become_one(start):
     s = start({"mode": "mood", "master": 7, "rave": {"master": 3, "bpm": 130.0}, "set": {"master": 0.1, "root": "x"}})
     st = s.ENGINE.state
     assert st["master"] == 100 and "master" not in st["rave"] and st["set"] == {"root": "x"} and st["rave"]["bpm"] == 130.0
+
+
+def test_a_website_in_the_browser_gets_nothing(start):
+    from aiohttp import web
+    from aiohttp.test_utils import make_mocked_request
+    server = start()
+
+    async def ok(request):
+        return web.Response(text="in")
+
+    def gets_in(path="/ws", ip="127.0.0.1", **h):
+        r = make_mocked_request("GET", path, headers={k.replace("_", "-"): v for k, v in h.items()}).clone(remote=ip)
+        try:
+            return asyncio.run(server.no_strangers(r, ok)).status == 200
+        except web.HTTPForbidden:
+            return False
+    for host in ("127.0.0.1:8848", "strobocop.localhost:8848", "localhost:8848", "[::1]:8848"):
+        assert gets_in(Host=host) and gets_in(Host=host, Origin="http://" + host, Sec_Fetch_Site="same-origin")
+        assert not gets_in(Host=host, Origin="https://evil.example") and not gets_in(Host=host, Origin="null")
+        assert not gets_in("/q", Host=host, Sec_Fetch_Site="cross-site", Sec_Fetch_Dest="image")
+        assert not gets_in("/", Host=host, Sec_Fetch_Site="cross-site", Sec_Fetch_Dest="iframe")
+        assert gets_in("/", Host=host, Sec_Fetch_Site="cross-site", Sec_Fetch_Dest="document")          # a plain link to it
+    assert not gets_in(Host="evil.example:8848", Origin="http://evil.example:8848")
+    assert gets_in(ip="10.0.0.5", Host="10.0.0.2:8848", Origin="http://10.0.0.2:8848")                  # a phone (it needs the key)
+    assert not gets_in(ip="10.0.0.5", Host="10.0.0.2:8848", Origin="https://evil.example")
+
+
+def test_taking_turns_with_the_m5stack(start, monkeypatch):
+    server = start()
+    (server.data / "device.json").write_text('{"key": "KEY"}')
+    log = []
+
+    class Driver:
+        name = "x"
+
+        async def start(self):
+            log.append("start")
+
+        async def stop(self):
+            log.append("stop")
+
+    class Out:
+        def sendto(self, data, addr):
+            log.append(data)
+    monkeypatch.setattr(server, "DRIVER", Driver())
+
+    async def go():
+        ear = server.BoardEar()
+        ear.connection_made(Out())
+
+        async def hears(x):
+            ear.datagram_received(x, ("10.0.0.9", 38777))
+            await asyncio.sleep(0.05)
+        await hears(b"take WRONG")
+        await hears(b"take ")
+        assert log == [] and not server.BOARD["has"]
+        await hears(b"take KEY")
+        await hears(b"take KEY")                                    # it repeats itself: only the answer again
+        assert log == ["stop", b"yours", b"yours"] and server.BOARD["has"]
+        await hears(b"back KEY")
+        assert log[3:] == ["start"] and not server.BOARD["has"]
+        await hears(b"take KEY")
+        server.BOARD["t"] -= 61                                     # it went silent: the PC takes the lamps back
+        monkeypatch.setattr("drivers.wiz.lan_broadcasts", lambda: [])
+        t = asyncio.create_task(server.device_hello())
+        await asyncio.sleep(0.2)
+        t.cancel()
+        assert log[4:] == ["stop", b"yours", "start"] and not server.BOARD["has"]
+        server.BOARD["mine"] = time.monotonic() + 30                # taken back on the PC: it is told so
+        await hears(b"take KEY")
+        assert log[7:] == [b"mine"] and not server.BOARD["has"]
+        await hears(b"take KEY")                                    # a new tap on the phone counts again
+        assert server.BOARD["has"]
+    asyncio.run(go())

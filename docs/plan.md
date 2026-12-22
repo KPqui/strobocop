@@ -2,7 +2,7 @@
 
 Shared notes for anyone working on StroboCop. Decisions with reasons live in decisions.md.
 
-## Where it stands (0.42)
+## Where it stands (0.44)
 - HOME is the start page: room tiles with live lamps, one-tap room / lamp on-off, quick lights, ROOM MOODS
   (Cook = work light for 3 h, Dinner, Movie, Read, Night light), Tonight (Sundown curve, bedtime, level, warmth),
   scenes (Sundown first), Lights to the music (triangle, TAP, 1, input, sync check), Away (vacation).
@@ -31,4 +31,10 @@ Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shado
 - Hidden house effects from HOME: la-ola round the flat, ramp-up spin crescendo, a "roulette" that lights spots
   round the flat and settles on one cosy spot.
 - Wall tablet in the hallway (with its mic) as the home control panel.
-- Always-on ESP32 for schedules with the PC off.
+- Lamp map (SETUP, PC): where each lamp hangs in each room, listening spots with a facing direction, and which rooms play together.
+
+## ESP32 board: the everyday light without the PC (desktop/app/device)
+Goal: Sundown, vacation and quick light changes from a phone work with the PC off. The PC stays the place for shows and setup.
+Data: the PC works out a year of evenings and copies them over USB; hand-set rooms live in the board's memory only.
+Order: 1. vacation on real lamps, 2. Sundown, 3. phone page and taking turns with the PC. All written, none tried on a board yet.
+Can fail: Bluetooth range (one board may not reach every room), memory of small boards, time after a power cut without Wi-Fi.

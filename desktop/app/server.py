@@ -108,7 +108,35 @@ def load_config():
         cfg = json.loads(f.read_text(encoding="utf-8"))
     else:
         keep_copy(bak, cfg)
-    return order_by_place(cfg)
+    return order_by_place(same_model(cfg))
+
+
+CALIBRATION = ("gain", "tint")     # per-lamp colour fixes that belong to the bulb model, not to the place
+
+
+def same_model(cfg):
+    """A newly added lamp gets the calibration its siblings (same bulb module) already have: KP's E27s all needed
+    green at 50 % to match the E14 candles, and 4 new bedroom E27s came in without it and looked yellow (2026-12-22).
+    Also every room gets its own group in DIRECT, like MUSIC ROOM and KITCHEN."""
+    fx = cfg.get("fixtures", [])
+    for key in CALIBRATION:
+        for f in fx:
+            if key in f or not f.get("module"):
+                continue
+            vals = [json.dumps(g[key]) for g in fx if g is not f and g.get("module") == f["module"] and key in g]
+            if vals:
+                f[key] = json.loads(max(set(vals), key=vals.count))
+                print(f"LAMPS: {f.get('name', f['id'])} takes {key} {f[key]} from the other {f['module']} lamps", flush=True)
+    groups = cfg.setdefault("groups", {})
+    rooms = {}
+    for f in fx:
+        rooms.setdefault(f.get("room") or "music", []).append(f["id"])
+    have = [sorted(g.get("fixtures", [])) for g in groups.values()]
+    for r, ids in rooms.items():
+        if len(rooms) > 1 and sorted(ids) not in have:
+            k = next(c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if c not in groups)
+            groups[k] = {"name": ("MUSIC ROOM" if r == "music" else r.upper()), "fixtures": ids}
+    return cfg
 
 
 def order_by_place(cfg):

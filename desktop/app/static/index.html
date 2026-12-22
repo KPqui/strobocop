@@ -82,7 +82,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 .blk.sel{outline:2px solid var(--am);outline-offset:2px}.blk.now{border-color:var(--red)}.blk.next{border-color:var(--grn)}
 .help{font:12px/1.4 system-ui;color:var(--mu)}
 #phone{font:12px var(--mono);color:var(--mu);word-break:break-all}
-.tri{width:100%;max-width:300px;margin:0 auto;display:block;touch-action:none;cursor:crosshair}
+.tri{width:100%;max-width:300px;margin:0 auto;display:block;touch-action:pan-y;cursor:grab}
 .keepB{font:700 10px var(--mono);padding:3px 6px;margin-top:4px;background:transparent;color:#7d8794;border:1px solid #3a424c;cursor:pointer}
 .keepS{width:90px;accent-color:#FFB000;margin-top:4px}.keepV{font:10px var(--mono);color:#7d8794}
 .pwrB.off{color:#050607;background:#FF3B30;border-color:#FF3B30}
@@ -142,6 +142,16 @@ body.homeMode #views button.on{background:#C89B5A;color:#1A1426}
 #viewHome .hRooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
 #viewHome .room{border-radius:22px;padding:20px;background:linear-gradient(160deg,#20222C 0%,#15151D 80%);border:1px solid #3A3A4A;display:flex;flex-direction:column;gap:14px;position:relative;overflow:hidden;min-height:200px}
 #viewHome .room.big{grid-row:span 2;background:linear-gradient(160deg,#2A1E24 0%,#18141E 70%);border-color:#4E3A32}
+#viewHome .room{min-height:0;gap:10px;padding:14px 18px}
+#viewHome .room:not(.open) .lamps,#viewHome .room:not(.open) .rBtns{display:none}
+#viewHome .rOpen{display:flex;align-items:center;gap:12px;flex:1;min-width:0;min-height:44px;background:none;border:0;color:inherit;cursor:pointer;padding:0;text-align:left}
+#viewHome .rOpen h3{font-size:21px}
+#viewHome .dots{display:flex;gap:6px;flex-wrap:wrap}
+#viewHome .dots i{width:12px;height:12px;border-radius:50%;background:#2A2733;transition:background .3s}
+#viewHome .room.open .dots{display:none}
+#viewHome .chev{margin-left:auto;color:var(--soft);transition:transform .2s}
+#viewHome .room.open .chev{transform:rotate(180deg)}
+#viewHome .hRooms{align-items:start}
 #viewHome .room.off{background:#121118;border-color:#2A2733}
 #viewHome .room .glow{position:absolute;width:240px;height:240px;border-radius:50%;opacity:.14;filter:blur(60px);top:30px;left:30px;pointer-events:none;transition:background .6s}
 #viewHome .room.off .glow{opacity:0}
@@ -204,6 +214,8 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
 #viewHome .sl{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--soft)}
 #viewHome .sl span{width:84px;flex:none}#viewHome .sl input{flex:1;accent-color:#C89B5A}
 #viewHome .lbl2{font-size:12px;letter-spacing:1px;color:#8E8494;text-transform:uppercase;margin-top:4px}
+@media (max-width:900px){#viewHome .hGrid{display:flex;flex-direction:column}#viewHome .hGrid > .side{display:contents}
+  #viewHome #hRooms{order:1;width:100%}#viewHome .pMore{width:100%}#viewHome .pScenes{order:2}#viewHome .pTonight{order:3}#viewHome .pMore{order:4}}
 @media (max-width:900px){#viewHome .hGrid{grid-template-columns:1fr}}
 @media (max-width:560px){#viewHome .hRooms{grid-template-columns:1fr}#viewHome .room.big{grid-row:auto}#viewHome .hTop h2{font-size:25px}}
 @media (prefers-reduced-motion:reduce){#viewHome *{transition:none!important}}
@@ -220,7 +232,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
  <div class="hGrid">
   <div class="side">
    <section class="hRooms" id="hRooms" aria-label="rooms"></section>
-   <div class="hRooms">
+   <div class="hRooms pMore">
    <section class="panel" id="hParty">
     <div class="rHead"><div><h3 class="serif">Lights to the music</h3><p class="note" id="hPartyNote" style="margin:4px 0 0">They listen and change look by themselves</p></div>
      <button class="pill gold" id="hShow">Start</button></div>
@@ -255,7 +267,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
    </div>
   </div>
   <aside class="side">
-   <section class="panel">
+   <section class="panel pTonight">
     <div class="rHead"><h3 class="serif">Tonight</h3><button class="tog" id="hSunTog" aria-label="Sundown every evening"><i></i></button></div>
     <svg id="hSun" viewBox="0 0 360 120" role="img" aria-label="tonight's light curve from sunset to bedtime" style="width:100%;height:auto"></svg>
     <div class="note" id="hSunNote"></div>
@@ -268,7 +280,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <label class="sl"><span>Evening level</span><input type="range" id="hSunB" min="10" max="130" step="5" aria-label="Evening level: Sundown compared with other light"></label>
     <label class="sl"><span>Warmth</span><input type="range" id="hSunW" min="-100" max="100" step="10" aria-label="Sundown warmth, cooler to warmer"></label>
    </section>
-   <section class="panel">
+   <section class="panel pScenes">
     <h3 class="serif">Scenes for the flat</h3>
     <div class="scenes" id="hScenes"></div>
     <button class="linkb hide" id="hSceneOff">Back to Sundown</button>
@@ -714,7 +726,15 @@ function triMix(svg, ro){
     let a = ((y2-y3)*(px-x3) + (x3-x2)*(py-y3)) / D, b = ((y3-y1)*(px-x3) + (x1-x3)*(py-y3)) / D;
     a = Math.max(0, a); b = Math.max(0, b); let c = Math.max(0, 1 - a - b); const s = a + b + c;
     return [a, b, c].map(v => Math.round(v / s * 20) * 5); };   // 5 % steps
-  svg.onpointerdown = e => { svg.dragging = true; svg.setPointerCapture(e.pointerId); draw(at(e)); };
+  svg.onpointerdown = e => {          // only a drag that starts on the dot moves it: scrolling past changes nothing
+    const r = svg.getBoundingClientRect(), m = rotMixOf(ro), t = m.reduce((a,b)=>a+b,0) || 1;
+    const dx = m.reduce((a,v,k)=>a+v/t*TRI[k][0],0) * r.width / 240 + r.left, dy = m.reduce((a,v,k)=>a+v/t*TRI[k][1],0) * r.height / 150 + r.top;
+    if (Math.hypot(e.clientX - dx, e.clientY - dy) > 36) return;
+    svg.dragging = true; svg.setPointerCapture(e.pointerId); draw(at(e)); };
+  if (!svg.touchHooked) { svg.touchHooked = true;       // a touch on the dot drags it instead of scrolling the page
+    svg.addEventListener('touchstart', ev => { const tt = ev.touches[0], r = svg.getBoundingClientRect(), m = rotMixOf(S.rave.rotate || {}), t = m.reduce((a,b)=>a+b,0) || 1;
+      const dx = m.reduce((a,v,k)=>a+v/t*TRI[k][0],0) * r.width / 240 + r.left, dy = m.reduce((a,v,k)=>a+v/t*TRI[k][1],0) * r.height / 150 + r.top;
+      if (Math.hypot(tt.clientX - dx, tt.clientY - dy) <= 36) ev.preventDefault(); }, {passive: false}); }
   svg.onpointermove = e => { if (svg.dragging) draw(at(e)); };
   svg.onpointerup = e => { if (!svg.dragging) return; svg.dragging = false; const m = at(e); draw(m); rotSet('mix', m); };
 }
@@ -1129,19 +1149,20 @@ function renderDirect(){
 }
 
 // ================= HOME (BASIC face): rooms, quick lights, tonight, scenes =================
-const HOME = {rgb: {}};
+const HOME = {rgb: {}, open: new Set(JSON.parse(localStorage.getItem('sc_open') || '[]'))};
 const hScene = () => S.mode === 'direct' && !(S.vacation || {}).on ? S.home_scene || null : null;   // shared by PC and phone
 const hEsc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const HSCENES = [
   {n:'Sundown', d:'the evening curve, our default', bg:'linear-gradient(135deg,#3A2A16,#1A1410)', bd:'#C89B5A', tx:'#F3D3A0', sundown: true},
-  {n:'Hearth', d:'warm firelight', bg:'linear-gradient(135deg,#3A2416,#1E1612)', bd:'#5A4430', tx:'#F3D3A0',
-   lamp: i => i % 2 ? {type:'colour', colour:'#FF6A1E', intensity:45} : {type:'white', kelvin:2200, intensity:60}},
-  {n:'Moonlight', d:'cool and low', bg:'linear-gradient(135deg,#16223A,#121520)', bd:'#2E3E5A', tx:'#BFD4F5',
-   lamp: i => i % 3 ? {type:'colour', colour:'#3D5BFF', intensity:30} : {type:'white', kelvin:4200, intensity:22}},
-  {n:'Velvet', d:'deep red and violet', bg:'linear-gradient(135deg,#3A1424,#1A1218)', bd:'#5A2A3A', tx:'#F5BFD0',
-   lamp: i => i % 2 ? {type:'colour', colour:'#B0124A', intensity:40} : {type:'colour', colour:'#6A1FD0', intensity:35}},
+  // every lamp the same colour (KP 2026-12-22: mixed colours per lamp looked like a mistake)
+  {n:'Cosy', d:'one steady warm light', bg:'linear-gradient(135deg,#3A2416,#1E1612)', bd:'#5A4430', tx:'#F3D3A0',
+   lamp: () => ({type:'white', kelvin:2200, intensity:55})},
   {n:'Daylight', d:'bright, to get things done', bg:'linear-gradient(135deg,#1E2A20,#141A16)', bd:'#3A4A3A', tx:'#CFE8CF',
    lamp: () => ({type:'white', kelvin:4500, intensity:100})},
+  {n:'Moonlight', d:'cool blue and low', bg:'linear-gradient(135deg,#16223A,#121520)', bd:'#2E3E5A', tx:'#BFD4F5',
+   lamp: () => ({type:'colour', colour:'#3D5BFF', intensity:28})},
+  {n:'Velvet', d:'deep rose, low', bg:'linear-gradient(135deg,#3A1424,#1A1218)', bd:'#5A2A3A', tx:'#F5BFD0',
+   lamp: () => ({type:'colour', colour:'#B0103A', intensity:35})},
 ];
 const hRooms = () => [...new Set(CFG.fixtures.map(f => f.room || 'music'))];
 const hIds = r => CFG.fixtures.filter(f => (f.room || 'music') === r).map(f => f.id);
@@ -1183,9 +1204,10 @@ function homeBuild(){
   const rooms = hRooms(), big = rooms.includes('music') ? 'music' : rooms[0];
   rooms.sort((a, b) => (b === big) - (a === big));
   $('hRooms').innerHTML = rooms.map(r => `
-   <article class="room${r === big ? ' big' : ''}" data-hroom="${hEsc(r)}">
+   <article class="room${HOME.open.has(r) ? ' open' : ''}" data-hroom="${hEsc(r)}">
     <div class="glow"></div>
-    <div class="rHead"><h3 class="serif">${hEsc(hName(r))}</h3>
+    <div class="rHead"><button class="rOpen" data-hopen="${hEsc(r)}" aria-expanded="${HOME.open.has(r)}" aria-label="${hEsc(hName(r))}: show lamps and moods">
+      <h3 class="serif">${hEsc(hName(r))}</h3><span class="dots">${hIds(r).map(i => `<i id="hd_${hEsc(i)}"></i>`).join('')}</span><span class="chev" aria-hidden="true">▾</span></button>
      <span style="display:flex;align-items:center;gap:10px"><span class="rState hide"></span>
      <button class="tog" data-htog="${hEsc(r)}" aria-label="${hEsc(hName(r))} on or off"><i></i></button></span></div>
     <div class="lamps">${CFG.fixtures.filter(f => (f.room || 'music') === r).map(f =>
@@ -1203,6 +1225,11 @@ function homeBuild(){
     if (b.classList.contains('on')) send({op:'quick', room, off: true});
     else send({op:'quick', room, what: k, s: +b.dataset.s}); });
   $('hRooms').querySelectorAll('[data-htog]').forEach(b => b.onclick = () => hToggleRoom(b.dataset.htog));
+  $('hRooms').querySelectorAll('[data-hopen]').forEach(b => b.onclick = () => {   // rooms fold open for lamps, quick lights, moods
+    const r = b.dataset.hopen, el = b.closest('[data-hroom]');
+    HOME.open.has(r) ? HOME.open.delete(r) : HOME.open.add(r);
+    localStorage.setItem('sc_open', JSON.stringify([...HOME.open]));
+    el.classList.toggle('open', HOME.open.has(r)); b.setAttribute('aria-expanded', HOME.open.has(r)); });
   $('hRooms').querySelectorAll('[data-hlamp]').forEach(b => b.onclick = () => {
     const id = b.dataset.hlamp, offs = (S.lamp_off || []).slice(), i = offs.indexOf(id);
     if (i < 0) offs.push(id); else { offs.splice(i, 1); if (S.power === false) set(['power'], true); }
@@ -1314,7 +1341,8 @@ function homeFrame(m){
   for (const [id, c] of Object.entries(m.rgb || {})) { const el = $('hl_' + id); if (!el) continue;
     const lit = parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16) > 24;
     el.style.background = lit ? c : '#2A2733';
-    el.style.boxShadow = lit ? `0 0 0 3px #2A2030,0 0 0 4px #7A5A36,0 0 26px 9px ${c}99` : ''; HOME.rgb[id] = c; }
+    el.style.boxShadow = lit ? `0 0 0 3px #2A2030,0 0 0 4px #7A5A36,0 0 26px 9px ${c}99` : ''; HOME.rgb[id] = c;
+    const d = $('hd_' + id); if (d) { d.style.background = lit ? c : '#2A2733'; d.style.boxShadow = lit ? `0 0 10px 2px ${c}88` : ''; } }
   $('hVacPrev').textContent = m.vac_clock ? 'Preview: ' + m.vac_clock + ' · tap to stop' : 'Preview an evening in 90 seconds';
   if ((S.vacation || {}).on && Date.now() - VACAT > 60000) homeRender();
   const q = m.quick || {};

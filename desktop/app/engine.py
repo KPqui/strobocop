@@ -978,6 +978,15 @@ class Engine:
             res[fid] = v if e >= 1.0 else tuple(x * e * e for x in v)
         return res
 
+    def make_lightable(self):
+        """Undo everything that keeps all lamps dark (power off, BLACKOUT, every lamp switched off singly).
+        A single lamp you switched off stays off as long as another one can light."""
+        s = self.state
+        s["power"], s["blackout"] = True, False
+        offs = set(s.get("lamp_off") or [])
+        if all(f["id"] in offs for f in self.all_fixtures):
+            s["lamp_off"] = []
+
     QUICK = {                           # QUICK LIGHT presets: (rgb at full, what it's for)
         "glow": (20, 8, 2),             # a hint of warm light in the night: find the fridge, not wake up
         "dim": (90, 45, 15),            # soft warm light

@@ -17,6 +17,7 @@ import urllib.parse
 import sys
 import threading
 import time
+import traceback
 import webbrowser
 from pathlib import Path
 
@@ -74,9 +75,27 @@ def order_by_place(cfg):
     return cfg
 
 
+def write_safe(f, obj):
+    """Write a settings file so that a crash or power cut in the middle can't destroy it: the new version is
+    written next to it and swapped in as a whole."""
+    tmp = f.with_name(f.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(obj, indent=1))
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, f)
+
+
+def save_state():
+    write_safe(DATA / "state.json", ENGINE.state)
+
+
 def load_state():
-    f = DATA / "state.json"
-    if f.exists():
+    """The saved settings; if the file is damaged, the last good copy (state.json.bak) instead of factory settings."""
+    main, bak = DATA / "state.json", DATA / "state.json.bak"
+    for f in (main, bak):
+        if not f.exists():
+            continue
         try:
             st = json.loads(f.read_text(encoding="utf-8"))
             base = E.default_state()
@@ -106,9 +125,18 @@ def load_state():
             base["direct"].setdefault("motion", E.default_state()["direct"]["motion"])
             for k, v in E.default_state()["direct"]["motion"].items():
                 base["direct"]["motion"].setdefault(k, v)
+            if f == main:
+                write_safe(bak, st)                 # this one loads: keep it as the last good copy
+            else:
+                print("SETTINGS: state.json was damaged, using the last good copy")
             return base
-        except Exception:
-            pass
+        except Exception as ex:
+            print(f"SETTINGS: could not read {f.name}: {type(ex).__name__}: {ex}")
+            if f == main:
+                try:
+                    shutil.copy(f, DATA / "state.damaged.json")   # kept for a look, never overwritten silently
+                except OSError:
+                    pass
     st = E.default_state()
     st["audio"] = {"device": None, "channel": None, "sensitivity": 50}
     return st
@@ -384,7 +412,7 @@ async def fade_and_exit():
     await asyncio.sleep(2.6)
     ENGINE.state["power"] = keep
     try:
-        (DATA / "state.json").write_text(json.dumps(ENGINE.state, indent=1), encoding="utf-8")
+        save_state()
     except Exception:
         pass
     os._exit(0)
@@ -798,6 +826,8 @@ async def ws_handler(request):
                     vc["lively"] = max(1, min(3, int(m["lively"])))
                 if "bed_h" in m:
                     vc["bed_h"] = max(20.0, min(27.0, float(m["bed_h"])))
+                if m.get("on"):
+                    ENGINE.make_lightable()            # an "All off" from before must not keep the flat dark
                 E.vacation.keep_awake(bool(vc.get("on")))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
@@ -1072,94 +1102,130 @@ def logt(msg):
     print(time.strftime("%Y-%m-%d %H:%M:%S"), msg)
 
 
+SAFE = {"frame": None, "since": None, "logged": {}}
+SAFE_WARM = (180.0, 112.0, 58.0)      # nothing good to show yet: plain warm light, so the room is usable
+SAFE_S = 5.0
+
+
+def loop_error(where, ex):
+    """Log an error once a minute per kind (the loop runs 40 times a second)."""
+    key, now = f"{where}: {type(ex).__name__}: {ex}", time.monotonic()
+    if now - SAFE["logged"].get(key, -1e9) > 60:
+        SAFE["logged"][key] = now
+        logt("ERROR " + key + "\n" + traceback.format_exc())
+
+
+def safe_frame():
+    """The engine's frame. If it fails (a broken setting), the lamps keep the last good light instead of the whole
+    app stopping; after 5 s they go back to SUNDOWN, which doesn't use the settings of the other modes."""
+    try:
+        SAFE["frame"] = ENGINE.frame()
+        SAFE["since"] = None
+        return SAFE["frame"]
+    except Exception as ex:
+        loop_error("frame", ex)
+        now = time.monotonic()
+        SAFE["since"] = SAFE["since"] or now
+        if now - SAFE["since"] > SAFE_S and ENGINE.state.get("mode") != "mood":
+            hand_back("mood", "the light mode failed (see ERROR above)")
+        if SAFE["frame"] is not None:
+            return SAFE["frame"]
+        lit = ENGINE.state.get("power", True) and not ENGINE.state.get("blackout")
+        return {f["id"]: SAFE_WARM if lit else (0.0, 0.0, 0.0) for f in ENGINE.fixtures}
+
+
 async def show_loop(app):
     n = 0
     last_wall, last_phase = time.time(), None
     logt(f"running {VERSION}" + (" (started at login, hidden)" if "--background" in sys.argv else ""))
     while True:
-        wall = time.time()
-        if wall - last_wall > 60:                       # the PC slept / was hibernated and woke up again
-            logt(f"woke up after {int((wall - last_wall) / 60)} min")
-        last_wall = wall
-        if n % 100 == 0:                                # who owns the lamps, logged on every change
-            ph = (sleep_info()["phase"], ENGINE.state["mode"], bool((ENGINE.state.get("vacation") or {}).get("on")))
-            if ph != last_phase:
-                logt(f"sundown {ph[0]} · mode {ph[1]}" + (" · VACATION" if ph[2] else ""))
-                last_phase = ph
-        while KICKS:
-            bpm, t = KICKS.popleft()
-            ENGINE.on_beat(bpm, when=t)
-        while PHASES:
-            ENGINE.on_phase(PHASES.popleft())
-        if DET.bpm and not ENGINE.state["rave"].get("bpm_lock") and not ENGINE.set_playing():
-            ENGINE.state["rave"]["bpm"] = float(DET.bpm)     # follow the finder even between kicks
-        if ENGINE.realigned:                                   # a "1", a drop...: the phrase finder moves along
-            PHRASE.shift(ENGINE.realigned)
-            ENGINE.realigned = 0.0
-        if DET.bpm and AUDIO.source and ENGINE.state["rave"].get("auto_one", True) and n % 5 == 0 and not ENGINE.set_playing():
-            if DET.bpm != PHRASE.bpm:                          # new tempo: start listening again
-                PHRASE.reset()
-                PHRASE.bpm = DET.bpm
-            now = time.monotonic()
-            bpm = ENGINE.state["rave"]["bpm"]
-            b0 = ENGINE.beat_now(now)
-            try:
-                feat = list(DET.feat)[-200:]
-            except RuntimeError:                               # the audio thread was adding a block just then
-                feat = []
-            d = PHRASE.update(feat, lambda t: b0 - (now - t) * bpm / 60, now)
-            if d and ENGINE.auto_one(d) is False:
-                PHRASE.votes = []                              # a "1" press is in charge: forget the suggestion
-        ENGINE.audio = {"active": AUDIO.source in ("PC SOUND", "INPUT") and not AUDIO.error,
-                        "sound_t": DET.sound_t, "beat_t": DET.beat_t}
-        ENGINE.live_level = DET.level
-        if n % 20 == 0:
-            fallback_check()
-        frame = boot_blend(ENGINE.frame())
-        if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
-            ENGINE.rot_changed = False
-            _dirty["t"] = time.monotonic()
-            await broadcast({"type": "state", "state": ENGINE.state})
-        st = ENGINE.state
-        rave = st["mode"] == "rave"
-        dark = st["rave"].get("dark", "BLACK")
-        # RAVE + BLACK: brightness stays put and hits are sent as colour (one packet, true black between hits)
-        test = ENGINE.testing()
-        if test and ENGINE.test_kind == "FILM":
-            h = ENGINE.film_hint
-            await DRIVER.send(frame, fast=h["fast"], keep_on=h["keep_on"], unlimited=True)
-        else:
-            await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
-                              keep_on=test or (rave and dark != "OFF"), unlimited=test,
-                              off=getattr(ENGINE, "off_ids", ()),
-                              work=(getattr(ENGINE, "work_full", set()) - set(getattr(ENGINE, "off_ids", ()))),
-                              work_white=ENGINE.state.get("work") or {})
-        n += 1
-        if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
-            await broadcast({"type": "frame",
-                             "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
-                             "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
-                             "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
-                             "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks, "quick": ENGINE.quick_left(),
-                             "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(), "hitlag": DRIVER.hit_lag() if hasattr(DRIVER, "hit_lag") else {}, "test": ENGINE.test_info(),
-                             "auto": getattr(ENGINE, "auto_state", "") if ENGINE.state["mode"] == "rave" else "",
-                             "auto_g": round(getattr(ENGINE, "auto_g", 1.0), 3),
-                             "rot_left": (ENGINE.rot_next - ENGINE.beat_now()) if getattr(ENGINE, "rot_next", None) is not None
-                                         else (ENGINE.cue_at - ENGINE.beat_now()) if getattr(ENGINE, "cue_at", None) is not None else None,
-                             "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else []) + (["DROP"] if getattr(ENGINE, "drop_at", None) is not None else [])
-                                      + (["FILL"] if getattr(ENGINE, "fill_end", None) is not None or ENGINE.filling else []),
-                             "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
-                             "waiting": ENGINE.state["mode"] if ENGINE.waiting else None,
-                             "groove": groove_now(),
-                             "setpos": ({"t": round(ENGINE.set_pos(time.monotonic()), 3), "playing": bool(ENGINE.set.get("playing"))}
-                                        if getattr(ENGINE, "set", None) else None),
-                             "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None, "tapinfo": (lambda ti: {"n": ti["n"], "bpm": ti["bpm"], "one": ti.get("one", False)} if ti and time.monotonic() - ti["t"] < 5 else None)(getattr(ENGINE, "tap_info", None)),
-                             "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40), "div": getattr(ENGINE, "sync_div", 1.0)} if getattr(ENGINE, "sync_on", False) else None,
-                             "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}
-                                     if getattr(ENGINE, "arr_pos", None) is not None and ENGINE.arr_pos < len(ENGINE.state["rave"].get("arrange", {}).get("steps", [])) else None)})
-        if _dirty["t"] and time.monotonic() - _dirty["t"] > 1:
-            (DATA / "state.json").write_text(json.dumps(ENGINE.state, indent=1), encoding="utf-8")
-            _dirty["t"] = 0
+        try:
+            wall = time.time()
+            if wall - last_wall > 60:                       # the PC slept / was hibernated and woke up again
+                logt(f"woke up after {int((wall - last_wall) / 60)} min")
+            last_wall = wall
+            if n % 100 == 0:                                # who owns the lamps, logged on every change
+                ph = (sleep_info()["phase"], ENGINE.state["mode"], bool((ENGINE.state.get("vacation") or {}).get("on")))
+                if ph != last_phase:
+                    logt(f"sundown {ph[0]} · mode {ph[1]}" + (" · VACATION" if ph[2] else ""))
+                    last_phase = ph
+            while KICKS:
+                bpm, t = KICKS.popleft()
+                ENGINE.on_beat(bpm, when=t)
+            while PHASES:
+                ENGINE.on_phase(PHASES.popleft())
+            if DET.bpm and not ENGINE.state["rave"].get("bpm_lock") and not ENGINE.set_playing():
+                ENGINE.state["rave"]["bpm"] = float(DET.bpm)     # follow the finder even between kicks
+            if ENGINE.realigned:                                   # a "1", a drop...: the phrase finder moves along
+                PHRASE.shift(ENGINE.realigned)
+                ENGINE.realigned = 0.0
+            if DET.bpm and AUDIO.source and ENGINE.state["rave"].get("auto_one", True) and n % 5 == 0 and not ENGINE.set_playing():
+                if DET.bpm != PHRASE.bpm:                          # new tempo: start listening again
+                    PHRASE.reset()
+                    PHRASE.bpm = DET.bpm
+                now = time.monotonic()
+                bpm = ENGINE.state["rave"]["bpm"]
+                b0 = ENGINE.beat_now(now)
+                try:
+                    feat = list(DET.feat)[-200:]
+                except RuntimeError:                               # the audio thread was adding a block just then
+                    feat = []
+                d = PHRASE.update(feat, lambda t: b0 - (now - t) * bpm / 60, now)
+                if d and ENGINE.auto_one(d) is False:
+                    PHRASE.votes = []                              # a "1" press is in charge: forget the suggestion
+            ENGINE.audio = {"active": AUDIO.source in ("PC SOUND", "INPUT") and not AUDIO.error,
+                            "sound_t": DET.sound_t, "beat_t": DET.beat_t}
+            ENGINE.live_level = DET.level
+            if n % 20 == 0:
+                fallback_check()
+            frame = boot_blend(safe_frame())
+            if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
+                ENGINE.rot_changed = False
+                _dirty["t"] = time.monotonic()
+                await broadcast({"type": "state", "state": ENGINE.state})
+            st = ENGINE.state
+            rave = st["mode"] == "rave"
+            dark = st["rave"].get("dark", "BLACK")
+            # RAVE + BLACK: brightness stays put and hits are sent as colour (one packet, true black between hits)
+            test = ENGINE.testing()
+            if test and ENGINE.test_kind == "FILM":
+                h = ENGINE.film_hint
+                await DRIVER.send(frame, fast=h["fast"], keep_on=h["keep_on"], unlimited=True)
+            else:
+                await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
+                                  keep_on=test or (rave and dark != "OFF"), unlimited=test,
+                                  off=getattr(ENGINE, "off_ids", ()),
+                                  work=(getattr(ENGINE, "work_full", set()) - set(getattr(ENGINE, "off_ids", ()))),
+                                  work_white=ENGINE.state.get("work") or {})
+            n += 1
+            if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
+                await broadcast({"type": "frame",
+                                 "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
+                                 "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
+                                 "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
+                                 "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks, "quick": ENGINE.quick_left(),
+                                 "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(), "hitlag": DRIVER.hit_lag() if hasattr(DRIVER, "hit_lag") else {}, "test": ENGINE.test_info(),
+                                 "auto": getattr(ENGINE, "auto_state", "") if ENGINE.state["mode"] == "rave" else "",
+                                 "auto_g": round(getattr(ENGINE, "auto_g", 1.0), 3),
+                                 "rot_left": (ENGINE.rot_next - ENGINE.beat_now()) if getattr(ENGINE, "rot_next", None) is not None
+                                             else (ENGINE.cue_at - ENGINE.beat_now()) if getattr(ENGINE, "cue_at", None) is not None else None,
+                                 "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else []) + (["DROP"] if getattr(ENGINE, "drop_at", None) is not None else [])
+                                          + (["FILL"] if getattr(ENGINE, "fill_end", None) is not None or ENGINE.filling else []),
+                                 "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
+                                 "waiting": ENGINE.state["mode"] if ENGINE.waiting else None,
+                                 "groove": groove_now(),
+                                 "setpos": ({"t": round(ENGINE.set_pos(time.monotonic()), 3), "playing": bool(ENGINE.set.get("playing"))}
+                                            if getattr(ENGINE, "set", None) else None),
+                                 "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None, "tapinfo": (lambda ti: {"n": ti["n"], "bpm": ti["bpm"], "one": ti.get("one", False)} if ti and time.monotonic() - ti["t"] < 5 else None)(getattr(ENGINE, "tap_info", None)),
+                                 "sync": {"on": True, "step": getattr(ENGINE, "sync_step", 40), "div": getattr(ENGINE, "sync_div", 1.0)} if getattr(ENGINE, "sync_on", False) else None,
+                                 "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}
+                                         if getattr(ENGINE, "arr_pos", None) is not None and ENGINE.arr_pos < len(ENGINE.state["rave"].get("arrange", {}).get("steps", [])) else None)})
+            if _dirty["t"] and time.monotonic() - _dirty["t"] > 1:
+                save_state()
+                _dirty["t"] = 0
+        except Exception as ex:                         # one bad value must never stop the lights for good
+            n += 1
+            loop_error("show loop", ex)
         await asyncio.sleep(1 / FPS)
 
 

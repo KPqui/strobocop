@@ -265,6 +265,7 @@ body.homeMode #views button.on{background:#C89B5A;color:#1A1426}
    <section class="panel">
     <h3 class="serif">Scenes for the flat</h3>
     <div class="scenes" id="hScenes"></div>
+    <label class="sl hide" id="hScBRow"><span>Brightness</span><input type="range" id="hScB" min="1" max="100" step="1" aria-label="scene brightness"><b id="hScBV" style="width:44px;text-align:right"></b></label>
     <button class="linkb hide" id="hSceneOff">Back to Sundown</button>
    </section>
   </aside>
@@ -1152,13 +1153,14 @@ const hIds = r => CFG.fixtures.filter(f => (f.room || 'music') === r).map(f => f
 const hName = r => r.charAt(0).toUpperCase() + r.slice(1) + (r === 'music' ? ' room' : '');
 const hRoomOn = r => hIds(r).some(i => !(S.lamp_off || []).includes(i));
 function hToggleRoom(r){ const ids = hIds(r), cur = (S.lamp_off || []).slice(), on = ids.some(i => !cur.includes(i));
+  if (!on && S.blackout) set(['blackout'], false);
   if (!on && S.power === false) set(['power'], true);
   set(['lamp_off'], on ? [...new Set(cur.concat(ids))] : cur.filter(i => !ids.includes(i))); }
 
 // ON only while at least one lamp can light: every lamp switched off one by one counts as OFF (KP 2026-12-20:
 // all 8 were off singly while ⏻ said ON, so nothing reacted). ON again = power on + every lamp back.
-function anyLit(){ return S.power !== false && CFG.fixtures.some(f => !(S.lamp_off || []).includes(f.id)); }
-function powerToggle(){ if (anyLit()) set(['power'], false); else { if (S.power === false) set(['power'], true); set(['lamp_off'], []); } }
+function anyLit(){ return S.power !== false && !S.blackout && CFG.fixtures.some(f => !(S.lamp_off || []).includes(f.id)); }
+function powerToggle(){ if (anyLit()) set(['power'], false); else { if (S.blackout) set(['blackout'], false); if (S.power === false) set(['power'], true); set(['lamp_off'], []); } }
 
 function homeBuild(){
   const rooms = hRooms(), big = rooms.includes('music') ? 'music' : rooms[0];
@@ -1190,12 +1192,14 @@ function homeBuild(){
     `<button class="scene" data-hsc="${k}" style="background:${s.bg};border-color:${s.bd};color:${s.tx}">${s.n}<small>${s.d}</small></button>`).join('');
   $('hScenes').querySelectorAll('[data-hsc]').forEach(b => b.onclick = () => {
     const sc = HSCENES[+b.dataset.hsc], assign = {};
-    if (sc.sundown) { if (S.power === false) set(['power'], true); if (!S.sleep.auto) set(['sleep', 'auto'], true);
+    if (sc.sundown) { if (S.blackout) set(['blackout'], false); if (S.power === false) set(['power'], true); if (!S.sleep.auto) set(['sleep', 'auto'], true);
       set(['home_scene'], null); set(['mode'], 'mood'); return; }
     CFG.fixtures.forEach((f, i) => assign[f.id] = sc.lamp(i));
     if (S.power === false) set(['power'], true);
+    if (S.blackout) set(['blackout'], false);
     if ((S.lamp_off || []).length) set(['lamp_off'], []);
-    set(['mode'], 'direct'); set(['direct', 'assign'], assign);
+    // a scene is exactly its own light: a movement left over from ADVANCED made Daylight drift to a cold blue-white
+    set(['mode'], 'direct'); set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, {type: 'STILL'})); set(['direct', 'assign'], assign);
     set(['home_scene'], sc.n); });
   $('hSceneOff').onclick = () => { set(['home_scene'], null);
     if (!S.sleep.auto) set(['sleep', 'auto'], true); set(['mode'], 'mood'); };
@@ -1225,6 +1229,7 @@ function homeBuild(){
   $('hVacTog').onclick = () => { const vc = S.vacation || {}; S.vacation = Object.assign({}, vc, {on: !vc.on}); send({op:'vacation', on: !vc.on}); homeRender(); };
   $('hLively').querySelectorAll('button').forEach(b => b.onclick = () => { S.vacation = Object.assign({}, S.vacation || {}, {lively: +b.dataset.l}); send({op:'vacation', lively: +b.dataset.l}); homeRender(); });
   $('hSunB').oninput = e => set(['sleep', 'bright'], +e.target.value);
+  $('hScB').oninput = e => set(['master'], +e.target.value);
   $('hSunW').oninput = e => set(['sleep', 'warm'], +e.target.value);
   $('hSunTog').onclick = () => set(['sleep', 'auto'], !S.sleep.auto);
   $('hBedP').onclick = () => send({op:'bed_shift', minutes: 30});
@@ -1243,7 +1248,8 @@ function homeRender(){
   document.querySelectorAll('#hRooms [data-hlamp]').forEach(b => b.classList.toggle('off', !pw || (S.lamp_off || []).includes(b.dataset.hlamp)));
   $('hSunTog').classList.toggle('on', !!S.sleep.auto);
   document.querySelectorAll('#hScenes [data-hsc]').forEach(b => b.classList.toggle('on', (HSCENES[+b.dataset.hsc].sundown ? S.mode === 'mood' : HSCENES[+b.dataset.hsc].n === hScene())));
-  $('hSceneOff').classList.toggle('hide', S.mode !== 'direct');
+  $('hSceneOff').classList.toggle('hide', S.mode !== 'direct'); $('hScBRow').classList.toggle('hide', S.mode !== 'direct');
+  if (document.activeElement !== $('hScB')) $('hScB').value = S.master ?? 85; $('hScBV').textContent = (S.master ?? 85) + '%';
   { const rave = S.mode === 'rave', ro = S.rave.rotate || {};
     $('hShow').textContent = rave ? 'Stop' : 'Start';
     $('hPartyNote').textContent = rave ? 'Playing · ' + (S.rave.preset || '') : 'They listen and change look by themselves';
@@ -1263,6 +1269,7 @@ function homeRender(){
 
 function hLeft(s){ return s >= 60 ? Math.ceil(s / 60) + ' MIN' : s + ' S'; }
 function homeFrame(m){
+  if ('blackout' in m && S.blackout !== m.blackout) { S.blackout = m.blackout; homeRender(); }   // BLACKOUT is pressed as a hit, not saved by set()
   if (VIEW !== 'home') return;
   const offs = S.lamp_off || [], pw = anyLit();
   for (const [id, c] of Object.entries(m.rgb || {})) { const el = $('hl_' + id); if (!el) continue;

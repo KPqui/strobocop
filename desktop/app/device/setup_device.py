@@ -64,6 +64,19 @@ def chip_of(text):
     return m.group(1)
 
 
+def refuse_sensor_board(port):
+    """The sensor board is the same model and would be erased. Its program says what it is, also while it can't answer."""
+    print("Looking at what is on the device now ...")
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        tool("esptool", "--port", port, "--baud", "460800", "--after", "no_reset", "read_flash", "0x10000", "0x100000", tmp / "now.bin")
+        if b"flowerphile-bridge" in (tmp / "now.bin").read_bytes():
+            stop("This is the sensor board, not the one for the lamps. It was not changed. "
+                 "Press its RESET button once, then connect the other one.")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def find_port(wait=0):
     from serial.tools import list_ports
     while True:
@@ -144,6 +157,7 @@ def main():
     chip = chip_of(tool("esptool", "--port", port, "--after", "no_reset", "chip_id"))
     if not chip:
         stop("This is not an ESP32 with Bluetooth that this program knows. The device was not changed.")
+    refuse_sensor_board(port)
     away = choose("What should it do from now on? You can change it later on the phone page.",
                   ["SUNDOWN every evening", "VACATION: lights as if somebody is home"]) == 1
     if not yes(f"Found {chip} on {port}. Everything on the device will be ERASED and replaced. Go on?"):

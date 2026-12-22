@@ -100,6 +100,8 @@ def test_whole_installation_with_a_pretend_device(tmp_path, monkeypatch, capsys,
 
     def tool(*a, **k):
         calls.append(" ".join(map(str, a)))
+        if "read_flash" in a:
+            Path(a[-1]).write_bytes(b"factory program")
         if "cp" in a:
             sent[str(a[-1])] = Path(a[-2]).read_text()
         return "Chip is ESP32-S3 (QFN56)" if "chip_id" in a else ""
@@ -131,7 +133,7 @@ def test_whole_installation_with_a_pretend_device(tmp_path, monkeypatch, capsys,
     conf = json.loads(sent[":conf.json"])
     assert conf["wifi"] == {"ssid": "Home", "key": "secret"} and conf["pins"]["neopixel"] == 35 and len(conf["lamps"]) == 6
     out = capsys.readouterr().out
-    assert not Path(seen[0]).exists() and "secret" not in out and f"http://strobocop.local/?k={conf['key']}" in out
+    assert not any(Path(x).exists() for x in seen) and "secret" not in out and f"http://strobocop.local/?k={conf['key']}" in out
     assert json.loads((tmp_path / "device.json").read_text()) == {"key": conf["key"], "secret": conf["secret"]} and conf["secret"] not in out
 
 
@@ -382,11 +384,32 @@ def test_a_version_that_does_not_run_is_taken_back(tmp_path):
     assert "OLD RUNS" in r.stdout and not (tmp_path / "trial.txt").exists() and run().returncode == 0
 
 
+def test_the_sensor_board_is_refused(tmp_path, monkeypatch, capsys):
+    calls = []
+
+    def tool(*a, **k):
+        calls.append(a)
+        if "read_flash" in a:
+            Path(a[-1]).write_bytes(b"...User-Agent\0flowerphile-bridge\0...")
+        return "Chip is ESP32-S3 (QFN56)"
+    monkeypatch.setattr(SD, "DATA", tmp_path)
+    (tmp_path / "fixtures.json").write_text(json.dumps({"fixtures": FX}))
+    monkeypatch.setattr(SD, "tool", tool)
+    monkeypatch.setattr(SD, "find_port", lambda wait=0: "COM9")
+    answers = iter(["2", ""])                                   # it stops before the next question
+    monkeypatch.setattr("builtins.input", lambda *_: next(answers))
+    with pytest.raises(SystemExit):
+        SD.main()
+    assert [next(x for x in c if x in ("chip_id", "read_flash")) for c in calls] == ["chip_id", "read_flash"]
+    assert "sensor board" in capsys.readouterr().out
+
+
 def test_a_problem_before_erasing_costs_nothing(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(SD, "DATA", tmp_path)
     (tmp_path / "fixtures.json").write_text(json.dumps({"fixtures": FX}))
     monkeypatch.setattr(SD, "tool", lambda *a, **k: calls.append(a) or "Chip is ESP32-S3 (QFN56)")
+    monkeypatch.setattr(SD, "refuse_sensor_board", lambda port: None)
     monkeypatch.setattr(SD, "find_port", lambda wait=0: "COM9")
     monkeypatch.setattr(SD.update, "files", lambda *a: 1 / 0)
     answers = iter(["2", "", "1", "y"])

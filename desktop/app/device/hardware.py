@@ -127,14 +127,14 @@ class Hardware:
     def heard_pc(self):
         """What STROBOCOP on the PC says: "strobocop" = it has the lamps, "yours" = we may ("keep": it was
         no SUNDOWN), "mine" = it took them back,
-        "bye" = it quits."""
+        "bye" = it quits ("keep": the lamps were sent to sleep)."""
         try:                                   # anyone in the home Wi-Fi could say this; it only makes us step back
             word, addr = self.ear.recvfrom(32) if self.ear else (b"", None)
         except OSError:
             return None
         if word == b"strobocop":
             self.pc_ip = addr[0]
-        return word if word in (b"strobocop", b"yours", b"yours keep", b"mine", b"bye") else None
+        return word if word in (b"strobocop", b"yours", b"yours keep", b"mine", b"bye", b"bye keep") else None
 
     def tell_pc(self, word):
         if self.ear and self.pc_ip:

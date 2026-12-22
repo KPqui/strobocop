@@ -297,6 +297,12 @@ def test_phone_page(tmp_path):
         time.sleep(0.5)
         s = json.loads(ask("GET", "/state?k=KEY")[1])
         assert s["pc"] and not s["took"]
+        (tmp_path / "pc").write_text("bye keep")                                                # it quits after "good night": they stay dark
+        time.sleep(0.5)
+        s = json.loads(ask("GET", "/state?k=KEY")[1])
+        assert not s["pc"] and {r["set"] for r in s["rooms"]} == {"keep"}
+        (tmp_path / "pc").write_text("mine")
+        time.sleep(0.5)
         (tmp_path / "pc").write_text("bye")                                                     # the PC quits: ours at once, no 45 s in the dark
         time.sleep(0.5)
         assert not json.loads(ask("GET", "/state?k=KEY")[1])["pc"]
@@ -452,3 +458,24 @@ def test_tv_plays_on_some_evenings(tmp_path):
     shots = [p.wanted(t + k)[n] for k in range(0, 120, 2)]
     assert len(set(shots)) >= 5 and all(player.wiz_params({}, x)["state"] for x in shots)
     assert all(player.wiz_params({"trim": 40}, (100, player.COLOURS["full"]))[k] == v for k, v in (("temp", 3600), ("dimming", 100)))
+
+
+def test_the_light_glides_to_what_the_m5stack_shows():
+    """Slider up, bedtime moved for tonight, a scene on: no jump at the start and exactly plain SUNDOWN at the end."""
+    import copy
+    lamp = [{"id": "a", "name": "a", "model": "WIZ", "driver": "wiz", "trim": 70, "room": "music"}]
+    evening = time.localtime(time.mktime((2027, 1, 10, 22, 30, 0, 0, 0, -1)))
+    for change in ({"boost": 60}, {"master": 40}, {"mode": "direct"}):
+        st = E.default_state()
+        st.update(mode="mood")
+        st["sleep"].update(auto=True)
+        plain = E.Engine(lamp, {}, copy.deepcopy(st))
+        st.update(copy.deepcopy(change))
+        eng = E.Engine(lamp, {}, st)
+        real = eng.frame
+        eng.frame = lambda now=None: real(now or evening)
+        before = eng.frame()["a"]
+        eng.to_sundown(0.3)
+        assert max(abs(x - y) for x, y in zip(before, eng.frame()["a"])) < 8, change
+        time.sleep(0.35)
+        assert eng.frame()["a"] == pytest.approx(plain.frame(evening)["a"], abs=2), change

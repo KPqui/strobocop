@@ -544,11 +544,13 @@ def test_quitting_hands_the_lamps_over(start, monkeypatch, board):
     monkeypatch.setattr(server.os, "_exit", bye)
     if board:
         server.BOARD.update(ip="127.0.0.1", seen=time.monotonic())
+        server.ENGINE.state.update(master=55, mode="direct")
     try:
         with pytest.raises(SystemExit):
             asyncio.run(server.fade_and_exit())
         if board:
-            assert log == ["stop"] and ear.recv(20) == b"bye" and server.ENGINE.state.get("power", True)
+            assert log == ["stop"] and ear.recv(20) == b"bye"
+            assert server.ENGINE.state["master"] == 55 and server.ENGINE.state["mode"] == "direct"      # saved as it was
         else:
             assert log == []
             with pytest.raises(OSError):

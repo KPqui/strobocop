@@ -527,10 +527,10 @@ class Player:
     async def pause(self, s):
         for _ in range(s * 10):
             word, up = self.hw.heard_pc(), self.hw.uptime()
-            if word == b"yours keep" and self.took and self.pc is not None:
+            if (word == b"yours keep" and self.took or word == b"bye keep") and self.pc is not None:
                 for i in range(len(self.lamps)):               # STROBOCOP showed a scene: the other rooms stay as they are
                     self.own.setdefault(i, (0, "keep", self.hw.now()))
-            if word in (b"yours", b"yours keep") and self.took or word == b"bye":
+            if word in (b"yours", b"yours keep") and self.took or word in (b"bye", b"bye keep"):
                 if self.pc is not None:        # the lamps are ours now: all of them at once
                     self.fresh = set(range(len(self.lamps)))
                     self.taps += 1

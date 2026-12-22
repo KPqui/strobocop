@@ -894,6 +894,12 @@ class Engine:
         """Return {fixture_id: (r, g, b)} for this instant, master, blackout and each lamp's LEVEL applied.
         LEVEL (fixture "trim", %) tones down a lamp that looks brighter in the room than the others (e.g. an
         open lamp on the wall). It scales every mode, but not the lamp tests (they measure the lamp itself)."""
+        if self.glide:
+            (t0, secs, start), self.glide = self.glide, None
+            k = ease(min(1.0, (time.monotonic() - t0) / secs), "SMOOTH")
+            out = {i: tuple(a + (b - a) * k for a, b in zip(start.get(i, c), c)) for i, c in self.frame(now_clock).items()}
+            self.glide = (t0, secs, start)
+            return out
         out = self._frame(now_clock)
         if self.testing():
             return out
@@ -921,6 +927,17 @@ class Engine:
         if not g:
             return out
         return {k: (tuple(x * g[k][0] for x in balance(v, g[k][1])) if k in g else v) for k, v in out.items()}
+
+    glide = None                # (since when, seconds, from which light): see to_sundown
+
+    def to_sundown(self, secs):
+        """The lamps glide to the plain SUNDOWN light the M5Stack gives: it knows no MASTER, no scene and no bedtime
+        moved for tonight, so without this the light jumps when STROBOCOP quits."""
+        start, s = self.frame(), self.state
+        s.update(mode="mood", master=100, boost=0, work={})
+        s["sleep"].update(auto=True, tonight=None, asleep=False)
+        self.hold = self.hold_mode = self.fade = None
+        self.glide = (time.monotonic(), secs, start)
 
     MASTER_FLOOR = 40           # %: a forgotten low MASTER must not make VACATION or the fallback look dark
 

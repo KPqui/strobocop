@@ -773,6 +773,30 @@ def hand_back(mode, why):
         pass
 
 
+def house_result():
+    """COSY ROULETTE landed on a room: that room stays on in a warm low glow, every other lamp goes off."""
+    r = getattr(ENGINE, "house_result", None)
+    if not r:
+        return
+    ENGINE.house_result = None
+    ids = [f["id"] for f in ENGINE.fixtures if (f.get("room") or "music") == r]
+    st = ENGINE.state
+    st["lamp_off"] = [f["id"] for f in ENGINE.fixtures if f["id"] not in ids]
+    st["power"], st["blackout"] = True, False
+    st["mode"], st["home_scene"] = "direct", "Cosy spot"
+    ENGINE.hold, ENGINE.hold_mode = None, None
+    st["direct"].setdefault("motion", {})["type"] = "STILL"
+    st.setdefault("direct", {}).setdefault("assign", {}).update({i: {"type": "colour", "colour": "#FF6E28", "intensity": 50} for i in ids})
+    ENGINE.direct_pick = True
+    _dirty["t"] = time.monotonic()
+    ENGINE.house_last = (r, time.monotonic())
+    logt(f"COSY ROULETTE: {r}")
+    try:
+        asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
+    except RuntimeError:
+        pass
+
+
 def fallback_check():
     """KP (2026-12-20): the lights must keep working without anyone fixing them. A RAVE left running (or waiting)
     with no set playing and no music heard for 10 minutes goes back to SUNDOWN. DIRECT / scenes are a choice: kept."""
@@ -870,15 +894,19 @@ async def ws_handler(request):
                 ENGINE.bed_shift(float(m.get("minutes") or 0), bool(m.get("reset")))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "house":                       # PLAY page: la-ola, spin crescendo, cosy roulette
+                ENGINE.house_start(str(m.get("kind")))
             elif op == "cook":                        # ROOM MOOD "Cook" on HOME
                 cook_toggle(quick_ids(m.get("room"), None), m.get("on"))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "quick":                       # QUICK LIGHT from the page
                 if m.get("off"):
-                    ENGINE.quick_off(quick_ids(m.get("room"), m.get("lamp")) or None)
+                    ENGINE.quick_off((m["ids"] if isinstance(m.get("ids"), list) else quick_ids(m.get("room"), m.get("lamp"))) or None)
                 else:
-                    ENGINE.quick_on(quick_ids(m.get("room"), m.get("lamp")), m.get("what", "glow"), float(m.get("s", 90)))
+                    ids = [i for i in m["ids"] if i in {f["id"] for f in ENGINE.fixtures}] if isinstance(m.get("ids"), list) \
+                        else quick_ids(m.get("room"), m.get("lamp"))
+                    ENGINE.quick_on(ids, m.get("what", "glow"), float(m.get("s", 90)))
             elif op == "go":                          # leave INTERMISSION
                 ENGINE.go()
             elif op == "tap":
@@ -1351,6 +1379,7 @@ async def show_loop(app):
             ENGINE.live_level = DET.level
             if n % 20 == 0:
                 fallback_check()
+            house_result()
             frame = boot_blend(safe_frame())
             if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
                 ENGINE.rot_changed = False
@@ -1391,6 +1420,8 @@ async def show_loop(app):
                                           + (["FILL"] if getattr(ENGINE, "fill_end", None) is not None or ENGINE.filling else []),
                                  "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
                                  "waiting": ENGINE.state["mode"] if ENGINE.waiting else None,
+                                 "house": (getattr(ENGINE, "house", None) or {}).get("kind"),
+                                 "house_landed": (lambda h: h[0] if h and time.monotonic() - h[1] < 120 else None)(getattr(ENGINE, "house_last", None)),
                                  "groove": groove_now(),
                                  "vac_clock": ENGINE.vac_prev["clock"].strftime("%a %H:%M") if ENGINE.vac_prev and "clock" in ENGINE.vac_prev else None,
                                  "setpos": ({"t": round(ENGINE.set_pos(time.monotonic()), 3), "playing": bool(ENGINE.set.get("playing"))}

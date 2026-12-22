@@ -646,6 +646,14 @@ class Engine:
             self.drop_at = self.next_one(b)
         elif name == "BUILD" and "BUILD" not in self.exec:
             self.exec["BUILD"] = self.next_one(b)    # starts on a 1, runs 8 bars, the drop lands on the 1 after
+        elif name == "BUILD TO NEXT" and "BUILD" not in self.exec:
+            # MUSIC page: the build ends with the drop on the 1 where the rotation brings the next pattern
+            # (when that is 2-16 bars away); otherwise the usual 8 bars
+            start = self.next_one(b)
+            nxt = getattr(self, "rot_next", None) if (self.state["rave"].get("rotate") or {}).get("on") else None
+            if nxt is not None and 8 <= nxt - start <= 64:
+                start = nxt - 32                     # closer than 8 bars: it joins the riser part-way
+            self.exec["BUILD"] = start
         elif name in ("BUILD", "STROBE"):
             if name in self.exec:
                 self.exec.pop(name)
@@ -915,6 +923,7 @@ class Engine:
         m = self.level()
         out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
         out = self._quick(out)
+        out = self._house(out)
         # LEVEL (trim) and COLOUR BALANCE (gain, % per red/green/blue): a lamp without a shade, or with a
         # different shade, shows the same colour warmer or cooler than the others; its balance evens that out
         g = {}
@@ -1051,6 +1060,7 @@ class Engine:
         "dinner": (150, 70, 22),        # ROOM MOODS on HOME: warm and low, for eating
         "movie": (40, 17, 5),           # just enough to find the remote
         "read": (255, 175, 105),        # warm reading light
+        "dark": (0, 0, 0),              # ROOM SETUPS: the lamps of the room that stay out (e.g. kitchen main for cosy)
     }
 
     def quick_on(self, ids, what="glow", secs=60):
@@ -1090,10 +1100,74 @@ class Engine:
                 del q[fid]
                 continue
             k = k * k * (3 - 2 * k)
-            m = max(self.level(), min(1.0, 20 / max(e["rgb"])))     # MASTER dims it too, but never below a glow
+            m = max(self.level(), min(1.0, 20 / max(1, max(e["rgb"]))))     # MASTER dims it too, but never below a glow
             out[fid] = tuple(a + (b * m - a) * k for a, b in zip(out[fid], e["rgb"]))
             self.off_ids.discard(fid)
             self.work_full.discard(fid)
+        return out
+
+    # HOUSE EFFECTS (PLAY page, for fun): short moments over the whole flat, then everything goes back.
+    # Lamps run in flat order (rooms as listed, lamps left to right). WiZ colours glide, so they move in light, not hits.
+    HOUSE = {"WAVE": 10.0, "SPIN": 14.0, "ROULETTE": 13.0}
+
+    def house_start(self, kind):
+        if kind not in self.HOUSE:
+            return
+        rooms = []
+        for f in self.fixtures:
+            r = f.get("room") or "music"
+            if r not in rooms:
+                rooms.append(r)
+        self.house = {"kind": kind, "t0": time.monotonic(), "len": self.HOUSE[kind],
+                      "winner": random.choice(rooms) if rooms else None, "done": False}
+
+    def _house(self, out):
+        h = getattr(self, "house", None)
+        if not h:
+            return out
+        now = time.monotonic()
+        t, ln = now - h["t0"], h["len"]
+        ids = [f["id"] for f in self.fixtures if f["id"] in out]
+        n = len(ids)
+        if h["kind"] == "ROULETTE" and t >= ln and not h["done"]:
+            h["done"] = True
+            self.house_result = h["winner"]               # the server makes the cosy spot stay (rooms, scene)
+        if t > ln + 3 or not n:
+            self.house = None
+            return out
+        out = dict(out)
+        back = max(0.0, min(1.0, (t - ln) / 3)) if t > ln and h["kind"] != "ROULETTE" else 0.0          # last 3 s: glide back to the program
+        warm, rose, white = (255, 120, 40), (230, 40, 90), (255, 230, 200)
+        for i, fid in enumerate(ids):
+            if h["kind"] == "WAVE":                       # la-ola: a warm wave runs round the flat 3 times
+                ph = (t / ln * 3 - i / n) % 1.0
+                k = max(0.0, 1 - abs(ph - 0.5) * 6)
+                c = tuple(20 + (w - 20) * k for w in warm)
+            elif h["kind"] == "SPIN":                     # one light runs round faster and faster, brighter, then all flash
+                if t < ln - 1.5:
+                    u = t / (ln - 1.5)
+                    pos = (u * u * 14) % 1.0               # accelerates: 14 rounds in all, most at the end
+                    d = min(abs(pos - i / n), 1 - abs(pos - i / n)) * n
+                    k = max(0.0, 1 - d) * (0.35 + 0.65 * u)
+                    c = tuple(8 + (w - 8) * k for w in (rose if u < 0.6 else white))
+                else:
+                    k = max(0.0, 1 - (t - (ln - 1.5)) / 1.5)
+                    c = tuple(w * k for w in white)
+            else:                                         # ROULETTE: a light hops lamp to lamp, slows down, stops on a room
+                win = [f["id"] for f in self.fixtures if (f.get("room") or "music") == h["winner"]]
+                stop = ln - 4.0
+                if t < stop:
+                    u = t / stop
+                    steps = int(40 * (1 - (1 - u) ** 2.2))  # many hops first, fewer and fewer
+                    k = 1.0 if ids[steps % n] == fid else 0.06
+                    c = tuple(w * k for w in rose)
+                else:
+                    k = min(1.0, (t - stop) / 2.0)          # settles on the cosy glow the server then keeps
+                    c = tuple(w * (0.5 * k if fid in win else 0.06 * (1 - k)) for w in (255, 110, 40))
+            if back:
+                c = tuple(a + (b - a) * back for a, b in zip(c, out[fid]))
+            out[fid] = c
+            self.off_ids.discard(fid)
         return out
 
     def _frame(self, now_clock=None):

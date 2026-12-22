@@ -95,7 +95,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 <label id="mstBar" title="one brightness for all lamps, in every mode"><span id="mstLbl">MASTER</span><input type="range" id="mst" min="1" max="100" step="1" aria-label="master brightness, all lamps"><b id="mstV">-</b></label>
 <header>
   <h1>STROBOCOP</h1>
-  <div class="seg" id="views"><button data-view="home" style="--c:#C89B5A">HOME</button><button data-view="play" style="--c:#FFB000">PLAY</button><button data-view="setup" style="--c:#FFB000">SETUP</button></div>
+  <div class="seg" id="views"><button data-view="home" style="--c:#C89B5A">HOME</button><button data-view="fun" style="--c:#C89B5A">PLAY</button><button data-view="music" style="--c:#C89B5A">MUSIC</button><button data-view="play" style="--c:#FFB000" title="every control: looks, shows, sets">ADVANCED</button><button data-view="setup" style="--c:#FFB000">SETUP</button></div>
   <div class="seg tabs"><button data-mode="direct" style="--c:#35E0FF">DIRECT</button><button data-mode="mood" style="--c:#FF8A2A">☾ SUNDOWN</button><button data-mode="rave" style="--c:#FF2E88">RAVE</button><button id="setViewBtn" style="--c:#FF2E88;border-left:1px solid #FF2E8855" title="RAVE with a recorded set and its own light show">▸ SET</button></div>
   <button class="b" id="pwrBtn" title="all lamps on / off (they fade out and are switched off; the show keeps its place)" style="min-width:86px;font:900 15px var(--mono)">⏻ ON</button>
   <span id="roomPwr" style="display:flex;gap:6px;flex-wrap:wrap" title="one tap: a whole room on / off"></span>
@@ -219,10 +219,59 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
   #viewHome #hRooms{order:1;width:100%}#viewHome .pMore{width:100%}#viewHome .pScenes{order:2}#viewHome .pTonight{order:3}#viewHome .pMore{order:4}}
 @media (max-width:900px){#viewHome .hGrid{grid-template-columns:1fr}}
 @media (max-width:560px){#viewHome .hRooms{grid-template-columns:1fr}#viewHome .room.big{grid-row:auto}#viewHome .hTop h2{font-size:25px}}
+@media (max-width:560px){body.homeMode #views button[data-view="setup"]{display:none}body.homeMode #views button{padding-left:12px;padding-right:12px}}   /* SETUP sits inside ADVANCED on a phone */
+/* PLAY + MUSIC (BASIC pages, same brass world as HOME) */
+#viewHome .hPage{display:flex;flex-direction:column;gap:18px}
+#viewHome .hCols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+#viewHome .fx{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+#viewHome .fxB{min-height:92px;border-radius:16px;border:1px solid #5A4430;background:linear-gradient(150deg,#2E2218,#17131C);color:var(--brl);text-align:left;padding:12px 16px;cursor:pointer;display:flex;flex-direction:column;gap:4px;font:400 15px "Segoe UI",system-ui,sans-serif}
+#viewHome .fxB b{font:600 18px "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+#viewHome .fxB small{font-size:12px;opacity:.75}
+#viewHome .fxB.rose{border-color:#7A2A44;background:linear-gradient(150deg,#3A1626,#17131C);color:#F5BFD0}
+#viewHome .fxB.on{outline:2px solid var(--brl);outline-offset:2px}
+#viewHome .mStrip{padding:12px 16px;gap:8px;position:sticky;top:0;z-index:3}
+#viewHome .mRow{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+#viewHome .mRow .segH button{min-width:0;padding:0 12px;min-height:38px}
+#viewHome .mRow .segH{flex-wrap:nowrap}
+#viewHome .mRow .pill{min-height:40px}
+#viewHome .mLvl{position:relative;width:90px;height:10px;border-radius:5px;background:#0D0B12;overflow:hidden;box-shadow:inset 0 0 0 1px #3A3248}
+#viewHome .mLvl i{display:block;height:100%;width:0;background:linear-gradient(90deg,#5A4430,#F3D3A0)}
+#viewHome .mLvl b{position:absolute;left:25%;top:0;bottom:0;width:2px;background:#E0442E}
+#viewHome .mKick{width:14px;height:14px;border-radius:50%;background:#2A2436;transition:background .08s}
+#viewHome .mKick.on{background:#F3D3A0;box-shadow:0 0 10px #F3D3A0}
+#viewHome .mBpm b{font:600 22px "Iowan Old Style",Palatino,Georgia,serif;color:#F3E6CF}
+#viewHome .mBpm small{font-size:11px;color:#8E8494;margin-left:4px}
+#viewHome .mBar{width:38px;height:38px}#viewHome .mBar text{font:700 11px "Segoe UI",system-ui,sans-serif;fill:#F3D3A0}
+#viewHome .mBody{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+#viewHome .mGrp{font-size:12px;letter-spacing:1px;color:#8E8494;text-transform:uppercase;margin:6px 0 2px}
+#viewHome .mTiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+#viewHome .mT{min-height:56px;border-radius:12px;border:1px solid #4A4256;background:#1D1C26;color:var(--ink);cursor:pointer;display:flex;flex-direction:column;gap:6px;align-items:flex-start;justify-content:center;padding:8px 10px;font:400 13px "Segoe UI",system-ui,sans-serif;text-align:left}
+#viewHome .mT .dots{display:flex;gap:4px;height:10px}#viewHome .mT .dots i{width:10px;height:10px;border-radius:50%}
+#viewHome .mT.now{border-color:#E0442E;box-shadow:0 0 0 1px #E0442E inset}
+#viewHome .mT.next{border-color:#7CC48A;box-shadow:0 0 0 1px #7CC48A inset}
+#viewHome .mT.out{opacity:.45}
+#viewHome .mT .sw{display:flex;width:100%;height:12px;border-radius:6px;overflow:hidden}#viewHome .mT .sw i{flex:1}
+#viewHome .mLive{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:14px}
+#viewHome .mLive button{min-height:70px;border-radius:14px;border:1px solid #5A4430;background:linear-gradient(160deg,#2A2018,#17131C);color:var(--brl);cursor:pointer;display:flex;flex-direction:column;gap:2px;align-items:center;justify-content:center;font:400 12px "Segoe UI",system-ui,sans-serif;touch-action:manipulation}
+#viewHome .mLive button b{font:600 17px "Iowan Old Style",Palatino,Georgia,serif}
+#viewHome .mLive button small{opacity:.7}
+#viewHome .mLive button.act{background:linear-gradient(160deg,#E2B877,#9A7238);color:#1A1426;border-color:#F3D3A0}
+#viewHome .mMore summary{cursor:pointer;font-size:17px;color:var(--brl);list-style:none}
+#viewHome .mMore summary::before{content:"▸ ";color:var(--br)}#viewHome .mMore[open] summary::before{content:"▾ "}
+#viewHome .mModal{position:fixed;inset:0;z-index:50;background:#0008;display:flex;align-items:flex-start;justify-content:center;padding:4vh 12px;overflow:auto}
+#viewHome .mBox{width:min(820px,100%);border-radius:22px;padding:20px;background:#16131F;border:1px solid var(--br);display:flex;flex-direction:column;gap:10px}
+#viewHome .mBox .rHead{position:sticky;top:-20px;background:#16131F;padding:4px 0;z-index:1}
+@media (max-width:760px){#viewHome .hCols{grid-template-columns:1fr}#viewHome .mLive{grid-template-columns:repeat(2,1fr)}
+ /* phone: patterns stay left, colours right (KP), one narrow column each */
+ #viewHome .mBody{gap:8px}#viewHome .mBody .panel{padding:12px 10px;border-radius:16px}#viewHome .mBody .rHead{flex-wrap:wrap;gap:2px}
+ #viewHome .mBody .panel h3{font-size:17px}#viewHome .mBody .linkb{font-size:12px;padding:2px 0}
+ #viewHome .mTiles{grid-template-columns:1fr;gap:6px}#viewHome .mT{min-height:46px;padding:6px 8px;font-size:12px}
+ #viewHome .mStrip{padding:10px;gap:6px}#viewHome .mRow{gap:6px}#viewHome .mRow .segH button{padding:0 9px;font-size:13px;min-height:36px}
+ #viewHome .mLive button{min-height:58px}}
 @media (prefers-reduced-motion:reduce){#viewHome *{transition:none!important}}
 </style>
 <div class="view hide" id="viewHome">
- <div class="hTop">
+ <div class="hTop" id="pgHomeTop">
   <div><h2 class="serif" id="hHello">Good evening</h2><p id="hLine"></p></div>
   <div style="display:flex;gap:10px;flex-wrap:wrap">
    <button class="pill" id="hPower" aria-label="All lights on or off">All off</button>
@@ -230,42 +279,9 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
   </div>
  </div>
  <div id="hWarn" class="hide" role="status"></div>
- <div class="hGrid">
+ <div class="hGrid" id="pgHome">
   <div class="side">
    <section class="hRooms" id="hRooms" aria-label="rooms"></section>
-   <div class="hRooms pMore">
-   <section class="panel" id="hParty">
-    <div class="rHead"><div><h3 class="serif">Lights to the music</h3><p class="note" id="hPartyNote" style="margin:4px 0 0">They listen and change look by themselves</p></div>
-     <button class="pill gold" id="hShow">Start</button></div>
-    <div class="party">
-     <div><div class="lbl2">Mood · drag the dot</div>
-      <svg id="hTri" class="tri" viewBox="0 0 240 150" role="slider" aria-label="mood mix: drag between calm, groove and peak"></svg></div>
-     <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
-      <div class="segH"><button id="hTap" title="tap along on the beat: 3+ taps set the tempo">TAP</button><button id="hOne" title="press on the 1 (the first beat of a bar)">1</button></div>
-      <div class="note" id="hBpm" style="text-align:center"></div>
-      <div class="segH" id="hSrc" title="what the lights listen to"><button data-src="PC SOUND">PC sound</button><button data-src="INPUT">Mic / line in</button></div>
-      <label class="sl"><span>Flow · Punch</span><input type="range" id="hPunch" min="0" max="100" step="5" aria-label="soft flowing to punchy"></label>
-     </div>
-    </div>
-    <div class="lbl2">New look</div>
-    <div class="segH" id="hEvery"><button data-b="8">Often</button><button data-b="16">Normal</button><button data-b="32">Rarely</button></div>
-    <div class="lbl2">Plays in</div>
-    <div class="segH" id="hShowRooms"></div>
-    <div class="segH" id="hTogether"><button data-m="COPY">Each room its own</button><button data-m="FLAT">One show, whole flat</button></div>
-    <button class="linkb" id="hSync">Lights off the beat? Sync check</button>
-    <div class="hide" id="hSyncBox" style="display:flex;flex-direction:column;gap:8px">
-     <p class="note" style="margin:0">Play a track with a clear kick. One lamp flashes on every beat. Is the flash before or after the kick? Tap until it sits.</p>
-     <div class="segH"><button data-hs="early">Flash early</button><button data-hs="ok" class="on">Spot on</button><button data-hs="late">Flash late</button></div>
-    </div>
-   </section>
-   <section class="panel">
-    <div class="rHead"><div><h3 class="serif">Away</h3><p class="note" style="margin:4px 0 0">Vacation: lamps act like someone is home</p></div>
-     <button class="tog" id="hVacTog" aria-label="Vacation mode on or off"><i></i></button></div>
-    <p class="note" id="hVacNote" style="margin:0"></p>
-    <div class="segH" id="hLively"><button data-l="1">Quiet</button><button data-l="2">Normal</button><button data-l="3">Busy</button></div>
-    <button class="linkb" id="hVacPrev"></button>
-   </section>
-   </div>
   </div>
   <aside class="side">
    <section class="panel pTonight">
@@ -287,6 +303,83 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <button class="linkb hide" id="hSceneOff">Back to Sundown</button>
    </section>
   </aside>
+ </div>
+
+ <!-- PLAY (BASIC): fun for the whole flat, not to the music -->
+ <div id="pgFun" class="hide hPage">
+  <div class="hTop"><div><h2 class="serif">Play</h2><p>Effects for the whole flat · they end by themselves</p></div></div>
+  <div class="hCols">
+   <section class="panel">
+    <h3 class="serif">House tricks</h3>
+    <div class="fx">
+     <button class="fxB" data-house="WAVE"><b>La-ola</b><small>a warm wave runs round the flat</small></button>
+     <button class="fxB" data-house="SPIN"><b>Spin</b><small>one light races round, faster and faster</small></button>
+     <button class="fxB rose" data-house="ROULETTE"><b>Cosy roulette</b><small>the light spins and picks a spot for two · only that room stays lit</small></button>
+    </div>
+    <p class="note" id="fxNote" style="margin:0"></p>
+   </section>
+   <section class="panel" id="pAway">
+    <div class="rHead"><div><h3 class="serif">Away</h3><p class="note" style="margin:4px 0 0">Vacation: lamps act like someone is home</p></div>
+     <button class="tog" id="hVacTog" aria-label="Vacation mode on or off"><i></i></button></div>
+    <p class="note" id="hVacNote" style="margin:0"></p>
+    <div class="segH" id="hLively"><button data-l="1">Quiet</button><button data-l="2">Normal</button><button data-l="3">Busy</button></div>
+    <button class="linkb" id="hVacPrev"></button>
+   </section>
+  </div>
+ </div>
+
+ <!-- MUSIC (BASIC): tiny live strip, patterns | colours, live buttons -->
+ <div id="pgMusic" class="hide hPage">
+  <section class="panel mStrip" aria-label="live">
+   <div class="mRow">
+    <button class="pill gold" id="hShow">Start</button>
+    <span class="mLvl" title="what the lights hear: the line is the threshold, the dot flashes on every kick"><i id="mLvl"></i><b></b></span><span class="mKick" id="mKick"></span>
+    <span class="mBpm"><b id="mBpm">--</b><small>BPM</small></span>
+    <svg id="mBar" viewBox="0 0 36 36" class="mBar" aria-label="bars to the next change"><circle cx="18" cy="18" r="15" fill="none" stroke="#2A2436" stroke-width="4"/><circle id="mBarArc" cx="18" cy="18" r="15" fill="none" stroke="#C89B5A" stroke-width="4" stroke-dasharray="0 95" transform="rotate(-90 18 18)"/><text id="mBarN" x="18" y="22" text-anchor="middle"></text></svg>
+    <span class="segH mTap"><button id="hTap" title="tap along on the beat: 3+ taps set the tempo">TAP</button><button id="hOne" title="press on the 1 (the first beat of a bar)">1</button></span>
+   </div>
+   <div class="mRow">
+    <span class="segH" id="hSrc" title="what the lights listen to"><button data-src="PC SOUND">PC sound</button><button data-src="INPUT">PC mic</button></span>
+    <span class="segH" id="mChange" title="what changes at the end of each round"><button data-ch="BOTH">Both</button><button data-ch="LOOK">Patterns</button><button data-ch="COLOUR">Colours</button><button data-ch="ONE">Alternate</button></span>
+    <span class="segH" id="hEvery" title="bars per round"><button data-b="8">8</button><button data-b="16">16</button><button data-b="32">32</button><button data-b="64">64</button></span>
+    <span class="segH" id="mCue"><button data-cue="0">Play now</button><button data-cue="1">Cue next</button></span>
+   </div>
+   <div class="note" id="hBpm"></div>
+  </section>
+  <div class="mBody">
+   <section class="panel"><div class="rHead"><h3 class="serif">Patterns</h3><button class="linkb" data-medit="looks">Edit selection</button></div><div id="mLooks"></div></section>
+   <section class="panel"><div class="rHead"><h3 class="serif">Colours</h3><button class="linkb" data-medit="pals">Edit selection</button></div><div id="mPals" class="mPals"></div></section>
+  </div>
+  <section class="panel mLive">
+   <button data-mx="BUILD TO NEXT" title="a riser that drops on the 1 of the next pattern"><b>Build-up</b><small>drops on the next pattern</small></button>
+   <button data-mx="STROBE"><b>Strobe</b><small>tap again to stop</small></button>
+   <button data-mx="TRIPPY"><b>Trippy</b><small>colours roll round the room</small></button>
+   <button data-mx="BLACKOUT"><b>Blackout</b><small>tap again for light</small></button>
+  </section>
+  <details class="panel mMore"><summary class="serif">More: mood mix, rooms, sync check, recorded sets</summary>
+    <div class="party">
+     <div><div class="lbl2">Mood · drag the dot</div>
+      <svg id="hTri" class="tri" viewBox="0 0 240 150" role="slider" aria-label="mood mix: drag between calm, groove and peak"></svg></div>
+     <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+      <label class="sl"><span>Flow · Punch</span><input type="range" id="hPunch" min="0" max="100" step="5" aria-label="soft flowing to punchy"></label>
+     </div>
+    </div>
+    <div class="lbl2">Plays in</div>
+    <div class="segH" id="hShowRooms"></div>
+    <div class="segH" id="hTogether"><button data-m="COPY">Each room its own</button><button data-m="FLAT">One show, whole flat</button></div>
+    <button class="linkb" id="hSync">Lights off the beat? Sync check</button>
+    <div class="hide" id="hSyncBox" style="display:flex;flex-direction:column;gap:8px">
+     <p class="note" style="margin:0">Play a track with a clear kick. One lamp flashes on every beat. Is the flash before or after the kick? Tap until it sits.</p>
+     <div class="segH"><button data-hs="early">Flash early</button><button data-hs="ok" class="on">Spot on</button><button data-hs="late">Flash late</button></div>
+    </div>
+    <p class="note" id="hPartyNote" style="margin:0"></p>
+    <button class="linkb" id="mSets">Play a recorded set (Advanced › SET)</button>
+  </details>
+ </div>
+ <div class="mModal hide" id="mEdit" role="dialog" aria-modal="true" aria-labelledby="mEditT">
+  <div class="mBox"><div class="rHead"><h3 class="serif" id="mEditT">Pick patterns</h3><button class="pill gold" id="mEditOk">OK</button></div>
+   <p class="note" style="margin:0">Tap to add or remove. Only the picked ones show on MUSIC and play in rotation.</p>
+   <div id="mEditList"></div></div>
  </div>
 </div>
 
@@ -650,6 +743,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
 <script>
 const $ = id => document.getElementById(id);
 let S = null, CFG = null, L = null, sel = 0, ws, lastKicks = null, kickT = null;
+const BASIC = ['home', 'fun', 'music'];   // the BASIC pages share the brass HOME world
 let VIEW = new URLSearchParams(location.search).get('view') || 'home', SEC = localStorage.getItem('sc_sec') || 'LOOK', tapCue = false, arrSel = 0, ARR = null, PVkey = '';
 const COLV = {cy:'#35E0FF'};
 
@@ -679,8 +773,11 @@ function render(){
   { const on = (S.app || {}).autostart !== false; $('autoStart').textContent = 'START WITH WINDOWS: ' + (on ? 'ON' : 'OFF'); $('autoStart').style.background = on ? '#2EE06A33' : ''; }
   $('viewPlay').classList.toggle('hide', VIEW !== 'play'); $('viewSetup').classList.toggle('hide', VIEW !== 'setup');
   $('viewSet').classList.toggle('hide', VIEW !== 'set');
-  $('viewHome').classList.toggle('hide', VIEW !== 'home'); document.body.classList.toggle('homeMode', VIEW === 'home');
-  if (VIEW === 'home') homeRender();
+  const basic = BASIC.includes(VIEW);
+  $('viewHome').classList.toggle('hide', !basic); document.body.classList.toggle('homeMode', basic);
+  $('pgHome').classList.toggle('hide', VIEW !== 'home'); $('pgHomeTop').classList.toggle('hide', VIEW !== 'home');
+  $('pgFun').classList.toggle('hide', VIEW !== 'fun'); $('pgMusic').classList.toggle('hide', VIEW !== 'music');
+  if (basic) homeRender();
   if (VIEW === 'set' && !SETUI.listed) { SETUI.listed = true; send({op:'set_list'}); }
   $('setLat').textContent = (S.rave.latency_set ?? 120) + ' MS';
   $('playRave').classList.toggle('hide', !rave); $('playShows').classList.toggle('hide', !rave || !(S.rave && S.rave.show)); $('phraseCard').classList.toggle('hide', !rave);
@@ -1202,6 +1299,18 @@ function hMoods(r){
   return keys.map(k => Object.assign({k}, MOODS[k], k === 'cook' && r !== 'kitchen' ? {n:'Full light', t:'as bright as the bulbs go, white · tap again to end · ends by itself after 3 h'} : {}));
 }
 
+// ROOM SETUPS (KP 2026-12-22): light for a purpose, by which lamps of the room are on. Found by words in the lamp
+// names (the room's own name taken out, so "bedroom bed" counts as "bed"); a setup only shows when its lamps exist.
+const SETUPS = {
+  bedroom: [{n:'Couch reading', on:/couch|sofa/, what:'read'}, {n:'Bed reading', on:/\bbed\b/, what:'read'}],
+  kitchen: [{n:'Reading', on:/./, what:'read'}, {n:'Cosy', on:/^(?!.*\bmain\b)/, what:'dim'}],
+  music: [{n:'Couch reading', on:/couch|sofa/, what:'read'}],
+};
+function hSetups(r){
+  const fx = CFG.fixtures.filter(f => (f.room || 'music') === r);
+  return (SETUPS[r] || []).map(su => { const on = fx.filter(f => su.on.test(String(f.name || f.id).toLowerCase().replace(r, ' ').trim())).map(f => f.id);
+    return Object.assign({}, su, {on, dark: fx.map(f => f.id).filter(i => !on.includes(i))}); })
+    .filter(su => su.on.length && (su.dark.length || su.n === 'Reading')); }
 function homeBuild(){
   const rooms = hRooms(), big = rooms.includes('music') ? 'music' : rooms[0];
   rooms.sort((a, b) => (b === big) - (a === big));
@@ -1219,13 +1328,20 @@ function homeBuild(){
      <button class="sb" data-hq="${r === 'corridor' ? 'bright' : 'light'}" data-s="600">${r === 'corridor' ? 'Bright' : 'Light'} · 10 min</button>
      <button class="sb gold hide" data-hq="off">Back to normal</button>
     </div>
-    <div class="rBtns moods">${hMoods(r).map(m => `<button class="sb mood" data-mood="${m.k}" data-s="${m.s || 0}" title="${hEsc(m.t)}">${hEsc(m.n)}</button>`).join('')}</div>
+    ${hSetups(r).length ? `<div class="rBtns moods">${hSetups(r).map((su, k) => `<button class="sb mood" data-setup="${k}" title="${hEsc(su.n)}: ${su.on.length} lamp${su.on.length > 1 ? 's' : ''} on for 2 h, the rest of the room out · tap again to end">${hEsc(su.n)}</button>`).join('')}</div>` : ''}
+    <div class="rBtns moods">${hMoods(r).filter(m => !(r === 'kitchen' && m.k === 'read')).map(m => `<button class="sb mood" data-mood="${m.k}" data-s="${m.s || 0}" title="${hEsc(m.t)}">${hEsc(m.n)}</button>`).join('')}</div>
    </article>`).join('');
   $('hRooms').querySelectorAll('[data-mood]').forEach(b => b.onclick = () => {
     const room = b.closest('[data-hroom]').dataset.hroom, k = b.dataset.mood;
     if (k === 'cook') { send({op:'cook', room}); return; }
     if (b.classList.contains('on')) send({op:'quick', room, off: true});
     else send({op:'quick', room, what: k, s: +b.dataset.s}); });
+  $('hRooms').querySelectorAll('[data-setup]').forEach(b => b.onclick = () => {
+    const room = b.closest('[data-hroom]').dataset.hroom, su = hSetups(room)[+b.dataset.setup];
+    if (b.classList.contains('on')) { send({op:'quick', ids: su.on.concat(su.dark), off: true}); return; }
+    if ((S.lamp_off || []).some(i => su.on.includes(i))) set(['lamp_off'], (S.lamp_off || []).filter(i => !su.on.includes(i)));
+    send({op:'quick', ids: su.on, what: su.what, s: 7200});
+    if (su.dark.length) send({op:'quick', ids: su.dark, what: 'dark', s: 7200}); });
   $('hRooms').querySelectorAll('[data-htog]').forEach(b => b.onclick = () => hToggleRoom(b.dataset.htog));
   $('hRooms').querySelectorAll('[data-hopen]').forEach(b => b.onclick = () => {   // rooms fold open for lamps, quick lights, moods
     const r = b.dataset.hopen, el = b.closest('[data-hroom]');
@@ -1258,9 +1374,14 @@ function homeBuild(){
   const MIX = [[80, 15, 5], [30, 55, 15], [10, 30, 60]];
   $('hShow').onclick = () => {
     if (S.mode === 'rave' && !(S.vacation || {}).on) { hSundown(); return; }               // stop = back to Sundown
+    hStart(); };
+  musicBuild();
+  document.querySelectorAll('[data-house]').forEach(b => b.onclick = () => { hFree(); send({op:'house', kind: b.dataset.house}); });
+  $('mSets').onclick = () => { VIEW = 'set'; localStorage.setItem('sc_view', VIEW); if (S.mode !== 'rave') set(['mode'], 'rave'); render(); };
+  window.hStart = () => {
     hFree();
     const ro = Object.assign({}, S.rave.rotate || {});
-    if (!(ro.looks || []).length) ro.looks = L.presets.map(p => p.name);
+    if (!(ro.looks || []).length) ro.looks = mStarter();
     if (!(ro.palettes || []).length) ro.palettes = (S.rave.palettes || []).map((_, i) => i).slice(0, 8);
     ro.on = true; if (!ro.mix) ro.mix = MIX[1];
     set(['mode'], 'rave'); set(['rave', 'auto'], Object.assign({}, S.rave.auto, {on: true})); set(['rave', 'rotate'], ro); };
@@ -1313,6 +1434,82 @@ function homeRender(){
   if (document.activeElement !== $('hSunB')) $('hSunB').value = S.sleep.bright ?? 100;
   if (document.activeElement !== $('hSunW')) $('hSunW').value = S.sleep.warm ?? 0;
   homeSun();
+  musicRender();
+}
+
+// ================= MUSIC (BASIC): only the picked patterns and colours, tap = play now or cue next =================
+HOME.cue = localStorage.getItem('sc_mcue') === '1';
+const MGRP = [['CALM', p => p.soft], ['GROOVE', p => !p.soft && p.bank === 'DEEP'], ['PEAK', p => p.bank === 'DRIVE']];
+// nothing picked yet: a short starter selection (4 per group, 8 colours) instead of all 35 looks and 60 colours
+function mStarter(){ return MGRP.flatMap(([, f]) => L.presets.filter(f).slice(0, 4).map(p => p.name)); }
+function mLooksPicked(){ const ro = S.rave.rotate || {}; return ro.picked && (ro.looks || []).length ? ro.looks : mStarter(); }
+function mPalsPicked(){ const ro = S.rave.rotate || {}; return ro.picked && (ro.palettes || []).length ? ro.palettes : S.rave.palettes.map((_, i) => i).slice(0, 8); }
+// the first visit turns the old "everything" rotation into the short starter selection; from then on it's KP's own pick
+function mAdopt(){ const ro = S.rave.rotate || {}; if (ro.picked) return;
+  set(['rave', 'rotate'], Object.assign({}, ro, {looks: mLooksPicked(), palettes: mPalsPicked(), picked: true})); }
+function mLookTiles(el, names, cls, click){
+  el.innerHTML = MGRP.map(([g, f]) => { const ps = L.presets.map((p, i) => [p, i]).filter(([p]) => f(p) && names.includes(p.name));
+    return ps.length ? `<div class="mGrp">${g}</div><div class="mTiles">` + ps.map(([p, i]) =>
+      `<button class="mT ${cls(p.name)}" data-li="${i}" title="${hEsc(p.note || '')}"><span class="dots">${tileDots(p)}</span>${hEsc(p.name)}</button>`).join('') + '</div>' : ''; }).join('');
+  el.querySelectorAll('[data-li]').forEach(b => b.onclick = () => click(L.presets[+b.dataset.li], +b.dataset.li)); }
+function mPalTiles(el, idx, cls, click){
+  el.innerHTML = '<div class="mTiles">' + idx.filter(i => S.rave.palettes[i]).map(i => { const p = S.rave.palettes[i];
+    return `<button class="mT ${cls(i)}" data-pi="${i}"><span class="sw">${p.colours.map(c => `<i style="background:${c}"></i>`).join('')}</span>${hEsc(p.name)}</button>`; }).join('') + '</div>';
+  el.querySelectorAll('[data-pi]').forEach(b => b.onclick = () => click(+b.dataset.pi)); }
+function mEnsureRave(){ if (S.mode !== 'rave' || (S.vacation || {}).on) hStart(); }
+function musicRender(){
+  if (VIEW !== 'music' || !L.presets) return;
+  mAdopt();
+  const r = S.rave, ro = r.rotate || {}, nx = nextInfo(), pi = r.palette % r.palettes.length, rave = S.mode === 'rave';
+  $('hShow').textContent = rave ? 'Stop' : 'Start';
+  document.querySelectorAll('#mChange button').forEach(b => b.classList.toggle('on', b.dataset.ch === (ro.change || 'BOTH')));
+  document.querySelectorAll('#hEvery button').forEach(b => b.classList.toggle('on', +b.dataset.b === (ro.bars || 16)));
+  document.querySelectorAll('#mCue button').forEach(b => b.classList.toggle('on', (b.dataset.cue === '1') === HOME.cue));
+  const key = JSON.stringify([mLooksPicked(), mPalsPicked(), rave && r.preset, rave && pi, nx.look, nx.palette, r.palettes.length, CFG.fixtures.length]);
+  if (key !== HOME.mKey) { HOME.mKey = key;
+    mLookTiles($('mLooks'), mLooksPicked(), n => rave && n === r.preset ? 'now' : n === nx.look ? 'next' : '', (p, i) => {
+      if (HOME.cue && rave) send({op:'rot_cue', look: p.name}); else { mEnsureRave(); send({op:'preset', index: i}); } });
+    mPalTiles($('mPals'), mPalsPicked(), i => rave && i === pi ? 'now' : i === nx.palette ? 'next' : '', i => {
+      if (HOME.cue && rave) send({op:'rot_cue', palette: i}); else { mEnsureRave(); set(['rave', 'palette'], i); } }); }
+  if (!$('mEdit').classList.contains('hide')) musicEdit(HOME.med);
+}
+function musicEdit(what){
+  HOME.med = what; $('mEdit').classList.remove('hide');
+  $('mEditT').textContent = what === 'looks' ? 'Pick patterns' : 'Pick colours';
+  const ro = Object.assign({}, S.rave.rotate || {});
+  if (what === 'looks') { const cur = mLooksPicked();
+    mLookTiles($('mEditList'), L.presets.map(p => p.name), n => cur.includes(n) ? 'now' : 'out', p => {
+      const nw = cur.includes(p.name) ? cur.filter(n => n !== p.name) : cur.concat(p.name);
+      if (nw.length) set(['rave', 'rotate'], Object.assign(ro, {looks: nw})); musicEdit(what); }); }
+  else { const cur = mPalsPicked();
+    mPalTiles($('mEditList'), S.rave.palettes.map((_, i) => i), i => cur.includes(i) ? 'now' : 'out', i => {
+      const nw = cur.includes(i) ? cur.filter(x => x !== i) : cur.concat(i).sort((a, b) => a - b);
+      if (nw.length) set(['rave', 'rotate'], Object.assign(ro, {palettes: nw})); musicEdit(what); }); }
+}
+function musicBuild(){
+  document.querySelectorAll('[data-medit]').forEach(b => b.onclick = () => musicEdit(b.dataset.medit));
+  $('mEditOk').onclick = () => { $('mEdit').classList.add('hide'); HOME.mKey = ''; musicRender(); };
+  $('mEdit').onclick = e => { if (e.target === $('mEdit')) $('mEditOk').onclick(); };
+  $('mChange').querySelectorAll('button').forEach(b => b.onclick = () => set(['rave', 'rotate'], Object.assign({}, S.rave.rotate, {change: b.dataset.ch})));
+  $('mCue').querySelectorAll('button').forEach(b => b.onclick = () => { HOME.cue = b.dataset.cue === '1'; localStorage.setItem('sc_mcue', HOME.cue ? '1' : '0'); musicRender(); });
+  document.querySelectorAll('[data-mx]').forEach(b => b.onclick = () => {
+    const k = b.dataset.mx;
+    if (k === 'TRIPPY') { const p = Object.assign({mode:'WHEEL', amount:70, bars:16}, S.rave.psy || {}); p.on = !p.on; if (p.on) p.mode = 'WHEEL'; set(['rave', 'psy'], p); musicFrame({}); return; }
+    if (k !== 'BLACKOUT') mEnsureRave();
+    send({op:'hit', name: k}); });
+}
+function musicFrame(m){
+  if (VIEW !== 'music') return;
+  if (m.level != null) $('mLvl').style.width = Math.round(Math.min(1, m.level) * 100) + '%';
+  if (m.kicks !== undefined && m.kicks !== HOME.kicks) { HOME.kicks = m.kicks; $('mKick').classList.add('on'); clearTimeout(HOME.kT); HOME.kT = setTimeout(() => $('mKick').classList.remove('on'), 110); }
+  if (m.bpm) $('mBpm').textContent = Math.round(m.bpm);
+  { const ro = S.rave.rotate || {}, span = 4 * (ro.bars || 16), left = m.rot_left;
+    const on = S.mode === 'rave' && left != null && left <= span * 1.05;
+    $('mBarArc').setAttribute('stroke-dasharray', on ? (94.2 * Math.max(0, Math.min(1, 1 - left / span))).toFixed(1) + ' 95' : '0 95');
+    $('mBarN').textContent = on ? Math.max(1, Math.ceil(left / 4)) : ''; }
+  const ex = m.execs || [];
+  document.querySelectorAll('[data-mx]').forEach(b => { const k = b.dataset.mx;
+    b.classList.toggle('act', k === 'TRIPPY' ? !!(S.rave.psy || {}).on : k === 'BLACKOUT' ? !!(m.blackout ?? S.blackout) : k === 'BUILD TO NEXT' ? ex.includes('BUILD') : ex.includes(k)); });
 }
 
 
@@ -1341,7 +1538,10 @@ $('boardBar').onclick = () => send({op:'board_back'});
 function homeFrame(m){
   if ('blackout' in m && S.blackout !== m.blackout) { S.blackout = m.blackout; homeRender(); }   // BLACKOUT is pressed as a hit, not saved by set()
   homeWarn(m.status);
-  if (VIEW !== 'home') return;
+  if (!BASIC.includes(VIEW)) return;
+  musicFrame(m);
+  { const h = m.house; document.querySelectorAll('[data-house]').forEach(b => b.classList.toggle('on', b.dataset.house === h));
+    $('fxNote').textContent = h === 'ROULETTE' ? 'Spinning… where will it stop?' : h ? 'Playing · everything comes back by itself' : m.house_landed ? 'It picked the ' + hName(m.house_landed).toLowerCase().replace(' room', ' room') + '. Back to normal: Sundown or a scene on HOME.' : ''; }
   const offs = S.lamp_off || [], pw = anyLit();
   for (const [id, c] of Object.entries(m.rgb || {})) { const el = $('hl_' + id); if (!el) continue;
     const lit = parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16) > 24;
@@ -1358,7 +1558,10 @@ function homeFrame(m){
     { const wk = (S.work || {}).ids || [], cook = el.querySelector('[data-mood="cook"]');
       if (cook) { const on = ids.length && ids.every(i => wk.includes(i)); cook.classList.toggle('on', on); const kit = el.dataset.hroom === 'kitchen'; cook.textContent = on ? (kit ? 'Cooking' : 'Full light') + ' · tap to end' : kit ? 'Cook' : 'Full light'; }
       const qw = m.quick_what || {};
-      el.querySelectorAll('[data-mood]:not([data-mood="cook"])').forEach(b => b.classList.toggle('on', ids.some(i => q[i] && qw[i] === b.dataset.mood))); }
+      el.querySelectorAll('[data-mood]:not([data-mood="cook"])').forEach(b => b.classList.toggle('on', ids.length > 0 && ids.every(i => q[i] && qw[i] === b.dataset.mood)));
+      const sus = hSetups(el.dataset.hroom);
+      el.querySelectorAll('[data-setup]').forEach(b => { const su = sus[+b.dataset.setup];
+        b.classList.toggle('on', !!su && su.on.every(i => q[i] && qw[i] === su.what) && su.dark.every(i => q[i] && qw[i] === 'dark')); }); }
     const lit = ids.filter(i => !offs.includes(i)).map(i => HOME.rgb[i]).find(c => c && c !== '#000000');
     el.querySelector('.glow').style.background = lit || 'transparent'; });
   document.querySelectorAll('#hSrc button').forEach(b => b.classList.toggle('on', b.dataset.src === m.source));

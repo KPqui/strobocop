@@ -51,6 +51,30 @@ it starts fading in (default 30 min) before sunset, owns the lamps by the time i
 incandescent and candle to dark red at bedtime, and fades out over 20 minutes after bedtime. It is one continuous curve, with no steps at the colour stops.
 Touching any control after bedtime brings your lights back. The lamps have a dimmest level, so the very last moment is a tiny step to off.
 
+## MASTER
+
+One brightness (1-100 %) for all lamps in every mode, at the top of every page and the same in all open windows. It is applied last
+and kept after a restart. Each mode's own settings (Sundown's EVENING LEVEL, WORK LEVEL, a look's RANGE) only shape that mode below it.
+- BLACKOUT and ALL OFF stay dark whatever MASTER says; moving it never switches lights on.
+- VACATION and the sync check use at least 40 %. When the lamps fall back to SUNDOWN by themselves, a lower MASTER is raised to 40 %.
+- QUICK LIGHT follows it too, but never goes below a faint glow. Lamp tests ignore it: they measure the lamp.
+
+## VACATION
+
+HOME > Away. The flat looks lived in: someone seems to move through the rooms, and every evening is different (cooking, film,
+home late, out for a while, quiet). QUIET / NORMAL / BUSY sets how often something changes. *Preview an evening in 90 seconds*
+plays tonight on the lamps, tap again for the next days. Picking a scene or starting a show ends VACATION. If everything was
+switched off while it is on, the lamps come back after an hour.
+
+## Running unattended
+
+- An error in a mode: after 5 s the lamps go back to SUNDOWN (or its factory curve). A show with no music does so after 10 min.
+- A crash: STROBOCOP starts itself again within seconds. A restart of the PC: it starts at login, keeps VACATION if it was on,
+  and starts with SUNDOWN instead of a show. After a power cut the lamps stay dark until someone
+  logs in to Windows on the PC.
+- Settings are saved as a whole, with a last good copy (`state.json.bak`, `fixtures.json.bak`).
+- Tests: `python -m pytest desktop/tests`
+
 ## App window
 
 STROBOCOP opens in its own window (Edge or Chrome in app mode, no tabs or address bar). Closing the window quits STROBOCOP.

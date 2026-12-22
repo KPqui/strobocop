@@ -24,6 +24,7 @@ CAP = 20.0            # messages a second per bulb at most (only the newest valu
 MIN_DIM = 10          # the bulbs take dimming 10-100; darker = dimming 10 with a darker colour
 AWAKE = 0.04          # a tiny "how are you" every 40 ms to every bulb that got nothing else: test 2026-12-19 whether
                       # this keeps the bulbs' Wi-Fi from napping between router beacons (answers took 110-200 ms)
+SILENT_S = 60         # no bulb answered for this long: open the socket again (the PC may have a new address)
 OFF_BELOW = 0.5       # brightest channel (0-255) under this = off (or the dimmest glow while keep_on)
 
 
@@ -267,16 +268,30 @@ class WizDriver:
         return {k: b.seen for k, b in self.bulbs.items() if b.seen is not None}
 
     async def start(self):
+        self.t0 = time.perf_counter()
+        try:
+            await self._open()
+        except OSError as ex:                      # no network yet (after a power cut the router is slower): _find tries again
+            print(time.strftime("%H:%M:%S"), "WiZ: no network yet:", ex, flush=True)
+        self.tasks = [asyncio.create_task(self._find()), asyncio.create_task(self._tick())]
+
+    async def _open(self):
+        """(Re)open the socket on this PC's home-network address of right now."""
+        global _ADAPTERS
+        _ADAPTERS = None
         loop = asyncio.get_running_loop()
-        sock = lan_socket()
+        sock = await asyncio.to_thread(lan_socket)       # asking Windows for its adapters takes a moment
         me = sock.getsockname()[0]
         kind = next((f"{k} ({d})" for ip, k, d in adapters() if ip == me), "")
         print(time.strftime("%H:%M:%S"), "WiZ: sending from", me, kind, flush=True)
+        old = self.tr
         self.tr, _ = await loop.create_datagram_endpoint(lambda: _Proto(self), sock=sock)
-        self.t0 = time.perf_counter()
-        self.tasks = [asyncio.create_task(self._find()), asyncio.create_task(self._tick())]
+        if old:
+            old.close()
 
     def _out(self, ip, msg):
+        if self.tr is None:
+            return
         try:
             self.tr.sendto(json.dumps(msg, separators=(",", ":")).encode(), (ip, PORT))
         except OSError:
@@ -306,8 +321,17 @@ class WizDriver:
 
     async def _find(self):
         """Ask the home network for bulbs until every lamp has answered; then check every 20 s."""
+        opened = time.perf_counter()
         while True:
             now = time.perf_counter()
+            if self.bulbs and now - opened > SILENT_S and all(now - b.last_reply > SILENT_S for b in self.bulbs.values()):
+                # every bulb silent for a minute: this PC may have a new address (router restarted, network came up
+                # after STROBOCOP did), and a socket bound to the old one never hears anything again
+                opened = now
+                try:
+                    await self._open()
+                except OSError as ex:
+                    print(time.strftime("%H:%M:%S"), "WiZ: no network:", ex, flush=True)
             lost = [b for b in self.bulbs.values() if now - b.last_reply > 6]
             for b in lost:
                 if b.ip:

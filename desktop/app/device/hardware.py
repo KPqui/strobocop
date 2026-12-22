@@ -114,10 +114,13 @@ class Hardware:
             return
         await self.wifi()
         import socket
-        await asyncio.start_server(handler, "0.0.0.0", 80)
-        self.ear = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.ear.setblocking(False)
-        self.ear.bind(socket.getaddrinfo("0.0.0.0", PC_PORT)[0][-1])
+        try:
+            await asyncio.start_server(handler, "0.0.0.0", 80)
+            self.ear = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.ear.setblocking(False)
+            self.ear.bind(socket.getaddrinfo("0.0.0.0", PC_PORT)[0][-1])
+        except OSError as ex:                  # the evenings matter more than the page
+            print("no phone page:", ex)
 
     def heard_pc(self):
         try:                                   # anyone in the home Wi-Fi could say this; it only makes us step back

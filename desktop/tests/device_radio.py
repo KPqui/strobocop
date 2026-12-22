@@ -95,8 +95,16 @@ async def go():
     net.WLAN, net.STA_IF = WLAN, 0
     sys.modules["network"] = net
     hw.conf["wifi"] = {"ssid": "x", "key": "y"}
-    await hw.serve(None)
     import socket
+    real, asyncio.start_server = asyncio.start_server, None
+
+    async def broken(*a):
+        raise OSError("in use")
+    asyncio.start_server = broken
+    await hw.serve(None)                                                # no page: the lamps go on
+    assert hw.ear is None
+    asyncio.start_server = real
+    await hw.serve(None)
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     to = socket.getaddrinfo("127.0.0.1", 38777)[0][-1]
     heard = [hw.heard_pc()]

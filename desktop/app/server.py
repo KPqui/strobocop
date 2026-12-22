@@ -1441,13 +1441,16 @@ def sync_autostart():
 async def device_hello():
     """Tells the stand-alone device (device/player.py) that the PC has the lamps now; it steps back until this stops."""
     from drivers.wiz import lan_broadcasts, lan_socket
-    while True:
+
+    def say():
         try:
             with lan_socket() as so:
                 for bc in lan_broadcasts():
                     so.sendto(b"strobocop", (bc, 38777))
         except OSError:
             pass                                   # no network right now
+    while True:
+        await asyncio.to_thread(say)               # looking up the network must not hold up a show
         await asyncio.sleep(10)
 
 

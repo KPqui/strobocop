@@ -295,15 +295,17 @@ class Player:
     async def web(self, r, w):
         """The page for phones in the home Wi-Fi. Only with the key from the link."""
         try:
-            line = await asyncio.wait_for(r.readline(), 5)
-            method, path, _ = line.decode().split(" ", 2)
-            for _ in range(60):
-                if len(await asyncio.wait_for(r.readline(), 5)) <= 2:
-                    break
+            head = b""
+            while b"\r\n\r\n" not in head:
+                b = await asyncio.wait_for(r.read(512), 5)
+                head += b
+                if not b or len(head) > 4096:      # junk must not fill the memory
+                    raise ValueError
+            method, path, _ = head.split(b"\r\n", 1)[0].decode().split(" ", 2)
             path, _, q = path.partition("?")
             a = dict([x.split("=", 1) for x in q.split("&") if "=" in x])
             code, kind, body = "200 OK", "application/json", None
-            if a.get("k") != self.conf.get("key"):
+            if not self.conf.get("key") or a.get("k") != self.conf["key"]:
                 code, kind, body = "403 Forbidden", "text/plain", "Open the link that the setup showed."
             elif method == "GET" and path == "/":
                 kind = "text/html; charset=utf-8"

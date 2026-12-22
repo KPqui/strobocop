@@ -330,3 +330,28 @@ def test_old_separate_masters_become_one(start):
     s = start({"mode": "mood", "master": 7, "rave": {"master": 3, "bpm": 130.0}, "set": {"master": 0.1, "root": "x"}})
     st = s.ENGINE.state
     assert st["master"] == 100 and "master" not in st["rave"] and st["set"] == {"root": "x"} and st["rave"]["bpm"] == 130.0
+
+
+def test_a_website_in_the_browser_gets_nothing(start):
+    from aiohttp import web
+    from aiohttp.test_utils import make_mocked_request
+    server = start()
+
+    async def ok(request):
+        return web.Response(text="in")
+
+    def gets_in(path="/ws", ip="127.0.0.1", **h):
+        r = make_mocked_request("GET", path, headers={k.replace("_", "-"): v for k, v in h.items()}).clone(remote=ip)
+        try:
+            return asyncio.run(server.no_strangers(r, ok)).status == 200
+        except web.HTTPForbidden:
+            return False
+    for host in ("127.0.0.1:8848", "strobocop.localhost:8848", "localhost:8848", "[::1]:8848"):
+        assert gets_in(Host=host) and gets_in(Host=host, Origin="http://" + host, Sec_Fetch_Site="same-origin")
+        assert not gets_in(Host=host, Origin="https://evil.example") and not gets_in(Host=host, Origin="null")
+        assert not gets_in("/q", Host=host, Sec_Fetch_Site="cross-site", Sec_Fetch_Dest="image")
+        assert not gets_in("/", Host=host, Sec_Fetch_Site="cross-site", Sec_Fetch_Dest="iframe")
+        assert gets_in("/", Host=host, Sec_Fetch_Site="cross-site", Sec_Fetch_Dest="document")          # a plain link to it
+    assert not gets_in(Host="evil.example:8848", Origin="http://evil.example:8848")
+    assert gets_in(ip="10.0.0.5", Host="10.0.0.2:8848", Origin="http://10.0.0.2:8848")                  # a phone (it needs the key)
+    assert not gets_in(ip="10.0.0.5", Host="10.0.0.2:8848", Origin="https://evil.example")

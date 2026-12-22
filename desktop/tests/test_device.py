@@ -225,6 +225,14 @@ def test_phone_page(tmp_path):
             except OSError:
                 time.sleep(0.1)
         assert ask("POST", "/do?set=off")[0] == 403 and ask("GET", "/conf.json?k=KEY")[0] == 404
+        for junk in (b"x" * 20000, b"GET /?k=KEY", b"\xff\xfe\r\n\r\n"):                          # gets nothing, and it lives on
+            with socket.create_connection(("127.0.0.1", port), 8) as so:
+                try:
+                    so.sendall(junk)
+                    so.shutdown(socket.SHUT_WR)
+                    assert so.recv(100) == b""
+                except ConnectionError:
+                    pass
         code, page = ask("GET", "/?k=KEY")
         assert code == 200 and page == (APP / "device" / "page.html").read_text()
         rooms = [r["name"] for r in json.loads(ask("GET", "/state?k=KEY")[1])["rooms"]]

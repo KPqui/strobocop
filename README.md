@@ -90,6 +90,13 @@ evenings, plays a 90 s preview, and shows a QR code for the phone page. Run it a
 - Lamp addresses and the Wi-Fi password are only on the PC and, readable, on the board. The page is plain HTTP inside the home Wi-Fi.
 - VACATION has no TV flicker, so the bulbs get few commands. Uses MicroPython and aioble (both MIT).
 
+## Who can get in
+
+- Nothing is reachable from the internet: no cloud, no open router port. Do not forward ports to the PC or the board.
+- In the home Wi-Fi, the PC page and the board page need the key from their link. Whoever has the link has full control.
+- On the PC itself no key is needed, but websites in its browser are refused.
+- The lamps themselves have no lock: WiZ bulbs obey anyone in the Wi-Fi, Govee bulbs anyone in Bluetooth range.
+
 ## App window
 
 STROBOCOP opens in its own window (Edge or Chrome in app mode, no tabs or address bar). Closing the window quits STROBOCOP.

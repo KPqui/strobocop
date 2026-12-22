@@ -286,6 +286,23 @@ def allowed(request):
     return request.query.get("k") == KEY or request.cookies.get("sc_key") == KEY
 
 
+@web.middleware
+async def no_strangers(request, handler):
+    """This PC needs no key, so a website open in its browser must not get in: not under its own name (Origin), not
+    under a name it points at this PC (Host), not through pictures, frames or forms (Sec-Fetch-Site)."""
+    try:
+        name = urllib.parse.urlsplit("//" + request.host).hostname or ""
+    except ValueError:
+        name = ""
+    h = request.headers
+    here = name in ("localhost", "127.0.0.1", "::1") or name.endswith(".localhost")
+    if ((request.remote or "") in ("127.0.0.1", "::1") and not here
+            or h.get("Origin", f"http://{request.host}") != f"http://{request.host}"
+            or h.get("Sec-Fetch-Site") == "cross-site" and not (request.path == "/" and h.get("Sec-Fetch-Dest") == "document")):
+        raise web.HTTPForbidden()
+    return await handler(request)
+
+
 def set_path(obj, path, value):
     for p in path[:-1]:
         obj = obj[p]
@@ -1481,7 +1498,7 @@ async def on_stop(app):
 def main():
     stop_old_instance()
     choose_port()
-    app = web.Application()
+    app = web.Application(middlewares=[no_strangers])
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/api/quit", quit_handler)

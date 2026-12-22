@@ -65,9 +65,14 @@ def chip_of(text):
     return m.group(1)
 
 
-def find_port():
+def find_port(wait=0):
     from serial.tools import list_ports
-    ports = [p for p in list_ports.comports() if p.vid in USB]
+    while True:
+        ports = [p for p in list_ports.comports() if p.vid in USB]
+        if ports or wait <= 0:
+            break
+        time.sleep(1)
+        wait -= 1
     if not ports:
         stop("No device found. Plug it in with a USB cable that also carries data (some only charge), then start this again.")
     return ports[choose("Which one is the device?", [f"{p.device}  {USB[p.vid]}" for p in ports])].device
@@ -134,8 +139,10 @@ def main():
         print("NOT possible (no address known):", ", ".join(left_out))
     keys = list(export.MODELS)
     model = keys[choose("Which device is it?", [export.MODELS[k]["name"] for k in keys])]
-    port = find_port()
-    chip = chip_of(tool("esptool", "--port", port, "chip_id"))
+    if model == "atoms3-lite":                                  # its USB is in the chip itself: no automatic way in and out
+        input("\nHold the small RESET button on the side for about 2 seconds, until a green light shows inside. Let go, press Enter: ")
+    port = find_port(15)
+    chip = chip_of(tool("esptool", "--port", port, "--after", "no_reset", "chip_id"))
     if not chip:
         stop("This is not an ESP32 with Bluetooth that this program knows. The device was not changed.")
     away = choose("What should it do from now on? You can change it later on the phone page.",
@@ -152,9 +159,12 @@ def main():
         except OSError as ex:
             stop(f"Download failed ({ex}). The device was not changed.")
         print("Writing it to the device (about a minute) ...")
-        tool("esptool", "--port", port, "erase_flash")
-        tool("esptool", "--port", port, "--baud", "460800", "write_flash", offset, tmp / "fw.bin")
+        tool("esptool", "--port", port, "--baud", "460800", "write_flash", "--erase-all", offset, tmp / "fw.bin")
         time.sleep(4)
+        if chip != "ESP32":
+            input("\nPress the RESET button once, briefly. Then press Enter: ")
+            time.sleep(4)
+            port = find_port(30)                                # it can come back under another number
         now = time.time()
         today = datetime.date.today()
         for f, lines in (("plan.txt", export.plan_lines(fixtures, state, today, DAYS)),

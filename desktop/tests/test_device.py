@@ -105,14 +105,15 @@ def test_whole_installation_with_a_pretend_device(tmp_path, monkeypatch, capsys,
     monkeypatch.setattr(SD, "DATA", tmp_path)
     (tmp_path / "fixtures.json").write_text(json.dumps({"fixtures": FX}))
     monkeypatch.setattr(SD, "tool", tool)
-    monkeypatch.setattr(SD, "find_port", lambda: "COM9")
+    ports = iter(["COM9", "COM12"])                                         # another number after installing
+    monkeypatch.setattr(SD, "find_port", lambda wait=0: next(ports))
     monkeypatch.setattr(SD, "wifi_profiles", lambda f: {"Home": "secret"})
     monkeypatch.setattr(SD.time, "sleep", lambda s: None)
     monkeypatch.setattr(SD.urllib.request, "urlretrieve", lambda u, f: Path(f).write_bytes(b"x"))
     seen = []
     mk = SD.tempfile.mkdtemp
     monkeypatch.setattr(SD.tempfile, "mkdtemp", lambda: seen.append(mk()) or seen[-1])
-    answers = iter(["2", "2", "y", "1", "y"] if yes else ["2", "1", "n"])
+    answers = iter(["2", "", "2", "y", "1", "", "y"] if yes else ["2", "", "1", "n"])
     monkeypatch.setattr("builtins.input", lambda *_: next(answers))
     if not yes:
         with pytest.raises(SystemExit):
@@ -120,6 +121,7 @@ def test_whole_installation_with_a_pretend_device(tmp_path, monkeypatch, capsys,
         assert not any("erase" in c for c in calls)
         return
     SD.main()
+    assert all(("COM9" in c) == c.startswith("esptool") for c in calls)
     assert list(sent) == [":player.py", ":hardware.py", ":page.html", ":plan.txt", ":sundown.txt", ":conf.json", ":away.flag", ":main.py"]      # starts by itself only at the end
     conf = json.loads(sent[":conf.json"])
     assert conf["wifi"] == {"ssid": "Home", "key": "secret"} and conf["pins"]["neopixel"] == 35 and len(conf["lamps"]) == 6

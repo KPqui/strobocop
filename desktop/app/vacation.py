@@ -6,7 +6,7 @@ the rooms; the lamps follow them:
 - the lights come on a little after sunset, or later on a HOME LATE day
 - the main room uses some of its lamps, and every now and then one is switched on or off
 - dinner in the kitchen, short trips to the kitchen or corridor; the main room is dark sometimes meanwhile
-- TV: one lamp flickers softly bluish, one stays dimmed, the rest is off
+- TV on some evenings, from 20:15 or 22:00: one lamp of the main room changes like a film, one may stay dimmed, the rest is off
 - bedtime varies; some nights a short light; on dark winter mornings kitchen, then corridor
 Only warm, ordinary light, and no lamp switches twice within 2 minutes: never a light show from the street.
 """
@@ -16,7 +16,7 @@ import random
 import time
 
 WARM = (255, 160, 80)       # ~2700 K household light
-TV = (150, 175, 255)
+TV_SHOTS = ((150, 175, 255), (150, 175, 255), (120, 150, 255), (190, 205, 255), (255, 190, 130), (255, 120, 80), (140, 220, 170))
 STYLES = ("COOK", "FILM", "LATE", "OUT", "QUIET")
 MIN_H = 2 / 60              # shortest light or gap
 
@@ -44,6 +44,12 @@ def rooms_of(fixtures):
     main = "music" if "music" in rest else max(rest or by, key=lambda r: len(by[r]))
     return (by[main], by[kit] if kit and kit != main else [], by[cor] if cor and cor != main else [],
             [i for r in rest if r != main for i in by[r]])
+
+
+def tv_lamp(fixtures, main):
+    """The lamp that plays TV: "window left" (or "mixing") of the main room, else one in its middle."""
+    name = lambda f: str(f.get("name") or f["id"]).lower()
+    return next((f["id"] for f in fixtures if f["id"] in main and ("window left" in name(f) or "mixing" in name(f))), main[len(main) // 2])
 
 
 class _Lamps:
@@ -134,6 +140,19 @@ def plan(day, fixtures, cfg, sunset_h):
                 return s
         return None
 
+    if cfg.get("tv", True) and kind_of_day != "OUT" and (kind_of_day == "FILM" or rnd.random() < {1: 0.15, 2: 0.3, 3: 0.45}[lively]):
+        tv = tv_lamp(fixtures, main)                                    # films start at 20:15 or 22:00
+        ln = u(1.3, 1.7)
+        for s in sorted((20.25, 22.0), key=lambda _: rnd.random()):
+            s += u(-0.03, 0.08)
+            if s > on + 0.2 and s + ln < bed - 0.1:
+                busy.append((s, s + ln))
+                lamps.put(lamps.t, s, s + ln)
+                lamps.put([tv], s, s + ln, "TV", 0.35)
+                rest = [i for i in main if i != tv]
+                if rest and rnd.random() < 0.6:                         # often one lamp stays dimmed
+                    lamps.put([rnd.choice(rest)], s, s + ln, "DIM", 0.25)
+                break
     if kind_of_day == "OUT":                                            # gone for a while: only the corridor on leaving / coming back
         ln = u(0.8, 1.6)
         s = find(max(on + 0.7, 17.5), min(bed - 1.2, 22.3), ln)
@@ -149,16 +168,6 @@ def plan(day, fixtures, cfg, sunset_h):
             lamps.put(main, s + 0.03, s + ln)
         if kit and rnd.random() < 0.45:                                 # one kitchen lamp forgotten for a while
             lamps.put([rnd.choice(kit)], s + ln, min(bed, s + ln + u(0.4, 1.1)), "DIM", 0.35)
-    if cfg.get("tv", True) and (kind_of_day == "FILM" or rnd.random() < {1: 0.15, 2: 0.3, 3: 0.45}[lively]):
-        ln = u(1.5, 2.2) if kind_of_day == "FILM" else u(0.6, 1.1)
-        s = find(max(on + 0.5, 19.0), bed - 0.15, ln)
-        if s is not None:
-            tv = main[len(main) // 2]
-            rest = [i for i in main if i != tv]
-            lamps.put(rest, s, s + ln)
-            lamps.put([tv], s, s + ln, "TV", 0.35)
-            if rest:
-                lamps.put([rnd.choice(rest)], s, s + ln, "DIM", 0.25)
     for _ in range(rnd.randint(*{1: (1, 2), 2: (4, 6), 3: (7, 10)}[lively])):    # short trips out of the room
         ln = u(4, 13) / 60
         s = find(on + 0.3, bed - 0.3, ln)
@@ -188,11 +197,19 @@ def plan(day, fixtures, cfg, sunset_h):
 
 
 def tv_light(t):
-    """TV glow at time t (s): picture cuts every 2.5 s, each softened over 0.6 s, never a hard flash."""
-    k, x = divmod(t, 2.5)
-    lv = lambda n: random.Random(int(n) * 31 + 7).uniform(0.2, 0.45)
-    p = min(1.0, x / 0.6)
-    return tuple(c * (lv(k - 1) + (lv(k) - lv(k - 1)) * p) for c in TV)
+    """TV glow at time t (s): a new picture every 1-6 s, mostly bluish, sometimes warm, green or bright; each change
+    softened over 0.6 s, so it is never a hard flash."""
+    def shot(n):
+        r = random.Random(n * 31 + 7)
+        c = r.choice(TV_SHOTS)
+        return r.uniform(0.12, 0.55), c
+    block, x = divmod(t, 20)                                            # cuts at uneven times, the same for everyone who asks
+    w = [random.Random(int(block) * 7 + i).random() + 0.05 for i in range(6)]
+    cuts = [i * 1.2 + sum(w[:i]) / sum(w) * 12.8 for i in range(6)]     # every picture stays at least 1.2 s
+    k = max(i for i, c in enumerate(cuts) if c <= x)
+    n, p = int(block) * 6 + k, min(1.0, (x - cuts[k]) / 0.6)
+    (a, ca), (b, cb) = shot(n - 1), shot(n)
+    return tuple(u * a * (1 - p) + v * b * p for u, v in zip(ca, cb))
 
 
 class Vacation:

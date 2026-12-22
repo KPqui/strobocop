@@ -484,3 +484,31 @@ def test_cosy_roulette_lands_on_a_spot(start):
     en.house_start("SPIN")
     out = en._house({str(k): (9, 9, 9) for k in range(6)})
     assert sum(max(v) == 0 for v in out.values()) >= 4              # one light runs round, the others are really off
+
+
+def test_top_of_the_slider_is_all_the_bulb_can_give(start):
+    s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0})
+    from drivers.wiz import pilot
+    en = s.ENGINE
+    en.fixtures[:] = [{"id": "a", "room": "music", "trim": 50}]
+    en.state["direct"]["assign"] = {"a": {"type": "white", "kelvin": 2200, "intensity": 55}}
+    light = lambda: (en.frame()["a"], en.boost()[1])
+    power = lambda x: (lambda p: p["dimming"] / 100 * sum(p.get(c, 0) for c in "rgbwc"))(pilot(x[0], False, 0.0, x[1]))
+    seen = []
+    for b in (0, 10, 25, 50, 60, 75, 90, 100):
+        en.state["boost"] = b
+        seen.append(power(light()))
+    assert seen == sorted(seen) and seen[-1] > 4 * seen[0]
+    p = pilot(*light()[:1], False, 0.0, light()[1])
+    assert p["w"] == p["c"] == 255 and p["dimming"] == 100
+    en.state["mode"] = "rave"
+    assert en.boost() == (0.0, 0.0)
+    en.state["mode"], en.state["vacation"] = "direct", {"on": True}
+    assert en.boost() == (0.0, 0.0)
+    en.state["vacation"] = {}
+    en.state["boost_until"] = time.time() - 1
+
+    async def go():
+        s.cook_expire()
+    asyncio.run(go())
+    assert en.state["boost"] == 0                                   # back to the comfort spot by itself

@@ -130,7 +130,7 @@ LIFT = 0.6            # level -> bulb dimming: shows were made for Govee bulbs, 
                       # WiZ RGB light is dim at low dimming, so dark levels are lifted (perceptual curve)
 
 
-def pilot(rgb, keep_on, tint=0.0):
+def pilot(rgb, keep_on, tint=0.0, white=0.0):
     """(r, g, b) 0..255 -> setPilot params. Colour at full strength + the bulb's own dimming, like the Govee path.
     The part all three colours share goes to the bulb's white LEDs (cool + warm) (much brighter than mixed RGB white)."""
     m = max(rgb)
@@ -163,6 +163,9 @@ def pilot(rgb, keep_on, tint=0.0):
             p["g"] = min(255, p["g"] + round(x * 0.42))
         if cool * w >= 1:
             p["c"] = round(w * cool)
+    if white > 0:                           # MASTER above its comfort spot: warm white joins in, then cool white too
+        p["w"] = round(p.get("w", 0) + (255 - p.get("w", 0)) * min(1.0, white * 1.5))
+        p["c"] = round(p.get("c", 0) + (255 - p.get("c", 0)) * max(0.0, white * 1.5 - 0.5))
     if max(col) == 0 and "w" not in p:
         p.update(r=1, g=1, b=1)
     return p
@@ -268,7 +271,7 @@ class WizDriver:
         return {k: b.seen for k, b in self.bulbs.items() if b.seen is not None}
 
     async def start(self):
-        self.t0 = time.perf_counter()
+        self.t0, self.white = time.perf_counter(), 0.0
         try:
             await self._open()
         except OSError as ex:                      # no network yet (after a power cut the router is slower): _find tries again
@@ -355,7 +358,7 @@ class WizDriver:
             p = {"state": True, "temp": int(max(2200, min(6500, float(ww.get("kelvin", 3600))))),
                  "dimming": int(max(MIN_DIM, min(100, float(ww.get("level", 100)))))}
         else:
-            p = pilot(b.want, b.keep_on, float(b.fx.get("tint") or 0) / 100)
+            p = pilot(b.want, b.keep_on, float(b.fx.get("tint") or 0) / 100, self.white)
         big = False
         if p == b.sent_p:
             b.due = False
@@ -426,8 +429,8 @@ class WizDriver:
                 if parts:
                     print(time.strftime("%H:%M:%S"), "WiZ 30 s:", " | ".join(parts), flush=True)
 
-    async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=(), work=(), work_white=None):
-        self.work, self.work_white = set(work or ()), work_white or {}
+    async def send(self, frame, fast=False, keep_on=False, unlimited=False, off=(), work=(), work_white=None, white=0.0):
+        self.work, self.work_white, self.white = set(work or ()), work_white or {}, white
         for fid, rgb in frame.items():
             b = self.bulbs.get(fid)
             if b is None:

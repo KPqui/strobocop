@@ -458,6 +458,13 @@ def cook_toggle(ids, on=None):
 
 
 def cook_expire():
+    if ENGINE.state.get("boost") and time.time() > (ENGINE.state.get("boost_until") or 0):      # back to the comfort spot by itself
+        ENGINE.state["boost"] = 0
+        _dirty["t"] = time.monotonic()
+        try:
+            asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
+        except RuntimeError:
+            pass
     w = ENGINE.state.get("work") or {}
     if w.get("ids") and w.get("until") and time.time() > w["until"]:
         w["ids"], w["until"] = [], None
@@ -913,12 +920,14 @@ async def ws_handler(request):
                 elif pth[:2] == ["rave", "arrange"] and isinstance(val, dict) and val.get("on"):
                     ENGINE.arm("rave")
                     park_set()
-                if pth != ["master"]:
+                if pth not in (["master"], ["boost"]):
                     ENGINE.vac_prev = None                                   # a choice ends a running VACATION preview
                 set_path(ENGINE.state, m["path"], m["value"])
+                if pth == ["boost"]:
+                    ENGINE.state["boost_until"] = time.time() + COOK_S
                 if pth[0] == "vacation":
                     E.vacation.keep_awake(bool(ENGINE.state["vacation"].get("on")))
-                if m["path"][0] not in ("sleep", "master"):
+                if m["path"][0] not in ("sleep", "master", "boost"):
                     ENGINE.state["sleep"]["asleep"] = False    # touching the lights after bedtime wakes them
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state}, skip=ws)
@@ -1432,7 +1441,7 @@ async def show_loop(app):
                 else:
                     await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
                                       keep_on=test or (rave and dark != "OFF"), unlimited=test,
-                                      off=getattr(ENGINE, "off_ids", ()),
+                                      off=getattr(ENGINE, "off_ids", ()), white=ENGINE.boost()[1],
                                       work=(getattr(ENGINE, "work_full", set()) - set(getattr(ENGINE, "off_ids", ()))),
                                       work_white=(lambda w: dict(w, level=float(w.get("level", 100)) * ENGINE.level()))(ENGINE.state.get("work") or {}))
             except Exception as ex:

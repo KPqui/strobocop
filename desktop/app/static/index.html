@@ -36,6 +36,12 @@ h1{margin:0;font:900 22px/1 var(--mono);letter-spacing:4px;color:var(--am)}
 .b.on{color:var(--lo)}
 .mini .b{min-height:24px;padding:0 6px;font-size:10px}
 input[type=range]{width:100%;accent-color:var(--am);height:28px}
+.mstS{position:relative;flex:1;display:flex;align-items:center}
+#mstC{position:absolute;left:calc(17px + (100% - 34px) * .59 - 15px);top:50%;transform:translateY(-50%);width:30px;height:40px;padding:0;border:0;background:none;cursor:pointer}
+#mstC::before{content:"";position:absolute;left:13px;top:2px;width:4px;height:36px;border-radius:2px;background:#F3D3A0;opacity:.75}
+#mstC.at{pointer-events:none}#mstC.at::before{height:8px;top:-2px}
+.usual{display:flex;align-items:center;gap:8px;font-size:14px}.usual span{flex:1}.usual b{min-width:44px;text-align:center;font-weight:400}
+.usual button{width:44px;height:40px;border-radius:12px;border:1px solid #4A4256;background:#1D1C26;color:inherit;font-size:20px;cursor:pointer}
 /* touch: only the knob moves a slider; a finger anywhere else on it just scrolls the page */
 @media (pointer:coarse){input[type=range]{-webkit-appearance:none;appearance:none;background:none;height:40px;pointer-events:none}
 input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:#6B5A48}
@@ -98,7 +104,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 <body>
 <button id="boardBar" class="hide" style="position:sticky;top:0;z-index:60;width:100%;min-height:48px;border:0;background:#FFB000;color:#050607;font:600 15px system-ui,sans-serif;padding:8px 16px;cursor:pointer">The M5Stack has the lights, so nothing here reaches the lamps. Tap to take them back.</button>
 <div id="waitBanner" style="display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;background:#FFB000;color:#050607;font:800 13px var(--mono);letter-spacing:.08em;padding:10px 16px;border-radius:8px;box-shadow:0 4px 20px #0008"></div>
-<label id="mstBar" title="one brightness for all lamps, in every mode"><span id="mstLbl">MASTER</span><input type="range" id="mst" min="1" max="100" step="1" aria-label="master brightness, all lamps"><b id="mstV">-</b></label>
+<label id="mstBar" title="one brightness for all lamps, in every mode"><span id="mstLbl">MASTER</span><span class="mstS"><input type="range" id="mst" min="1" max="100" step="1" aria-label="master brightness, all lamps"><button type="button" id="mstC" aria-label="back to the comfort spot" title="comfort spot: tap to come back here"></button></span><b id="mstV">-</b></label>
 <header>
   <h1>STROBOCOP</h1>
   <div class="seg" id="views"><button data-view="home" style="--c:#C89B5A">HOME</button><button data-view="fun" style="--c:#C89B5A">PLAY</button><button data-view="music" style="--c:#C89B5A">MUSIC</button><button data-view="play" style="--c:#FFB000" title="every control: looks, shows, sets">ADVANCED</button><button data-view="setup" style="--c:#FFB000">SETUP</button></div>
@@ -1053,11 +1059,20 @@ function renderGroups(){
 
 /* ---------- audio ---------- */
 /* ---------- top bar ---------- */
+// one slider: up to COMFORT it is MASTER (dimming the light as it is meant), above it BOOST: all the bulbs can give
+const COMFORT = 60;
+const mstPos = () => S.boost ? COMFORT + Math.round(S.boost * (100 - COMFORT) / 100) : Math.max(1, Math.round((S.master ?? 100) * COMFORT / 100));
+function mstSet(p){
+  if (Math.abs(p - COMFORT) <= 2) p = COMFORT;                          // it clicks in
+  const m = p >= COMFORT ? 100 : Math.max(1, Math.round(p * 100 / COMFORT)), b = p > COMFORT ? Math.round((p - COMFORT) * 100 / (100 - COMFORT)) : 0;
+  if (m !== (S.master ?? 100)) set(['master'], m);
+  if (b !== (S.boost || 0)) set(['boost'], b); }
 function renderMaster(){
-  const el = $('mst'), v = S.master ?? 100, vac = (S.vacation || {}).on;
+  const el = $('mst'), v = mstPos(), vac = (S.vacation || {}).on;
   if (!el.matches(':active')) el.value = v;                 // synced live unless it is being dragged right here
   $('mstV').textContent = v + '%';
-  $('mstLbl').textContent = 'MASTER' + (!anyLit() ? ' · LIGHTS OFF' : vac && v < 40 ? ' · VACATION USES 40%' : ''); }
+  $('mstLbl').textContent = 'MASTER' + (!anyLit() ? ' · LIGHTS OFF' : vac && (S.master ?? 100) < 40 ? ' · VACATION USES 40%' : S.boost && S.mode === 'rave' ? ' · SHOWS ARE AT FULL ALREADY' : '');
+  $('mstC').classList.toggle('at', v === COMFORT); }
 function renderRooms(){
   const box = $('roomsBox'); if (!box || !CFG) return;
   const rooms = [...new Set(CFG.fixtures.map(f => f.room || 'music'))];
@@ -1321,6 +1336,7 @@ function hSetups(r){
   return (SETUPS[r] || []).map(su => { const on = fx.filter(f => su.on.test(String(f.name || f.id).toLowerCase().replace(r, ' ').trim())).map(f => f.id);
     return Object.assign({}, su, {on, dark: fx.map(f => f.id).filter(i => !on.includes(i))}); })
     .filter(su => su.on.length && (su.dark.length || su.n === 'Reading')); }
+const USUAL = {};                     // rooms whose lamp list is open: a changed lamp builds HOME again
 function homeBuild(){
   const rooms = hRooms(), big = rooms.includes('music') ? 'music' : rooms[0];
   rooms.sort((a, b) => (b === big) - (a === big));
@@ -1339,8 +1355,14 @@ function homeBuild(){
      <button class="sb gold hide" data-hq="off">Back to normal</button>
     </div>
     ${hSetups(r).length ? `<div class="rBtns moods">${hSetups(r).map((su, k) => `<button class="sb mood" data-setup="${k}" title="${hEsc(su.n)}: ${su.on.length} lamp${su.on.length > 1 ? 's' : ''} on for 2 h, the rest of the room out · tap again to end">${hEsc(su.n)}</button>`).join('')}</div>` : ''}
+    <details class="usualBox" data-usr="${hEsc(r)}" ${USUAL[r] ? 'open' : ''}><summary class="note" style="cursor:pointer;min-height:32px">Usual brightness of each lamp</summary>${CFG.fixtures.filter(f => (f.room || 'music') === r).map(f =>
+      `<div class="usual"><span>${hEsc(f.name || f.id)}</span><button data-us="${hEsc(f.id)}" data-d="-10" aria-label="${hEsc(f.name || f.id)} usually darker">&minus;</button><b id="us_${hEsc(f.id)}">${f.trim ?? 100}%</b><button data-us="${hEsc(f.id)}" data-d="10" aria-label="${hEsc(f.name || f.id)} usually brighter">+</button></div>`).join('')}</details>
     <div class="rBtns moods">${hMoods(r).filter(m => !(r === 'kitchen' && m.k === 'read')).map(m => `<button class="sb mood" data-mood="${m.k}" data-s="${m.s || 0}" title="${hEsc(m.t)}">${hEsc(m.n)}</button>`).join('')}</div>
    </article>`).join('');
+  $('hRooms').querySelectorAll('[data-usr]').forEach(d => d.ontoggle = () => { USUAL[d.dataset.usr] = d.open; });
+  $('hRooms').querySelectorAll('[data-us]').forEach(b => b.onclick = () => {
+    const f = CFG.fixtures.find(x => x.id === b.dataset.us); f.trim = Math.max(10, Math.min(100, (f.trim ?? 100) + +b.dataset.d));
+    $('us_' + f.id).textContent = f.trim + '%'; send({op:'fixture', id: f.id, trim: f.trim}); });
   $('hRooms').querySelectorAll('[data-mood]').forEach(b => b.onclick = () => {
     const room = b.closest('[data-hroom]').dataset.hroom, k = b.dataset.mood;
     if (k === 'cook') { send({op:'cook', room}); return; }
@@ -1727,7 +1749,9 @@ function buildStatic(){
   $('rFloor').oninput = e => set(['rave','floor'], Math.min(+e.target.value, S.rave.ceiling - 5));
   $('rCeil').oninput = e => set(['rave','ceiling'], Math.max(+e.target.value, S.rave.floor + 5));
   $('grpAdd').onclick = () => { let k = 'G1', n = 1; while (CFG.groups[k]) k = 'G' + (++n); CFG.groups[k] = {name:'GROUP ' + n, fixtures:[]}; sendGroups(); };
-  $('mst').oninput = e => { set(['master'], +e.target.value); if (VIEW === 'set' && ZV.plan) { ZV.plan = null; zPlan(); } };
+  $('mstC').onclick = e => { e.preventDefault(); mstSet(COMFORT); renderMaster(); };
+  $('mst').onchange = () => { $('mst').value = mstPos(); };
+  $('mst').oninput = e => { mstSet(+e.target.value); if (VIEW === 'set' && ZV.plan) { ZV.plan = null; zPlan(); } };
   $('inDevTop').onchange = e => send({op:'source', value:'INPUT', device: e.target.value || null, channel: null});
   $('inDev').onchange = e => send({op:'source', value:'INPUT', device: e.target.value || null, channel: null});
   $('inRefresh').onclick = () => send({op:'inputs'});

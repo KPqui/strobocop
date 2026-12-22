@@ -2,7 +2,8 @@
 
 The PC works out a year of evenings in advance (setup_device.py) and writes them here:
   sundown.txt  "<unix time> 0 <level 0-100> <r> <g> <b>" per line, sorted: the same light for every lamp
-  plan.txt     "<unix time> <lamp number> <level 0-100>": VACATION, level 0 = off. After the last line: all off.
+  plan.txt     "<unix time> <lamp number> <level 0-100>": VACATION, level 0 = off, " 1 1 1" behind it = plays TV.
+               After the last line: all off.
   conf.json    lamps, Wi-Fi, pins, page key (private, never in the repo)
 This file plays them back, slowly: it connects to one lamp, tells it its light, and lets it go again. A phone in the
 home Wi-Fi can change rooms on page.html. While STROBOCOP runs on the PC, the PC has the lamps and this steps back,
@@ -25,6 +26,9 @@ PC_GONE = 45              # s without a sign of STROBOCOP on the PC (it sends on
 OFF = (0, (0, 0, 0))      # a light is (level 0-100, (r, g, b) at full strength)
 COLOURS = {"warm": WARM, "white": (255, 214, 170), "red": (255, 0, 0), "pink": (255, 0, 96), "violet": (122, 0, 255),
            "blue": (0, 60, 255), "teal": (0, 200, 180), "green": (0, 255, 80), "full": (255, 200, 145)}     # full = Cook in the app
+TV = (1, 1, 1)            # a lamp with this colour plays TV: a new picture every few seconds
+SHOTS = ((30, (150, 175, 255)), (14, (120, 150, 255)), (48, (190, 205, 255)), (24, (255, 190, 130)), (40, (150, 175, 255)),
+         (18, (255, 120, 80)), (34, (140, 220, 170)))
 STEP = 30                 # s: in an effect every lamp moves on to the next colour this often
 EFFECTS = {"embers": ((255, 60, 0), (255, 110, 20), (200, 16, 0)), "sea": ((0, 60, 255), (0, 200, 180), (0, 20, 200)),
            "night": ((122, 0, 255), (255, 0, 96), (0, 60, 255))}
@@ -43,6 +47,8 @@ def packet(*data):
 def fit(lamp, light):
     """LEVEL and COLOUR BALANCE of this lamp, as set in STROBOCOP."""
     level, rgb = light
+    if rgb == COLOURS["full"]:
+        return level, rgb                      # full light is full, whatever the lamp usually gives
     m = max(rgb)                               # the balance is for warm light only, see balance() in engine.py
     k = max(0, min(1, ((rgb[0] - rgb[2]) / m - 0.3) / 0.3)) if m else 0
     return level * lamp.get("trim", 100) / 100, [c * (1 - k * (1 - g / 100)) for c, g in zip(rgb, lamp.get("gain") or (100, 100, 100))]
@@ -235,7 +241,8 @@ class Player:
                 del self.own[i]
                 name = None
             if not name:
-                out.append(plan.get(i if self.away else 0, OFF))
+                light = plan.get(i if self.away else 0, OFF)
+                out.append(SHOTS[now // 4 * 5 % len(SHOTS)] if light[1] == TV else light)
             elif not level:
                 out.append(OFF)
             else:
@@ -466,7 +473,7 @@ class Player:
                     if n != self.taps or not self.on or self.pc_here():
                         break
             self.show()
-            await self.pause(5)
+            await self.pause(1 if self.away and TV in [x[1] for x in self.plan.state.values()] else 5)
 
     async def pause(self, s):
         for _ in range(s * 10):

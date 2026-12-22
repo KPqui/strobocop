@@ -30,7 +30,7 @@ def berlin(monkeypatch):
 
 
 def test_plan_is_off_by_day_and_at_the_end():
-    lines = [tuple(map(int, x.split())) for x in export.plan_lines(FX, {}, FIRST, 14)]
+    lines = [tuple(map(int, x.split()[:3])) for x in export.plan_lines(FX, {}, FIRST, 14)]
     assert lines == sorted(lines, key=lambda x: x[0]) and len({x[1] for x in lines}) == 6
     on = {}
     for t, i, lv in lines:
@@ -394,3 +394,21 @@ def test_a_problem_before_erasing_costs_nothing(tmp_path, monkeypatch):
     with pytest.raises(ZeroDivisionError):
         SD.main()
     assert len(calls) == 1 and "chip_id" in calls[0]
+
+
+TVS = [{"id": "x%d" % n, "name": m, "room": "music", "model": "WIZ", "mac": "00:11:22:33:55:0%d" % n} for n, m in enumerate(("window right", "window left", "wall"))]
+
+
+def test_tv_plays_on_some_evenings(tmp_path):
+    rows = [x.split() for x in export.plan_lines(TVS, {}, FIRST, 60)]
+    ids = [l["id"] for l in export.lamps(TVS)[0]]
+    tv = [r for r in rows if r[3:] == ["1", "1", "1"]]
+    assert 10 <= len(tv) <= 35 and {ids[int(r[1])] for r in tv} == {"x1"}
+    assert all(20.2 < h < 20.4 or 21.9 < h < 22.1 for h in (time.localtime(int(r[0])).tm_hour + time.localtime(int(r[0])).tm_min / 60 for r in tv))
+    (tmp_path / "plan.txt").write_text("\n".join(" ".join(r) for r in rows) + "\n")
+    p = player.Player({"made": 0, "lamps": export.lamps(TVS)[0]}, None)
+    p.plan, p.away = player.Plan(str(tmp_path / "plan.txt")), True
+    t, n = int(tv[0][0]) + 60, int(tv[0][1])
+    shots = [p.wanted(t + k)[n] for k in range(0, 120, 2)]
+    assert len(set(shots)) >= 5 and all(player.wiz_params({}, x)["state"] for x in shots)
+    assert all(player.wiz_params({"trim": 40}, (100, player.COLOURS["full"]))[k] == v for k, v in (("temp", 3600), ("dimming", 100)))

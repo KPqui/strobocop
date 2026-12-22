@@ -59,18 +59,20 @@ def plan_lines(fixtures, state, first, days):
     ls, _ = lamps(fixtures)
     num = {l["id"]: i for i, l in enumerate(ls)}
     sl = dict(E.default_state()["sleep"], **(state.get("sleep") or {}))
-    cfg = dict(state.get("vacation") or {}, tv=False)          # no TV flicker: too many commands for the bulbs
+    cfg = dict(state.get("vacation") or {}, tv=True)
+    wiz = {l["id"] for l in ls if l["kind"] == "wiz"}           # only these can play TV: no pairing, commands cost nothing
     use = [f for f in fixtures if f["id"] in num]
     ch = []
     for k in range(days):
         day = first + datetime.timedelta(days=k)
         noon = time.localtime(time.mktime((day.year, day.month, day.day, 12, 0, 0, 0, 0, -1)))
         for e in vacation.plan(day, use, cfg, E.sunset_hour(sl["lat"], sl["lon"], noon)):
+            tv = " 1 1 1" if e["kind"] == "TV" and e["lamp"] in wiz else ""
             for h, lv in ((e["a"], round(e["level"] * 100)), (e["b"], 0)):
                 m = round(h * 60)                              # local wall clock, so a summer time change is right
                 t = time.mktime((day.year, day.month, day.day, 0, m, 0, 0, 0, -1))
-                ch.append((int(t), 1 if lv else 0, num[e["lamp"]], lv))     # off first, if both fall on one minute
-    return ["%d %d %d" % (t, i, lv) for t, _, i, lv in sorted(ch)]
+                ch.append((int(t), 1 if lv else 0, num[e["lamp"]], "%d%s" % (lv, tv if lv else "")))     # off first, if both fall on one minute
+    return ["%d %d %s" % (t, i, lv) for t, _, i, lv in sorted(ch)]
 
 
 def conf(fixtures, model, wifi, made, key=None, secret=None):

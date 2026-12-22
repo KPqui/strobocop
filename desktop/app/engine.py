@@ -67,6 +67,7 @@ def default_state():
                               # sync: lengths follow the tempo in musical steps instead of seconds
                               "sync": False, "period_beats": 16, "step_beats": 1}},   # assign: fixture_id -> {"type": "colour"|"white", "colour", "kelvin", "intensity"}
         "master": 100,            # MASTER 1..100 %: the one brightness over everything, applied last (Engine.level)
+        "boost": 0,               # 0..100: the slider above its comfort spot, up to all the bulbs can give (Engine.boost)
         "master_global": True,    # settings without this are from before 0.40, when every page had its own master
         "snappy": False,          # True = one packet per change (faster, slightly less exact colours when dim)
         "blackout": False,
@@ -932,6 +933,10 @@ class Engine:
         m = self.level()
         out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
         out = self._quick(out)
+        up, _ = self.boost()
+        if up:                                            # first every lit lamp to its full level ...
+            out = {k: tuple(c * (1 + up * (255 / max(v) - 1)) for c in v) if max(v) > 0 and k not in self.off_ids else v
+                   for k, v in out.items()}
         out = self._house(out)
         # LEVEL (trim) and COLOUR BALANCE (gain, % per red/green/blue): a lamp without a shade, or with a
         # different shade, shows the same colour warmer or cooler than the others; its balance evens that out
@@ -940,6 +945,7 @@ class Engine:
             if f["id"] in self.work_full:
                 continue                                  # WORK LIGHT is its own fixed white
             t = float(f.get("trim", 100) or 100) / 100
+            t += (1 - t) * up                             # at the very top a lamp's usual brightness no longer holds it back
             gn = f.get("gain") or [100, 100, 100]
             if t < 1 or any(float(x) < 100 for x in gn[:3]):
                 g[f["id"]] = (t, gn[:3])
@@ -959,6 +965,20 @@ class Engine:
         if (self.state.get("vacation") or {}).get("on") or self.vac_prev or getattr(self, "sync_on", False) or st.get("follow_test"):
             m = max(m, self.MASTER_FLOOR)
         return m / 100
+
+    def boost(self):
+        """(how far lit lamps go up to their full level, how far the white LEDs join in), 0..1 each. Nothing in shows
+        (their hits are at full level already), VACATION, tests or while SUNDOWN fades the lights out."""
+        try:
+            b = max(0.0, min(1.0, float(self.state.get("boost") or 0) / 100))
+        except (TypeError, ValueError):
+            b = 0.0
+        s = self.state
+        if (not b or s.get("mode") == "rave" or (s.get("vacation") or {}).get("on") or self.vac_prev or self.testing()
+                or getattr(self, "sync_on", False) or getattr(self, "house", None)
+                or s.get("mode") == "mood" and s["sleep"].get("auto") and sundown_phase(s["sleep"])[0] in ("LIGHTS OUT", "BEDTIME")):
+            return 0.0, 0.0
+        return min(1.0, b * 2), max(0.0, b * 2 - 1)
 
     WORK_RGB = (255, 200, 145)          # about 3600 K: bright, clearly cooler, still homely (not office 5000 K)
 

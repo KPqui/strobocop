@@ -1,0 +1,2 @@
+import player
+player.main()

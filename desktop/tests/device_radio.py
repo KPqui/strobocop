@@ -1,0 +1,91 @@
+"""Runs in the real MicroPython: hardware.py with the real aioble library on a pretend Bluetooth chip (about 25 s).
+
+    micropython device_radio.py ../app/device <folder that holds aioble from micropython-lib>
+"""
+
+import asyncio
+import sys
+import time
+
+sys.path[:0] = [sys.argv[1], sys.argv[2]]
+
+
+class Mod:
+    pass
+
+
+class UUID:
+    def __init__(self, x):
+        self.x = x.x if isinstance(x, UUID) else x
+
+    def __eq__(self, o):
+        return isinstance(o, UUID) and self.x == o.x
+
+
+LAMP, GOT, CONNECTS = {"type": 1, "there": True}, [], []
+
+
+class BLE:
+    def __init__(self):
+        self.cb = None
+
+    def active(self, *a):
+        return True
+
+    def config(self, *a, **k):
+        return 0
+
+    def irq(self, f):
+        self.cb = f
+
+    def gap_connect(self, kind, addr=None, *a):
+        if kind is None:
+            return
+        CONNECTS.append(kind)
+        if LAMP["there"] and kind == LAMP["type"]:
+            self.cb(7, (1, kind, addr))
+
+    def gattc_discover_services(self, c, u=None):
+        self.cb(9, (c, 1, 9, u))
+        self.cb(10, (c, 0))
+
+    def gattc_discover_characteristics(self, c, a, b, u=None):
+        self.cb(11, (c, 3, 4, 0x0E, u))
+        self.cb(12, (c, 0))
+
+    def gattc_write(self, c, h, data, mode=0):
+        GOT.append(bytes(data))
+
+    def gap_disconnect(self, c):
+        self.cb(8, (c, 1, b"123456"))
+        return True
+
+
+_ble = BLE()
+bt = Mod()
+bt.BLE, bt.UUID = (lambda: _ble), UUID
+bt.FLAG_READ, bt.FLAG_WRITE, bt.FLAG_NOTIFY, bt.FLAG_WRITE_NO_RESPONSE, bt.FLAG_INDICATE = 2, 8, 16, 4, 32
+sys.modules["bluetooth"] = bt
+m = Mod()
+m.WDT = lambda timeout: None
+sys.modules["machine"] = m
+import player as P
+from hardware import Hardware
+
+hw = Hardware({"lamps": [], "pins": {}})
+lamp = {"name": "x", "address": "AA:BB:CC:00:00:01", "color_cmd": "B"}
+
+
+async def go():
+    t = time.ticks_ms()
+    assert await hw.govee(lamp, P.govee_packets(lamp, 40)) is True
+    assert GOT == P.govee_packets(lamp, 40) and CONNECTS == [0, 1]
+    CONNECTS.clear()
+    assert await hw.govee(lamp, P.govee_packets(lamp, 0)) is True
+    assert CONNECTS == [1] and GOT[-1] == P.packet(0x33, 1, 0)          # remembers which kind of address it has
+    LAMP["there"] = False
+    assert await hw.govee(lamp, P.govee_packets(lamp, 0)) is False      # out of reach: gives up, never hangs
+    assert time.ticks_diff(time.ticks_ms(), t) < 40000
+    print("RADIO OK")
+
+asyncio.run(go())

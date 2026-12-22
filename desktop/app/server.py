@@ -898,6 +898,376 @@ def park_set():
         st["parked"] = True
 
 
+async def light_op(ws, op, m):
+    """The daily light: SUNDOWN, bedtime, quick light, one lamp or colour, VACATION."""
+    if op == "set":
+        pth, val = m["path"], m["value"]
+        if pth == ["mode"]:
+            ENGINE.direct_pick = False                               # SUNDOWN may take over again
+        if pth == ["mode"] and val != ENGINE.state.get("mode"):
+            ENGINE.hold_mode, ENGINE.hold = val, dict(ENGINE.last)   # a new tab keeps the lights as they are
+        elif pth[0] == "direct":
+            ENGINE.arm("direct")                                     # until you pick a colour / kelvin there
+            ENGINE.direct_pick = True                                # and a pick wins over SUNDOWN
+        elif pth[0] == "sleep":
+            ENGINE.arm("mood")
+        elif pth[:2] in (["rave", "auto"], ["rave", "rotate"]) and isinstance(val, dict) and val.get("on"):
+            ENGINE.arm("rave")                                       # or switch an auto mode on
+            park_set()
+        elif pth[:2] == ["rave", "show"] and val:
+            ENGINE.arm("rave")                                       # or start a SHOW
+            park_set()
+        elif pth[:2] == ["rave", "arrange"] and isinstance(val, dict) and val.get("on"):
+            ENGINE.arm("rave")
+            park_set()
+        if pth not in (["master"], ["boost"]):
+            ENGINE.vac_prev = None                                   # a choice ends a running VACATION preview
+        set_path(ENGINE.state, m["path"], m["value"])
+        if pth == ["boost"]:
+            ENGINE.state["boost_until"] = time.time() + COOK_S
+        if pth[0] == "vacation":
+            E.vacation.keep_awake(bool(ENGINE.state["vacation"].get("on")))
+        if m["path"][0] not in ("sleep", "master", "boost"):
+            ENGINE.state["sleep"]["asleep"] = False    # touching the lights after bedtime wakes them
+        _dirty["t"] = time.monotonic()
+        await broadcast({"type": "state", "state": ENGINE.state}, skip=ws)
+    elif op == "bed_now":
+        ENGINE.state["blackout"] = False
+        ENGINE.bed_now(m.get("minutes"))
+    elif op == "bed_shift":                   # LATER / EARLIER TONIGHT
+        ENGINE.bed_shift(float(m.get("minutes") or 0), bool(m.get("reset")))
+        _dirty["t"] = time.monotonic()
+        await broadcast({"type": "state", "state": ENGINE.state})
+    elif op == "house":                       # PLAY page: la-ola, spin crescendo, cosy roulette
+        ENGINE.house_start(str(m.get("kind")))
+    elif op == "cook":                        # ROOM MOOD "Cook" on HOME
+        cook_toggle(quick_ids(m.get("room"), None), m.get("on"))
+        _dirty["t"] = time.monotonic()
+        await broadcast({"type": "state", "state": ENGINE.state})
+    elif op == "quick":                       # QUICK LIGHT from the page
+        if m.get("off"):
+            ENGINE.quick_off((m["ids"] if isinstance(m.get("ids"), list) else quick_ids(m.get("room"), m.get("lamp"))) or None)
+        else:
+            ids = [i for i in m["ids"] if i in {f["id"] for f in ENGINE.fixtures}] if isinstance(m.get("ids"), list) \
+                else quick_ids(m.get("room"), m.get("lamp"))
+            ENGINE.quick_on(ids, m.get("what", "glow"), float(m.get("s", 90)))
+    elif op == "vacation":                    # VACATION on/off and its settings
+        vc = ENGINE.state.setdefault("vacation", {})
+        for k in ("on", "tv", "morning"):
+            if k in m:
+                vc[k] = bool(m[k])
+        if "lively" in m:
+            vc["lively"] = max(1, min(3, int(m["lively"])))
+        if "bed_h" in m:
+            vc["bed_h"] = max(20.0, min(27.0, float(m["bed_h"])))
+        if m.get("on"):
+            ENGINE.make_lightable()            # an "All off" from before must not keep the flat dark
+        E.vacation.keep_awake(bool(vc.get("on")))
+        _dirty["t"] = time.monotonic()
+        await broadcast({"type": "state", "state": ENGINE.state})
+        await ws.send_json({"type": "vac_plan", **vac_summary()})
+    elif op == "vac_preview":                 # a whole evening in 90 s
+        ENGINE.vac_preview()
+        await broadcast({"type": "state", "state": ENGINE.state})
+    elif op == "vac_plan":
+        await ws.send_json({"type": "vac_plan", **vac_summary()})
+    elif op == "sun_curve":                   # SUNDOWN graph: tonight's real curve, fade-in included
+        await ws.send_json({"type": "sun_curve", **E.sundown_curve(ENGINE.state["sleep"])})
+    elif op == "cancel_fade":
+        ENGINE.cancel_fade()
+    else:
+        return False
+    return True
+
+
+async def show_op(ws, op, m):
+    """RAVE and SET: looks, beat, sync, the set player and its story."""
+    if op == "hit":
+        ENGINE.arm("rave")
+        ENGINE.hit(m["name"])
+    elif op == "go":                          # leave INTERMISSION
+        ENGINE.go()
+    elif op == "tap":
+        ENGINE.tap()
+        await broadcast({"type": "state", "state": ENGINE.state})
+    elif op == "rot_cue":                     # ROTATION: choose by hand what comes next (green)
+        ro = ENGINE.state["rave"].setdefault("rotate", {})
+        cue = dict(ro.get("cue") or {})
+        if "look" in m:
+            cue["look"] = m["look"]
+        if "palette" in m:
+            cue["palette"] = m["palette"]
+        cue["manual"] = True
+        ro["cue"] = cue
+        _dirty["t"] = time.monotonic()
+        await broadcast({"type": "state", "state": ENGINE.state})
+    elif op == "preview":                     # SETUP: the current look drawn as one curve per lamp
+        rv = ENGINE.state["rave"]
+        span = float(m.get("beats") or 8)
+        pal = ENGINE.palette()
+        lamps = {f["id"]: [] for f in ENGINE.fixtures}
+        cols = {f["id"]: [] for f in ENGINE.fixtures}
+        for k in range(97):
+            bt = span * k / 96
+            best = {fid: (0.0, (0, 0, 0)) for fid in lamps}
+            for ly in rv["layers"]:
+                if not ly.get("on", True):
+                    continue
+                for fid, (lvl, rgb) in FXE.layer_values(ly, ENGINE.group_ids(ly.get("group")), bt, pal, 0.0, ENGINE.lamp_angles()).items():
+                    if fid in best and lvl >= best[fid][0]:
+                        best[fid] = (lvl, rgb)
+            for fid, (lvl, rgb) in best.items():
+                lamps[fid].append(round(lvl, 3))
+                cols[fid].append("#%02x%02x%02x" % tuple(int(max(0, min(255, c))) for c in rgb))
+        await ws.send_json({"type": "preview", "beats": span, "lamps": lamps, "colours": cols})
+    elif op == "one":                         # PLAY: "this is the 1" (snaps to the nearest beat)
+        ENGINE.mark_one(time.monotonic() - float(m.get("ms_ago", 0)) / 1000)
+    elif op == "nudge":                       # PLAY: lamp delay -/+ while playing
+        set_delay(get_delay() + int(m.get("ms", 0)))
+        _dirty["t"] = time.monotonic()
+        await broadcast({"type": "state", "state": ENGINE.state})
+    elif op == "sync":                        # SYNC TOOL on / off
+        ENGINE.sync_on = bool(m.get("on"))
+        if ENGINE.sync_on and not ENGINE.set_playing():
+            park_set()                            # a paused set held the lamps: the check runs live
+            if ENGINE.state.get("mode") != "rave":
+                ENGINE.state["mode"] = "rave"
+            ENGINE.arm("rave")
+            await broadcast({"type": "state", "state": ENGINE.state})
+        # already synced before (this set / this input): start with fine 10 ms steps, so a check
+        # only fine-tunes the saved delay instead of throwing it around
+        rvs, st_ = ENGINE.state["rave"], getattr(ENGINE, "set", None)
+        done = (st_["night"]["id"] in (rvs.get("latency_set_by") or {})) if st_ else (AUDIO.source in (rvs.get("latency_by_source") or {}))
+        if ENGINE.sync_on and get_delay() > delay_max():      # saved beyond the limit (up to 0.47): start again
+            set_delay(120)
+            done = False
+            await broadcast({"type": "state", "state": ENGINE.state})
+        ENGINE.sync_step, ENGINE.sync_dir = (10 if done else 40), 0
+    elif op == "set_list":                    # SET MODE: nights Track-ID has mapped
+        await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
+    elif op == "set_root":
+        ENGINE.state.setdefault("set", {})["root"] = str(m.get("root") or "").strip() or None
+        _dirty["t"] = time.monotonic()
+        await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
+    elif op == "set_load":
+        try:
+            night = next(x for x in set_nights() if x["id"] == m.get("id"))
+            ch = choreo.Choreo(choreo.load(set_root() / "OUT" / night["map"]),
+                               story=ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
+            ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night,
+                          "show": setshow.Score(ch, ENGINE.state["rave"].get("palettes", []))}
+            if ENGINE.state.get("mode") != "rave":   # loading changes nothing yet: PLAY takes over the lamps
+                ENGINE.hold_mode, ENGINE.hold = "rave", dict(ENGINE.last)
+            ENGINE.state["mode"] = "rave"
+            ENGINE.state.setdefault("set", {})["night"] = night["id"]
+            rvl = ENGINE.state["rave"]               # each night keeps the delay it was synced to
+            if night["id"] in (rvl.get("latency_set_by") or {}):
+                rvl["latency_set"] = rvl["latency_set_by"][night["id"]]
+            _dirty["t"] = time.monotonic()
+            await broadcast({"type": "set_loaded", "night": night, "summary": set_summary(),
+                             "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
+            await broadcast({"type": "state", "state": ENGINE.state})
+        except Exception as ex:
+            await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
+    elif op == "set_story":                   # pick one of the storylines: rebuild, keep the position
+        name = m.get("story")
+        if name in choreo.STORY_NAMES:
+            ENGINE.state.setdefault("set", {})["story"] = name
+            _dirty["t"] = time.monotonic()
+            st = getattr(ENGINE, "set", None)
+            if st:
+                try:
+                    ch = choreo.Choreo(st["choreo"].n, story=name)
+                    st["choreo"], st["step"] = ch, None
+                    st["show"] = setshow.Score(ch, ENGINE.state["rave"].get("palettes", []))
+                    ENGINE.exec.pop("STROBE", None)
+                    night = st["night"]
+                    await broadcast({"type": "set_loaded", "night": night, "summary": set_summary(), "keep": True,
+                                     "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
+                except Exception as ex:
+                    await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
+    elif op == "set_plan":                    # zoomed SET timeline: what every lamp shows, and the beat grid
+        st = getattr(ENGINE, "set", None)
+        if st and st.get("show"):
+            t0, t1 = float(m.get("t0", 0)), float(m.get("t1", 60))
+            pl = st["show"].plan(t0, t1, int(m.get("n", 600)), ENGINE.set_lamps(),
+                                 flicker=bool(ENGINE.state.get("set", {}).get("flicker")), punch=ENGINE.set_punch())
+            pl["lamps"] = [f.get("name", f["id"]) for f in ENGINE.fixtures]
+            mst = ENGINE.level()
+            if mst < 0.999:                   # lanes show what MASTER lets through
+                pl["rows"] = [["#%02x%02x%02x" % tuple(int(int(h[i:i + 2], 16) * mst) for i in (1, 3, 5)) for h in r] for r in pl["rows"]]
+            await ws.send_json({"type": "set_plan", "req": m.get("req"), **pl})
+    elif op == "set_punch":                   # PUNCH <-> FLOW per story
+        st = getattr(ENGINE, "set", None)
+        name = m.get("story") or (st["choreo"].story_name if st else None)
+        if name:
+            ENGINE.state.setdefault("set", {}).setdefault("punch", {})[name] = max(0.0, min(1.0, float(m.get("v", 0.5))))
+            _dirty["t"] = time.monotonic()
+            await broadcast({"type": "state", "state": ENGINE.state})
+    elif op == "set_flicker":                 # opt-in red/black flicker on the peaks (seizure risk: off by default)
+        ENGINE.state.setdefault("set", {})["flicker"] = bool(m.get("on"))
+        _dirty["t"] = time.monotonic()
+        await broadcast({"type": "state", "state": ENGINE.state})
+    elif op == "set_cmd":                     # the phone (remote): play / pause / seek the PC's player
+        live = [c for c in LOCAL if not c.closed]
+        st = getattr(ENGINE, "set", None) or {}
+        own = [c for c in live if id(c) == st.get("owner")]
+        for c in (own or live)[:1]:
+            await c.send_json({"type": "set_cmd", "cmd": m.get("cmd"), "t": m.get("t")})
+        if not live:
+            await ws.send_json({"type": "toast", "text": "Open STROBOCOP on the PC: the set plays there"})
+    elif op == "set_pos":                     # the page's player: where it is and whether it plays
+        if ws not in LOCAL:
+            return True                          # a remote (phone) never plays or steers the set
+        if getattr(ENGINE, "set", None):
+            now, t, playing = time.monotonic(), float(m.get("t", 0)), bool(m.get("playing"))
+            st = ENGINE.set
+            # only the window that plays the set steers it: a second window (or the phone) on the
+            # SET page must not pause or move it
+            if st.get("owner") not in (None, id(ws)) and not playing and any(c is not None and id(c) == st["owner"] and not c.closed for c in CLIENTS):
+                return True
+            if playing:
+                st["owner"] = id(ws)
+            exp = ENGINE.set_pos(now)
+            if playing and st.get("playing") and abs(t - exp) < 0.06:
+                t = exp + 0.15 * (t - exp)             # small report jitter: glide, don't jump
+            st["t"], st["t_at"], st["playing"] = t, now, playing
+            if playing:
+                ENGINE.arm("rave")
+                st["parked"] = False             # playing the set takes the lamps back
+    elif op == "set_park":                    # left the SET page while the set is paused
+        if ws in LOCAL:                       # the phone changing pages never changes the lamps
+            park_set()
+    elif op == "set_close":
+        ENGINE.set = None
+    elif op == "sync_div":                    # SYNC TOOL: flash every 1/8, beat, 2 beats or bar
+        ENGINE.sync_div = float(m.get("div", 1)) if float(m.get("div", 1)) in (0.5, 1, 2, 4) else 1.0
+    elif op == "sync_answer":                 # early / late: move the delay, halve the step when the answer flips
+        d = {"early": -1, "late": 1}.get(m.get("ans"), 0)
+        if d:
+            st = getattr(ENGINE, "sync_step", 40)
+            if getattr(ENGINE, "sync_dir", 0) and d != ENGINE.sync_dir:
+                st = max(5, st // 2)
+            ENGINE.sync_step, ENGINE.sync_dir = st, d
+            set_delay(get_delay() + d * st)
+        elif m.get("ans") == "again":
+            set_delay(120)
+            ENGINE.sync_step, ENGINE.sync_dir = 40, 0
+        else:
+            ENGINE.sync_on = False
+        _dirty["t"] = time.monotonic()
+        await broadcast({"type": "state", "state": ENGINE.state})
+    elif op == "arr_go":                      # ARRANGE: jump to the next section now
+        if getattr(ENGINE, "arr_pos", None) is not None:
+            st = ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos]
+            ENGINE.arr_start = ENGINE.beat_now() - 4 * max(1, int(st.get("bars", 16)))
+    elif op == "rot_go":                      # ROTATION: play the cued look now, don't wait for the phrase
+        ENGINE.arm("rave")
+        ENGINE.rot_go = True
+    elif op == "preset":
+        ENGINE.arm("rave")
+        park_set()
+        ENGINE.state["rave"]["show"] = None           # picking a look ends a SHOW
+        pr = FXE.PRESETS[int(m["index"]) % len(FXE.PRESETS)]
+        ENGINE.state["rave"]["layers"] = copy.deepcopy(pr["layers"])
+        ENGINE.state["rave"]["preset"] = pr["name"]
+        ENGINE.state["mode"] = "rave"
+        _dirty["t"] = time.monotonic()
+        await broadcast({"type": "state", "state": ENGINE.state})
+    else:
+        return False
+    return True
+
+
+async def settings_op(ws, op, m):
+    """Lamps, sound input, start with Windows."""
+    if op == "rec_save":                    # SOUND: save the last 30 s heard, for checking the tempo finder
+        sec = AUDIO.save_recent(DATA / "last30s.wav")
+        await ws.send_json({"type": "rec_saved", "seconds": round(sec, 1), "path": str(DATA / "last30s.wav")})
+    elif op == "autostart":                   # START WITH WINDOWS on / off
+        ENGINE.state.setdefault("app", {})["autostart"] = bool(m.get("on"))
+        _dirty["t"] = time.monotonic()
+        sync_autostart()
+        await broadcast({"type": "state", "state": ENGINE.state})
+    elif op == "groups":
+        save_groups(m["groups"])
+        await broadcast({"type": "config", "config": CFG})
+    elif op == "add_wiz":
+        if ws in LOCAL and os.name == "nt":                # only from the PC: it opens a console window there
+            os.startfile(str(APP / "AddWizLamp.bat"))
+    elif op == "fixture":
+        patch = {}
+        if "delay_ms" in m:
+            patch["delay_ms"] = max(0, min(400, int(m["delay_ms"])))
+        if "name" in m and str(m["name"]).strip():
+            patch["name"] = str(m["name"]).strip()[:40]
+        if "room" in m:
+            patch["room"] = str(m["room"] or "music").strip().lower()[:24] or "music"
+        if "max_hz" in m:
+            patch["max_hz"] = max(0.5, min(12.0, float(m["max_hz"])))
+        if "tint" in m:                       # WARM TINT per lamp (WiZ): warm-white light partly as copper
+            patch["tint"] = max(0, min(100, int(m["tint"])))
+        if "gain" in m:                       # COLOUR BALANCE per lamp: [red, green, blue] in %
+            patch["gain"] = [max(30, min(100, int(x))) for x in list(m["gain"])[:3]]
+        if "trim" in m:                       # LEVEL per lamp: a lamp that is brighter in the room
+            patch["trim"] = max(5, min(100, int(m["trim"])))
+        if "keep_level" in m:
+            patch["keep_level"] = max(1, min(100, int(m["keep_level"])))
+        if "keep_on" in m:                    # KEEP ON: minimum brightness in %, 0 = off
+            patch["keep_on"] = max(0, min(100, int(m["keep_on"])))
+            if patch["keep_on"]:
+                patch["keep_level"] = patch["keep_on"]   # what the PLAY toggle turns it back on to
+        fpath = DATA / "fixtures.json"
+        disk = json.loads(fpath.read_text(encoding="utf-8"))
+        for f in CFG["fixtures"] + disk["fixtures"]:
+            if f["id"] == m["id"]:
+                f.update(patch)
+        write_safe(fpath, disk)
+        await broadcast({"type": "config", "config": CFG})
+    elif op == "inputs":
+        await ws.send_json({"type": "inputs", "inputs": list_inputs()})
+    elif op == "gain":
+        DET.gain_db = ENGINE.state["audio"]["gain"] = float(m["value"])
+        if AUDIO.source:
+            ENGINE.state["audio"].setdefault("by_source", {}).setdefault(AUDIO.source, {})["gain"] = DET.gain_db
+        _dirty["t"] = time.monotonic()
+    elif op == "sensitivity":
+        DET.sensitivity = ENGINE.state["audio"]["sensitivity"] = int(m["value"])
+        if AUDIO.source:
+            ENGINE.state["audio"].setdefault("by_source", {}).setdefault(AUDIO.source, {})["sensitivity"] = DET.sensitivity
+        _dirty["t"] = time.monotonic()
+    elif op == "source":
+        au = ENGINE.state["audio"]
+        if "device" in m:
+            au["device"], au["channel"] = m.get("device"), m.get("channel")
+            _dirty["t"] = time.monotonic()
+        src = m["value"]
+        # lamp delay is kept per source: PC sound is heard before it leaves the speakers,
+        # a mic hears it after the room, so each needs its own setting
+        rv = ENGINE.state["rave"]
+        lat = rv.setdefault("latency_by_source", {})
+        if AUDIO.source:
+            lat[AUDIO.source] = rv.get("latency", 60)
+        if src in lat:
+            rv["latency"] = lat[src]
+        # GAIN and kick sensitivity are kept per source too (PC sound is much louder than a mic)
+        bys = au.setdefault("by_source", {})
+        if AUDIO.source:
+            bys[AUDIO.source] = {"gain": au.get("gain", 0.0), "sensitivity": au.get("sensitivity", 50)}
+        if src in bys:
+            au["gain"], au["sensitivity"] = bys[src].get("gain", 0.0), bys[src].get("sensitivity", 50)
+            DET.gain_db, DET.sensitivity = float(au["gain"]), int(au["sensitivity"])
+        _dirty["t"] = time.monotonic()
+        AUDIO.set_source(src, au.get("device"), au.get("channel"))
+        await broadcast({"type": "state", "state": ENGINE.state})
+        await broadcast({"type": "source", "source": src, "audio": au})
+    elif op == "phone_bass":
+        DET.feed_bass(float(m["value"]))
+    else:
+        return False
+    return True
+
+
 async def ws_handler(request):
     if not allowed(request):
         raise web.HTTPForbidden()
@@ -927,355 +1297,7 @@ async def ws_handler(request):
             op = m.get("op")
             if BOARD["has"] and (op in LIGHT_OPS or op == "set" and m["path"][0] in LIGHT_PATHS):
                 await board_back()
-            if op == "set":
-                pth, val = m["path"], m["value"]
-                if pth == ["mode"]:
-                    ENGINE.direct_pick = False                               # SUNDOWN may take over again
-                if pth == ["mode"] and val != ENGINE.state.get("mode"):
-                    ENGINE.hold_mode, ENGINE.hold = val, dict(ENGINE.last)   # a new tab keeps the lights as they are
-                elif pth[0] == "direct":
-                    ENGINE.arm("direct")                                     # until you pick a colour / kelvin there
-                    ENGINE.direct_pick = True                                # and a pick wins over SUNDOWN
-                elif pth[0] == "sleep":
-                    ENGINE.arm("mood")
-                elif pth[:2] in (["rave", "auto"], ["rave", "rotate"]) and isinstance(val, dict) and val.get("on"):
-                    ENGINE.arm("rave")                                       # or switch an auto mode on
-                    park_set()
-                elif pth[:2] == ["rave", "show"] and val:
-                    ENGINE.arm("rave")                                       # or start a SHOW
-                    park_set()
-                elif pth[:2] == ["rave", "arrange"] and isinstance(val, dict) and val.get("on"):
-                    ENGINE.arm("rave")
-                    park_set()
-                if pth not in (["master"], ["boost"]):
-                    ENGINE.vac_prev = None                                   # a choice ends a running VACATION preview
-                set_path(ENGINE.state, m["path"], m["value"])
-                if pth == ["boost"]:
-                    ENGINE.state["boost_until"] = time.time() + COOK_S
-                if pth[0] == "vacation":
-                    E.vacation.keep_awake(bool(ENGINE.state["vacation"].get("on")))
-                if m["path"][0] not in ("sleep", "master", "boost"):
-                    ENGINE.state["sleep"]["asleep"] = False    # touching the lights after bedtime wakes them
-                _dirty["t"] = time.monotonic()
-                await broadcast({"type": "state", "state": ENGINE.state}, skip=ws)
-            elif op == "hit":
-                ENGINE.arm("rave")
-                ENGINE.hit(m["name"])
-            elif op == "bed_now":
-                ENGINE.state["blackout"] = False
-                ENGINE.bed_now(m.get("minutes"))
-            elif op == "bed_shift":                   # LATER / EARLIER TONIGHT
-                ENGINE.bed_shift(float(m.get("minutes") or 0), bool(m.get("reset")))
-                _dirty["t"] = time.monotonic()
-                await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "house":                       # PLAY page: la-ola, spin crescendo, cosy roulette
-                ENGINE.house_start(str(m.get("kind")))
-            elif op == "cook":                        # ROOM MOOD "Cook" on HOME
-                cook_toggle(quick_ids(m.get("room"), None), m.get("on"))
-                _dirty["t"] = time.monotonic()
-                await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "quick":                       # QUICK LIGHT from the page
-                if m.get("off"):
-                    ENGINE.quick_off((m["ids"] if isinstance(m.get("ids"), list) else quick_ids(m.get("room"), m.get("lamp"))) or None)
-                else:
-                    ids = [i for i in m["ids"] if i in {f["id"] for f in ENGINE.fixtures}] if isinstance(m.get("ids"), list) \
-                        else quick_ids(m.get("room"), m.get("lamp"))
-                    ENGINE.quick_on(ids, m.get("what", "glow"), float(m.get("s", 90)))
-            elif op == "go":                          # leave INTERMISSION
-                ENGINE.go()
-            elif op == "tap":
-                ENGINE.tap()
-                await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "rot_cue":                     # ROTATION: choose by hand what comes next (green)
-                ro = ENGINE.state["rave"].setdefault("rotate", {})
-                cue = dict(ro.get("cue") or {})
-                if "look" in m:
-                    cue["look"] = m["look"]
-                if "palette" in m:
-                    cue["palette"] = m["palette"]
-                cue["manual"] = True
-                ro["cue"] = cue
-                _dirty["t"] = time.monotonic()
-                await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "preview":                     # SETUP: the current look drawn as one curve per lamp
-                rv = ENGINE.state["rave"]
-                span = float(m.get("beats") or 8)
-                pal = ENGINE.palette()
-                lamps = {f["id"]: [] for f in ENGINE.fixtures}
-                cols = {f["id"]: [] for f in ENGINE.fixtures}
-                for k in range(97):
-                    bt = span * k / 96
-                    best = {fid: (0.0, (0, 0, 0)) for fid in lamps}
-                    for ly in rv["layers"]:
-                        if not ly.get("on", True):
-                            continue
-                        for fid, (lvl, rgb) in FXE.layer_values(ly, ENGINE.group_ids(ly.get("group")), bt, pal, 0.0, ENGINE.lamp_angles()).items():
-                            if fid in best and lvl >= best[fid][0]:
-                                best[fid] = (lvl, rgb)
-                    for fid, (lvl, rgb) in best.items():
-                        lamps[fid].append(round(lvl, 3))
-                        cols[fid].append("#%02x%02x%02x" % tuple(int(max(0, min(255, c))) for c in rgb))
-                await ws.send_json({"type": "preview", "beats": span, "lamps": lamps, "colours": cols})
-            elif op == "one":                         # PLAY: "this is the 1" (snaps to the nearest beat)
-                ENGINE.mark_one(time.monotonic() - float(m.get("ms_ago", 0)) / 1000)
-            elif op == "nudge":                       # PLAY: lamp delay -/+ while playing
-                set_delay(get_delay() + int(m.get("ms", 0)))
-                _dirty["t"] = time.monotonic()
-                await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "rec_save":                    # SOUND: save the last 30 s heard, for checking the tempo finder
-                sec = AUDIO.save_recent(DATA / "last30s.wav")
-                await ws.send_json({"type": "rec_saved", "seconds": round(sec, 1), "path": str(DATA / "last30s.wav")})
-            elif op == "sync":                        # SYNC TOOL on / off
-                ENGINE.sync_on = bool(m.get("on"))
-                if ENGINE.sync_on and not ENGINE.set_playing():
-                    park_set()                            # a paused set held the lamps: the check runs live
-                    if ENGINE.state.get("mode") != "rave":
-                        ENGINE.state["mode"] = "rave"
-                    ENGINE.arm("rave")
-                    await broadcast({"type": "state", "state": ENGINE.state})
-                # already synced before (this set / this input): start with fine 10 ms steps, so a check
-                # only fine-tunes the saved delay instead of throwing it around
-                rvs, st_ = ENGINE.state["rave"], getattr(ENGINE, "set", None)
-                done = (st_["night"]["id"] in (rvs.get("latency_set_by") or {})) if st_ else (AUDIO.source in (rvs.get("latency_by_source") or {}))
-                if ENGINE.sync_on and get_delay() > delay_max():      # saved beyond the limit (up to 0.47): start again
-                    set_delay(120)
-                    done = False
-                    await broadcast({"type": "state", "state": ENGINE.state})
-                ENGINE.sync_step, ENGINE.sync_dir = (10 if done else 40), 0
-            elif op == "set_list":                    # SET MODE: nights Track-ID has mapped
-                await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
-            elif op == "set_root":
-                ENGINE.state.setdefault("set", {})["root"] = str(m.get("root") or "").strip() or None
-                _dirty["t"] = time.monotonic()
-                await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
-            elif op == "set_load":
-                try:
-                    night = next(x for x in set_nights() if x["id"] == m.get("id"))
-                    ch = choreo.Choreo(choreo.load(set_root() / "OUT" / night["map"]),
-                                       story=ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
-                    ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night,
-                                  "show": setshow.Score(ch, ENGINE.state["rave"].get("palettes", []))}
-                    if ENGINE.state.get("mode") != "rave":   # loading changes nothing yet: PLAY takes over the lamps
-                        ENGINE.hold_mode, ENGINE.hold = "rave", dict(ENGINE.last)
-                    ENGINE.state["mode"] = "rave"
-                    ENGINE.state.setdefault("set", {})["night"] = night["id"]
-                    rvl = ENGINE.state["rave"]               # each night keeps the delay it was synced to
-                    if night["id"] in (rvl.get("latency_set_by") or {}):
-                        rvl["latency_set"] = rvl["latency_set_by"][night["id"]]
-                    _dirty["t"] = time.monotonic()
-                    await broadcast({"type": "set_loaded", "night": night, "summary": set_summary(),
-                                     "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
-                    await broadcast({"type": "state", "state": ENGINE.state})
-                except Exception as ex:
-                    await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
-            elif op == "set_story":                   # pick one of the storylines: rebuild, keep the position
-                name = m.get("story")
-                if name in choreo.STORY_NAMES:
-                    ENGINE.state.setdefault("set", {})["story"] = name
-                    _dirty["t"] = time.monotonic()
-                    st = getattr(ENGINE, "set", None)
-                    if st:
-                        try:
-                            ch = choreo.Choreo(st["choreo"].n, story=name)
-                            st["choreo"], st["step"] = ch, None
-                            st["show"] = setshow.Score(ch, ENGINE.state["rave"].get("palettes", []))
-                            ENGINE.exec.pop("STROBE", None)
-                            night = st["night"]
-                            await broadcast({"type": "set_loaded", "night": night, "summary": set_summary(), "keep": True,
-                                             "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
-                        except Exception as ex:
-                            await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
-            elif op == "autostart":                   # START WITH WINDOWS on / off
-                ENGINE.state.setdefault("app", {})["autostart"] = bool(m.get("on"))
-                _dirty["t"] = time.monotonic()
-                sync_autostart()
-                await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "vacation":                    # VACATION on/off and its settings
-                vc = ENGINE.state.setdefault("vacation", {})
-                for k in ("on", "tv", "morning"):
-                    if k in m:
-                        vc[k] = bool(m[k])
-                if "lively" in m:
-                    vc["lively"] = max(1, min(3, int(m["lively"])))
-                if "bed_h" in m:
-                    vc["bed_h"] = max(20.0, min(27.0, float(m["bed_h"])))
-                if m.get("on"):
-                    ENGINE.make_lightable()            # an "All off" from before must not keep the flat dark
-                E.vacation.keep_awake(bool(vc.get("on")))
-                _dirty["t"] = time.monotonic()
-                await broadcast({"type": "state", "state": ENGINE.state})
-                await ws.send_json({"type": "vac_plan", **vac_summary()})
-            elif op == "vac_preview":                 # a whole evening in 90 s
-                ENGINE.vac_preview()
-                await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "vac_plan":
-                await ws.send_json({"type": "vac_plan", **vac_summary()})
-            elif op == "sun_curve":                   # SUNDOWN graph: tonight's real curve, fade-in included
-                await ws.send_json({"type": "sun_curve", **E.sundown_curve(ENGINE.state["sleep"])})
-            elif op == "set_plan":                    # zoomed SET timeline: what every lamp shows, and the beat grid
-                st = getattr(ENGINE, "set", None)
-                if st and st.get("show"):
-                    t0, t1 = float(m.get("t0", 0)), float(m.get("t1", 60))
-                    pl = st["show"].plan(t0, t1, int(m.get("n", 600)), ENGINE.set_lamps(),
-                                         flicker=bool(ENGINE.state.get("set", {}).get("flicker")), punch=ENGINE.set_punch())
-                    pl["lamps"] = [f.get("name", f["id"]) for f in ENGINE.fixtures]
-                    mst = ENGINE.level()
-                    if mst < 0.999:                   # lanes show what MASTER lets through
-                        pl["rows"] = [["#%02x%02x%02x" % tuple(int(int(h[i:i + 2], 16) * mst) for i in (1, 3, 5)) for h in r] for r in pl["rows"]]
-                    await ws.send_json({"type": "set_plan", "req": m.get("req"), **pl})
-            elif op == "set_punch":                   # PUNCH <-> FLOW per story
-                st = getattr(ENGINE, "set", None)
-                name = m.get("story") or (st["choreo"].story_name if st else None)
-                if name:
-                    ENGINE.state.setdefault("set", {}).setdefault("punch", {})[name] = max(0.0, min(1.0, float(m.get("v", 0.5))))
-                    _dirty["t"] = time.monotonic()
-                    await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "set_flicker":                 # opt-in red/black flicker on the peaks (seizure risk: off by default)
-                ENGINE.state.setdefault("set", {})["flicker"] = bool(m.get("on"))
-                _dirty["t"] = time.monotonic()
-                await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "set_cmd":                     # the phone (remote): play / pause / seek the PC's player
-                live = [c for c in LOCAL if not c.closed]
-                st = getattr(ENGINE, "set", None) or {}
-                own = [c for c in live if id(c) == st.get("owner")]
-                for c in (own or live)[:1]:
-                    await c.send_json({"type": "set_cmd", "cmd": m.get("cmd"), "t": m.get("t")})
-                if not live:
-                    await ws.send_json({"type": "toast", "text": "Open STROBOCOP on the PC: the set plays there"})
-            elif op == "set_pos":                     # the page's player: where it is and whether it plays
-                if ws not in LOCAL:
-                    continue                          # a remote (phone) never plays or steers the set
-                if getattr(ENGINE, "set", None):
-                    now, t, playing = time.monotonic(), float(m.get("t", 0)), bool(m.get("playing"))
-                    st = ENGINE.set
-                    # only the window that plays the set steers it: a second window (or the phone) on the
-                    # SET page must not pause or move it
-                    if st.get("owner") not in (None, id(ws)) and not playing and any(c is not None and id(c) == st["owner"] and not c.closed for c in CLIENTS):
-                        continue
-                    if playing:
-                        st["owner"] = id(ws)
-                    exp = ENGINE.set_pos(now)
-                    if playing and st.get("playing") and abs(t - exp) < 0.06:
-                        t = exp + 0.15 * (t - exp)             # small report jitter: glide, don't jump
-                    st["t"], st["t_at"], st["playing"] = t, now, playing
-                    if playing:
-                        ENGINE.arm("rave")
-                        st["parked"] = False             # playing the set takes the lamps back
-            elif op == "set_park":                    # left the SET page while the set is paused
-                if ws in LOCAL:                       # the phone changing pages never changes the lamps
-                    park_set()
-            elif op == "set_close":
-                ENGINE.set = None
-            elif op == "sync_div":                    # SYNC TOOL: flash every 1/8, beat, 2 beats or bar
-                ENGINE.sync_div = float(m.get("div", 1)) if float(m.get("div", 1)) in (0.5, 1, 2, 4) else 1.0
-            elif op == "sync_answer":                 # early / late: move the delay, halve the step when the answer flips
-                d = {"early": -1, "late": 1}.get(m.get("ans"), 0)
-                if d:
-                    st = getattr(ENGINE, "sync_step", 40)
-                    if getattr(ENGINE, "sync_dir", 0) and d != ENGINE.sync_dir:
-                        st = max(5, st // 2)
-                    ENGINE.sync_step, ENGINE.sync_dir = st, d
-                    set_delay(get_delay() + d * st)
-                elif m.get("ans") == "again":
-                    set_delay(120)
-                    ENGINE.sync_step, ENGINE.sync_dir = 40, 0
-                else:
-                    ENGINE.sync_on = False
-                _dirty["t"] = time.monotonic()
-                await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "arr_go":                      # ARRANGE: jump to the next section now
-                if getattr(ENGINE, "arr_pos", None) is not None:
-                    st = ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos]
-                    ENGINE.arr_start = ENGINE.beat_now() - 4 * max(1, int(st.get("bars", 16)))
-            elif op == "rot_go":                      # ROTATION: play the cued look now, don't wait for the phrase
-                ENGINE.arm("rave")
-                ENGINE.rot_go = True
-            elif op == "preset":
-                ENGINE.arm("rave")
-                park_set()
-                ENGINE.state["rave"]["show"] = None           # picking a look ends a SHOW
-                pr = FXE.PRESETS[int(m["index"]) % len(FXE.PRESETS)]
-                ENGINE.state["rave"]["layers"] = copy.deepcopy(pr["layers"])
-                ENGINE.state["rave"]["preset"] = pr["name"]
-                ENGINE.state["mode"] = "rave"
-                _dirty["t"] = time.monotonic()
-                await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "groups":
-                save_groups(m["groups"])
-                await broadcast({"type": "config", "config": CFG})
-            elif op == "add_wiz":
-                if local and os.name == "nt":                # only from the PC: it opens a console window there
-                    os.startfile(str(APP / "AddWizLamp.bat"))
-            elif op == "fixture":
-                patch = {}
-                if "delay_ms" in m:
-                    patch["delay_ms"] = max(0, min(400, int(m["delay_ms"])))
-                if "name" in m and str(m["name"]).strip():
-                    patch["name"] = str(m["name"]).strip()[:40]
-                if "room" in m:
-                    patch["room"] = str(m["room"] or "music").strip().lower()[:24] or "music"
-                if "max_hz" in m:
-                    patch["max_hz"] = max(0.5, min(12.0, float(m["max_hz"])))
-                if "tint" in m:                       # WARM TINT per lamp (WiZ): warm-white light partly as copper
-                    patch["tint"] = max(0, min(100, int(m["tint"])))
-                if "gain" in m:                       # COLOUR BALANCE per lamp: [red, green, blue] in %
-                    patch["gain"] = [max(30, min(100, int(x))) for x in list(m["gain"])[:3]]
-                if "trim" in m:                       # LEVEL per lamp: a lamp that is brighter in the room
-                    patch["trim"] = max(5, min(100, int(m["trim"])))
-                if "keep_level" in m:
-                    patch["keep_level"] = max(1, min(100, int(m["keep_level"])))
-                if "keep_on" in m:                    # KEEP ON: minimum brightness in %, 0 = off
-                    patch["keep_on"] = max(0, min(100, int(m["keep_on"])))
-                    if patch["keep_on"]:
-                        patch["keep_level"] = patch["keep_on"]   # what the PLAY toggle turns it back on to
-                fpath = DATA / "fixtures.json"
-                disk = json.loads(fpath.read_text(encoding="utf-8"))
-                for f in CFG["fixtures"] + disk["fixtures"]:
-                    if f["id"] == m["id"]:
-                        f.update(patch)
-                write_safe(fpath, disk)
-                await broadcast({"type": "config", "config": CFG})
-            elif op == "inputs":
-                await ws.send_json({"type": "inputs", "inputs": list_inputs()})
-            elif op == "gain":
-                DET.gain_db = ENGINE.state["audio"]["gain"] = float(m["value"])
-                if AUDIO.source:
-                    ENGINE.state["audio"].setdefault("by_source", {}).setdefault(AUDIO.source, {})["gain"] = DET.gain_db
-                _dirty["t"] = time.monotonic()
-            elif op == "sensitivity":
-                DET.sensitivity = ENGINE.state["audio"]["sensitivity"] = int(m["value"])
-                if AUDIO.source:
-                    ENGINE.state["audio"].setdefault("by_source", {}).setdefault(AUDIO.source, {})["sensitivity"] = DET.sensitivity
-                _dirty["t"] = time.monotonic()
-            elif op == "cancel_fade":
-                ENGINE.cancel_fade()
-            elif op == "source":
-                au = ENGINE.state["audio"]
-                if "device" in m:
-                    au["device"], au["channel"] = m.get("device"), m.get("channel")
-                    _dirty["t"] = time.monotonic()
-                src = m["value"]
-                # lamp delay is kept per source: PC sound is heard before it leaves the speakers,
-                # a mic hears it after the room, so each needs its own setting
-                rv = ENGINE.state["rave"]
-                lat = rv.setdefault("latency_by_source", {})
-                if AUDIO.source:
-                    lat[AUDIO.source] = rv.get("latency", 60)
-                if src in lat:
-                    rv["latency"] = lat[src]
-                # GAIN and kick sensitivity are kept per source too (PC sound is much louder than a mic)
-                bys = au.setdefault("by_source", {})
-                if AUDIO.source:
-                    bys[AUDIO.source] = {"gain": au.get("gain", 0.0), "sensitivity": au.get("sensitivity", 50)}
-                if src in bys:
-                    au["gain"], au["sensitivity"] = bys[src].get("gain", 0.0), bys[src].get("sensitivity", 50)
-                    DET.gain_db, DET.sensitivity = float(au["gain"]), int(au["sensitivity"])
-                _dirty["t"] = time.monotonic()
-                AUDIO.set_source(src, au.get("device"), au.get("channel"))
-                await broadcast({"type": "state", "state": ENGINE.state})
-                await broadcast({"type": "source", "source": src, "audio": au})
-            elif op == "phone_bass":
-                DET.feed_bass(float(m["value"]))
+            await light_op(ws, op, m) or await show_op(ws, op, m) or await settings_op(ws, op, m)
     finally:
         CLIENTS.discard(ws)
         LOCAL.discard(ws)

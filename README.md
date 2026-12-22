@@ -83,12 +83,13 @@ evenings, plays a 90 s preview, and shows a QR code for the phone page. Once is 
 over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
 - **Updates:** while STROBOCOP runs, new versions, lamps and SUNDOWN changes reach the board by themselves within a few minutes, never
   during a show. Every file is signed with a secret that was written over USB. A version that doesn't run is taken back after three tries.
-- **Phone page** (`http://strobocop.local`, home Wi-Fi only, needs the key from the link): pick a room or all, then off / brightness /
-  colour / slow colour change, back to Sundown, or vacation lights on / off. A room set by hand returns to Sundown after 12 h.
-- **With STROBOCOP running on the PC** the board steps back; about 45 s after the PC is gone it takes the lamps again. "Take over
-  from the PC" on the phone page gives it the lamps at once, until they are given back there or on the PC, or the board is unplugged.
+- **Phone page** (home Wi-Fi only, needs the key from the link; PLAY > Away shows the link by number): pick a room or all, then
+  brightness, any colour from a circle, white, slow colour change, back to Sundown, or vacation lights. A room set by hand returns to
+  Sundown after 12 h. WiZ lamps are all told at the same moment; Bluetooth lamps one after the other.
+- **With STROBOCOP running on the PC** whoever touches the lights last has them: a tap on the phone page takes the lamps, a change in
+  STROBOCOP takes them back. When STROBOCOP quits, the board goes on at once; after a crash or power cut of the PC, after about 45 s.
 - **Without the router** it goes on by itself with the Bluetooth lamps. WiZ lamps and the phone page need the Wi-Fi.
-- Fast effects to the music stay on the PC: the board connects to one Bluetooth lamp after the other.
+- Shows to the music stay on the PC.
 - Time comes from Wi-Fi, or from the board's battery clock if it has one. With neither, evenings shift by as long as the power was gone.
 - After a power cut it carries on by itself. A lamp out of reach is skipped and tried again; a hanging board restarts itself.
 - Hold the button half a second: on / off. Green = working, orange = a lamp doesn't answer, blue = time not confirmed, dark = off.

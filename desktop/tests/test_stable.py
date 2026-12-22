@@ -388,7 +388,7 @@ def test_taking_turns_with_the_m5stack(start, monkeypatch):
         assert log == [] and not server.BOARD["has"]
         await hears(b"take KEY")
         await hears(b"take KEY")                                    # it repeats itself: only the answer again
-        assert log == ["stop", b"yours", b"yours"] and server.BOARD["has"]
+        assert log == ["stop", b"yours keep", b"yours keep"] and server.BOARD["has"]
         await hears(b"back KEY")
         assert log[3:] == ["start"] and not server.BOARD["has"]
         await hears(b"take KEY")
@@ -397,12 +397,21 @@ def test_taking_turns_with_the_m5stack(start, monkeypatch):
         t = asyncio.create_task(server.device_hello())
         await asyncio.sleep(0.2)
         t.cancel()
-        assert log[4:] == ["stop", b"yours", "start"] and not server.BOARD["has"]
+        assert log[4:] == ["stop", b"yours keep", "start"] and not server.BOARD["has"]
         server.BOARD["mine"] = time.monotonic() + 30                # taken back on the PC: it is told so
         await hears(b"take KEY")
         assert log[7:] == [b"mine"] and not server.BOARD["has"]
-        await hears(b"take KEY")                                    # a new tap on the phone counts again
+        await hears(b"take KEY")
         assert server.BOARD["has"]
+        server.BOARD["out"] = ear.out                               # device_hello above opened a real one
+        await server.board_back()
+        assert log[-2:] == [b"mine", "start"]
+        await hears(b"grab KEY")                                    # a new tap on the phone counts at once
+        assert server.BOARD["has"] and log[-2:] == ["stop", b"yours keep"]
+        await server.board_turn(False)
+        server.ENGINE.state["mode"], server.ENGINE.state["sleep"]["auto"] = "mood", True
+        await hears(b"grab KEY")
+        assert log[-1] == b"yours"                                  # it was SUNDOWN: the other rooms go on with it
     asyncio.run(go())
 
 
@@ -512,3 +521,37 @@ def test_top_of_the_slider_is_all_the_bulb_can_give(start):
         s.cook_expire()
     asyncio.run(go())
     assert en.state["boost"] == 0                                   # back to the comfort spot by itself
+
+
+@pytest.mark.parametrize("board", [True, False])
+def test_quitting_hands_the_lamps_over(start, monkeypatch, board):
+    import socket
+    server = start()
+    log = []
+
+    class Driver:
+        name = "x"
+
+        async def stop(self):
+            log.append("stop")
+    ear = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    ear.bind(("127.0.0.1", 38777))
+    ear.settimeout(1)
+
+    def bye(code):
+        raise SystemExit
+    monkeypatch.setattr(server, "DRIVER", Driver())
+    monkeypatch.setattr(server.os, "_exit", bye)
+    if board:
+        server.BOARD.update(ip="127.0.0.1", seen=time.monotonic())
+    try:
+        with pytest.raises(SystemExit):
+            asyncio.run(server.fade_and_exit())
+        if board:
+            assert log == ["stop"] and ear.recv(20) == b"bye" and server.ENGINE.state.get("power", True)
+        else:
+            assert log == []
+            with pytest.raises(OSError):
+                ear.recv(20)
+    finally:
+        ear.close()

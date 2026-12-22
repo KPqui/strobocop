@@ -84,15 +84,18 @@ class Hw:
                 W["lamp"][i] = p[2]
         return True
 
-    async def wiz(self, lamp, params):
-        i = [l["name"] for l in conf["lamps"]].index(lamp["name"])
-        W["writes"][i] += 1
+    async def wiz(self, jobs):
         await self.sleep(1)
-        a, b = W["gone"].get(i, (0, 0))
-        if a <= W["t"] < b:
-            return False
-        W["lamp"][i] = params if params["state"] else 0
-        return True
+        done = set()
+        for i, l in enumerate(conf["lamps"]):
+            if l.get("mac") in jobs:
+                W["writes"][i] += 1
+                a, b = W["gone"].get(i, (0, 0))
+                if not a <= W["t"] < b:
+                    params = jobs[l["mac"]]
+                    W["lamp"][i] = params if params["state"] else 0
+                    done.add(l["mac"])
+        return done
 
     def online(self):
         return True

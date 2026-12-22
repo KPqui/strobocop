@@ -118,6 +118,48 @@ async def go():
     hw.pc_ip, hw.conf["key"] = "127.0.0.1", "KEY"
     hw.tell_pc("take")
     assert pc.recv(50) == b"take KEY"
+
+    # twelve WiZ lamps with a lossy Wi-Fi: found with one broadcast, all told at once, a changed address is found again
+    import json
+    import random
+    random.seed(5)
+    MACS = ["a8bb5000%04x" % n for n in range(12)]
+    ips, shown, loss = {m: "10.0.0.%d" % (n + 20) for n, m in enumerate(MACS)}, {}, [0.0]
+
+    class Sock:
+        def __init__(self, *a): self.q = []
+        def setblocking(self, x): pass
+        def setsockopt(self, *a): pass
+        def bind(self, a): pass
+        def close(self): pass
+        def sendto(self, data, to):
+            msg = json.loads(data)
+            for m, ip in ips.items():
+                if to[0] in (ip, "255.255.255.255") and random.random() >= loss[0]:
+                    if msg["method"] == "setPilot":
+                        shown[m] = msg["params"]
+                        res = {"method": "setPilot", "result": {"success": True}}
+                    else:
+                        res = {"method": "getPilot", "result": {"mac": m, "state": True}}
+                    self.q.append((json.dumps(res).encode(), (ip, 38899)))
+        def recvfrom(self, n):
+            if not self.q:
+                raise OSError(11)
+            return self.q.pop(0)
+    fake = Mod()
+    fake.socket, fake.AF_INET, fake.SOCK_DGRAM, fake.SOL_SOCKET = Sock, 2, 2, 1
+    sys.modules["socket"] = fake
+    for k, (lost, limit) in enumerate(((0.0, 400), (0.0, 200), (0.2, 3600))):
+        loss[0] = lost
+        t = time.ticks_ms()
+        assert len(await hw.wiz({m: {"state": True, "dimming": 10 + k} for m in MACS})) >= 11
+        ms = time.ticks_diff(time.ticks_ms(), t)
+        print("12 lamps, %d %% lost: %d ms" % (lost * 100, ms))
+        assert ms < limit and sum([shown[m]["dimming"] == 10 + k for m in MACS]) >= 11
+    loss[0], ips[MACS[3]] = 0, "10.0.0.99"
+    assert len(await hw.wiz({MACS[3]: {"state": False}})) == 1 and shown[MACS[3]] == {"state": False}
+    del ips[MACS[4]]
+    assert await hw.wiz({m: {"state": False} for m in MACS}) == set(MACS) - {MACS[4]}      # one is off at the wall: the others don't wait for it
     print("RADIO OK")
 
 asyncio.run(go())

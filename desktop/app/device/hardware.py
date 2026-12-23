@@ -9,6 +9,7 @@ import machine
 from player import CHAR, EPOCH, SERVICE, WDT_MS
 
 PC_PORT = 38777           # STROBOCOP on the PC says "strobocop" here every 10 s (device_hello in server.py)
+WIZ_PORT, LAMP_PORT = 38899, 38900      # where the lamps listen, and where they send news when they get power
 EAR_PORT = 38778          # and hears us here
 PACE_MS = 150             # between two commands to a bulb: slow on purpose, Govee flags bulbs that get too many
 COLOURS = {"ok": (0, 12, 0), "lamp": (14, 6, 0), "clock": (0, 0, 16), "off": (0, 0, 0)}   # green, orange, blue, dark
@@ -32,7 +33,7 @@ class Hardware:
             self.i2c = machine.I2C(0, sda=machine.Pin(p["rtc"][0]), scl=machine.Pin(p["rtc"][1]), freq=100000)
         self.addr_type = {}
         self.wiz_ip = {}
-        self.ear = None
+        self.ear = self.eye = None
         self.pc_ip = None
         self.wdt = machine.WDT(timeout=WDT_MS) if watchdog else None
 
@@ -123,6 +124,43 @@ class Hardware:
             self.ear.bind(socket.getaddrinfo("0.0.0.0", PC_PORT)[0][-1])
         except OSError as ex:                  # the evenings matter more than the page
             print("no phone page:", ex)
+        try:
+            self.eye = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.eye.setblocking(False)
+            try:
+                self.eye.setsockopt(socket.SOL_SOCKET, 0x20, 1)      # SO_BROADCAST
+            except OSError:
+                pass
+            self.eye.bind(socket.getaddrinfo("0.0.0.0", LAMP_PORT)[0][-1])
+        except OSError as ex:
+            self.eye = None
+            print("no wall switches:", ex)
+
+    def ask(self, mac, all=False):
+        """Is this lamp there? all = ask everybody, it may have a new address."""
+        ip = "255.255.255.255" if all else self.wiz_ip.get(mac)
+        if self.eye and ip:
+            import socket
+            try:
+                self.eye.sendto(b'{"method":"getPilot","params":{}}', socket.getaddrinfo(ip, WIZ_PORT)[0][-1])
+            except OSError:
+                pass
+
+    def news(self):
+        """[(mac, lit, just powered on)] of the lamps that said something since the last time."""
+        out = []
+        while self.eye and len(out) < 20:
+            try:
+                data, _ = self.eye.recvfrom(1024)
+            except OSError:
+                break
+            try:
+                m = json.loads(data)
+                p = m.get("result") or m.get("params") or {}
+                out.append((p["mac"].lower(), bool(p.get("state")), m.get("method") == "firstBeat"))
+            except (ValueError, KeyError, AttributeError, TypeError):
+                pass
+        return out
 
     def heard_pc(self):
         """What STROBOCOP on the PC says: "strobocop" = it has the lamps, "yours" = we may ("keep": it was

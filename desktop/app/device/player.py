@@ -23,6 +23,8 @@ REFRESH = 1800            # s: every lamp is told its light again this often (a 
 RETRY = (60, 120, 300, 600)   # s until a lamp that didn't answer is tried again
 EPOCH = 946684800 if time.gmtime(0)[0] == 2000 else 0      # ESP32 counts from 2000, the plan from 1970
 HOLD = 12 * 3600          # s: a room set by hand goes back to SUNDOWN after this
+FLIP = 3600               # s: switched off and on at the wall, the lamp's room has full light this long, whatever else is planned
+SILENT = 6                # questions in a row a lamp left open (one every 1-2 s): its power was off
 PC_GONE = 45              # s without a sign of STROBOCOP on the PC (it sends one every 10 s) until the lamps are ours again
 OFF = (0, (0, 0, 0))      # a light is (level 0-100, (r, g, b) at full strength)
 COLOURS = {"warm": WARM, "white": (255, 214, 170), "red": (255, 0, 0), "pink": (255, 0, 96), "violet": (122, 0, 255),
@@ -264,6 +266,10 @@ class Player:
         self.breath = set()                    # lamps whose light breathes softly
         self.fresh = set()                     # lamps somebody is waiting for
         self.taps = 0
+        self.wiz = [i for i, l in enumerate(self.lamps) if l["kind"] == "wiz"]
+        self.open = {}                         # lamp number -> questions it left open
+        self.turn = 0
+        self.blind = -1e9                      # when no lamp at all answered (router off?)
         self.pc = None                         # when STROBOCOP on the PC was last heard
         self.took, self.said = False, -1e9     # taken over on the page; when the PC was last told so
         self.told = {}                         # lamp number -> (light, when)
@@ -701,8 +707,48 @@ class Player:
             self.show()
             await self.pause(2 if self.breath else 1 if self.away and TV in [x[1] for x in self.plan.state.values()] else 5)
 
+    def flipped(self, i):
+        """The wall switch: full light in this lamp's room for an hour, then back to whatever is planned."""
+        now = self.hw.now()
+        print(self.lamps[i]["name"], "was switched on at the wall")
+        for k, l in enumerate(self.lamps):
+            if l.get("room") == self.lamps[i].get("room"):
+                self.own[k] = (100, "full", now - HOLD + FLIP)
+                self.timer.pop(k, None)
+                self.breath.discard(k)
+                self.told.pop(k, None)
+                self.fails.pop(k, None)
+                self.fresh.add(k)
+        self.taps += 1
+
+    def watch(self):
+        """Asks one lamp after the other if it is there. One that was silent and is back, while others answered all the
+        time, had its power cut: somebody used the wall switch."""
+        up = self.hw.uptime()
+        for mac, on, beat in self.hw.news():
+            i = next((i for i in self.wiz if self.lamps[i]["mac"] == mac), None)
+            if i is None:
+                continue
+            n, self.open[i] = self.open.get(i, 0) - 1, 0       # the last question was answered
+            lit = on and i in self.told and not self.told[i][0][0]      # we switched it off, but it came back lit
+            if (beat or n >= SILENT or n >= 2 and lit) and up - self.blind > 180 and up > 60:
+                self.flipped(i)
+        if self.wiz:
+            i = self.wiz[self.turn % len(self.wiz)]
+            self.turn += 1
+            if self.turn % len(self.wiz) == 0 and all([self.open.get(k, 0) >= 3 for k in self.wiz]):
+                self.blind = up
+            if up - self.blind < 180:
+                self.open[i] = min(self.open.get(i, 0), 3)
+            self.open[i] = self.open.get(i, 0) + 1
+            self.hw.ask(self.lamps[i]["mac"], self.open[i] > 3 and self.open[i] % 4 == 0)
+
     async def pause(self, s):
         for _ in range(round(s * 10)):
+            if self.on and not self.pc_here():
+                self.watch()
+            else:
+                self.open = {}
             word, up = self.hw.heard_pc(), self.hw.uptime()
             if word and word.startswith(b"tonight "):
                 key, _, text = word[8:].partition(b" ")

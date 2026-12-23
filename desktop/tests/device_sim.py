@@ -109,6 +109,12 @@ class Hw:
     def heard_pc(self):
         return None
 
+    def news(self):
+        return []
+
+    def ask(self, mac, all=False):
+        pass
+
     def pressed(self):
         return False
 

@@ -33,6 +33,12 @@ class Hw:
         self.log.append((lamp["name"], pk[-1][2] if len(pk) > 1 else 0))
         return True
 
+    def news(self):
+        return []
+
+    def ask(self, mac, all=False):
+        pass
+
     def pressed(self):
         self.press -= 1
         return self.press == 0

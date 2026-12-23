@@ -569,6 +569,8 @@ class SoftHw:
     now = lambda self: int(self.t)
     uptime = lambda self: self.t
     pressed = lambda self: False
+    news = lambda self: []
+    ask = lambda self, mac, all=False: None
     feed = lambda self: None
     tell_pc = lambda self, w: None
     heard_pc = lambda self: self.words.pop(0) if self.words else None
@@ -660,3 +662,109 @@ def test_a_new_way_to_plan_evenings_reaches_the_device(tmp_path, monkeypatch):
     assert before == update.fingerprint(FX, {}, FIRST)
     (tmp_path / "vacation.py").write_text("# changed")
     assert update.fingerprint(FX, {}, FIRST) != before
+
+
+class Flat(SoftHw):
+    """Lamps that can lose their power, a router that can be off, and messages that get lost."""
+    def __init__(self, lamps, loss=0.0, last_state=False, beats=False):
+        super().__init__(1_000_000)
+        self.boot, self.rnd = self.t, random.Random(5)
+        self.lamps, self.loss, self.last_state, self.beats = lamps, loss, last_state, beats
+        self.dark, self.router, self.inbox = {}, (0, 0), []                                   # mac -> (from, to) without power
+        self.lit = {l["mac"]: False for l in lamps}
+        self.full = {}
+
+    uptime = lambda self: self.t - self.boot
+
+    def there(self, mac):
+        a, b = self.dark.get(mac, (0, 0))
+        return not a <= self.t < b + 4 and not self.router[0] <= self.t < self.router[1]      # 4 s to start and join the Wi-Fi
+
+    def ask(self, mac, all=False):
+        for m in [l["mac"] for l in self.lamps] if all else [mac]:
+            if self.there(m) and self.rnd.random() >= self.loss:
+                self.inbox.append((m, self.lit[m], False))
+
+    def news(self):
+        for m, (a, b) in list(self.dark.items()):
+            if self.t >= b + 4:
+                del self.dark[m]
+                self.lit[m] = self.lit[m] if self.last_state else True
+                if self.beats:
+                    self.inbox.append((m, self.lit[m], True))
+        x, self.inbox = self.inbox, []
+        return x
+
+    async def wiz(self, jobs):
+        self.t += 0.1 if all([self.there(m) for m in jobs]) else 3.3
+        done = {m for m in jobs if self.there(m)}
+        for m in done:
+            self.lit[m] = jobs[m]["state"]
+            if jobs[m].get("temp") == 3600 and jobs[m]["dimming"] == 100:
+                self.full.setdefault(m, []).append(self.t - self.boot)
+        return done
+
+    async def wifi_time(self):
+        return None
+
+    async def serve(self, handler):
+        pass
+
+    rtc_time = lambda self: None
+    online = lambda self: True
+    led = lambda self, x: None
+
+
+FLAT = [{"id": f"{r}{n}", "name": f"{r}{n}", "room": r, "model": "WIZ", "mac": "0011223300%02d" % (10 * k + n)}
+        for k, (r, c) in enumerate((("music", 4), ("bedroom", 4), ("corridor", 1), ("kitchen", 3))) for n in range(c)]
+
+
+def live(tmp_path, monkeypatch, secs, change, **world):
+    """The real loop for some time in a dark flat on VACATION; {room: [s when its lamps got full light]}."""
+    import asyncio
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "away.flag").write_text("1")
+    (tmp_path / "plan.txt").write_text("9000000 0 70\n")
+    lamps = export.lamps(FLAT)[0]
+    hw = Flat(lamps, **world)
+    p = player.Player({"made": 0, "key": "K", "lamps": lamps}, hw)
+    change(hw, {r: [l["mac"] for l in lamps if l["room"] == r] for r in p.rooms})
+    sleep = hw.sleep
+
+    async def until(s):
+        await sleep(s)
+        if hw.uptime() > secs:
+            raise KeyboardInterrupt
+    hw.sleep = until
+    try:
+        asyncio.run(p.run())
+    except KeyboardInterrupt:
+        pass
+    return {r: sorted(t for l in lamps if l["room"] == r for t in hw.full.get(l["mac"], [])) for r in p.rooms}, hw, p
+
+
+@pytest.mark.parametrize("off,world", [(1, {"beats": True, "last_state": True}), (2, {}), (6, {"last_state": True}), (6, {"loss": 0.05}), (900, {"last_state": True})])
+def test_the_wall_switch_gives_an_hour_of_full_light(tmp_path, monkeypatch, off, world):
+    def flip(hw, rooms):
+        hw.dark[rooms["corridor"][0]] = (hw.t + 300, hw.t + 300 + off)
+    full, hw, p = live(tmp_path, monkeypatch, 300 + off + 3700, flip, **world)
+    assert [r for r in full if full[r]] == ["corridor"]
+    assert 300 + off < full["corridor"][0] < 300 + off + 12
+    assert 3600 < max(t for t, j in hw.sent) - hw.boot - full["corridor"][0] < 3700 if hw.sent else True
+    assert not p.own and not any(hw.lit.values())                                              # an hour later: as before
+
+
+def test_a_whole_room_and_nothing_else(tmp_path, monkeypatch):
+    full, hw, p = live(tmp_path, monkeypatch, 400, lambda hw, rooms: hw.dark.update({rooms["kitchen"][1]: (hw.t + 300, hw.t + 307)}))
+    assert [r for r in full if full[r]] == ["kitchen"] and len(hw.full) == 3 and all(hw.lit[m] for m in hw.full)
+
+
+@pytest.mark.parametrize("off", [5, 40, 600])
+def test_a_router_restart_is_no_wall_switch(tmp_path, monkeypatch, off):
+    full, hw, p = live(tmp_path, monkeypatch, 1500, lambda hw, rooms: setattr(hw, "router", (hw.t + 300, hw.t + 300 + off)), last_state=True)
+    assert not any(full.values())
+
+
+def test_lost_messages_are_no_wall_switch(tmp_path, monkeypatch):
+    full, hw, p = live(tmp_path, monkeypatch, 40000, lambda hw, rooms: None, loss=0.05)
+    assert not any(full.values())

@@ -70,6 +70,12 @@ class Hw:
     def feed(self):
         pass
 
+    def news(self):
+        return []
+
+    def ask(self, mac, all=False):
+        pass
+
     def pressed(self):
         return False
 

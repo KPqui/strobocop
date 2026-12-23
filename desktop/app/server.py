@@ -64,6 +64,7 @@ if sys.stdout is None or not sys.stdout.isatty():
 
 sys.path.insert(0, str(APP))
 import effects as FXE  # noqa: E402
+import motion_probe  # noqa: E402
 import engine as E  # noqa: E402
 import phrase  # noqa: E402
 import choreo
@@ -566,6 +567,30 @@ def phone_link():
     an M5Stack in the last minutes: this page."""
     pc, board = f"http://{lan_ip()}:{PORT}/?k={KEY}", board_url() if time.monotonic() - BOARD["seen"] < 150 else None
     return f"{board}#pc={urllib.parse.quote(pc + '&all=1', safe='')}" if board else pc
+
+
+WALK = motion_probe.Walk()
+
+
+async def walk_page(request):
+    """Experiment: the walking test on the phone, see motion_probe.py."""
+    if not allowed(request):
+        return web.Response(status=403)
+    return web.Response(text=motion_probe.PAGE, content_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+async def walk_state(request):
+    if not allowed(request):
+        return web.Response(status=403)
+    q = request.query
+    if request.method == "POST":
+        if "start" in q:
+            WALK.start(CFG["fixtures"])
+        elif "stop" in q:
+            WALK.stop()
+        elif "room" in q:
+            WALK.tap(q["room"])
+    return web.json_response(WALK.state())
 
 
 async def qr(request):
@@ -1747,6 +1772,9 @@ def main():
     app.router.add_get("/manifest.webmanifest", manifest)
     app.router.add_get("/qr.svg", qr)
     app.router.add_get("/q", quick_page)
+    app.router.add_get("/walk", walk_page)
+    app.router.add_get("/walk/state", walk_state)
+    app.router.add_post("/walk/state", walk_state)
     app.router.add_get("/set/audio", set_audio)
     print(f"STROBOCOP {VERSION} on port {PORT}, driver={DRIVER.name}")
     print("phone: this PC's home-network addresses (first one goes in the QR code): " + ", ".join(lan_ips()))

@@ -46,10 +46,73 @@ def test_runs_on_the_board():
     assert "corridor" in out.stdout and "a" in out.stdout, out.stderr
 
 
-def test_recorder_lines():
-    from motion_probe import row
+def test_signal_from_a_lamp():
+    from motion_probe import signal
     names = {"a8bb50000001": "couch"}
-    push = b'{"method":"syncPilot","params":{"mac":"a8bb50000001","rssi":-55,"src":"wfsens","state":true,"dimming":50}}'
-    assert row(push, names, 1.234) == [1.23, "couch", "wfsens", 1, -55]
-    assert row(b'{"method":"getPilot","result":{"mac":"a8bb50000001","rssi":-61,"state":false}}', names, 2) == [2, "couch", "", 0, -61]
-    assert row(b"test", names, 1) is None and row(b'{"method":"syncPilot","params":{"mac":"x"}}', names, 1) is None and row(b"[1]", names, 1) is None
+    assert signal(b'{"method":"getPilot","result":{"mac":"a8bb50000001","rssi":-61,"state":false}}', names) == ("couch", -61)
+    for junk in (b"test", b"[1]", b'{"result":{"mac":"x","rssi":-1}}', b'{"result":{"mac":"a8bb50000001"}}', b'{"result":5}'):
+        assert signal(junk, names) is None
+
+
+LAMPS = {f"{r}{n}": r for r, k in (("music", 4), ("bedroom", 4), ("kitchen", 3), ("corridor", 1)) for n in range(k)}
+
+
+def walk(rnd, effect):
+    """Ten visits of 30 s; a slowly drifting signal, `effect` dB more restless with somebody in the room."""
+    lines, drift = [], {l: rnd.uniform(-70, -45) for l in LAMPS}
+    for n, room in enumerate(("music", "corridor", "kitchen", "corridor", "bedroom") * 2):
+        lines.append((n * 30.0, "YOU", room))
+        for k in range(60):
+            for l, r in LAMPS.items():
+                drift[l] += rnd.gauss(0, 0.06)
+                lines.append((n * 30 + k / 2 + 0.1, l, round(drift[l] + rnd.gauss(0, 0.8 + (effect if r == room else 0)))))
+    return lines
+
+
+def test_the_walk_is_judged_fairly():
+    import random
+    from motion_probe import judge
+    rnd = random.Random(4)
+    found = lambda e: [sum(bool(x) for x in judge(walk(rnd, e), LAMPS).values()) for _ in range(25)]
+    nobody, somebody = found(0), found(2)
+    print(nobody, somebody)
+    assert sum(nobody) / 25 < 0.7 and max(nobody) <= 2 and min(somebody) >= 9
+    assert set(judge(walk(rnd, 2)[:900], LAMPS).values()) == {None} and set(judge([], LAMPS).values()) == {None}
+
+
+def test_a_walk_from_start_to_stop(tmp_path, monkeypatch):
+    import json
+    import socket
+    import threading
+    import time
+    import motion_probe as M
+    lamp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    lamp.bind(("127.0.0.1", 0))
+    lamp.settimeout(5)
+    got = []
+
+    def answer():
+        try:
+            while True:
+                data, frm = lamp.recvfrom(999)
+                got.append(json.loads(data)["method"])
+                lamp.sendto(b'{"method":"getPilot","result":{"mac":"a8bb50000001","rssi":-61}}', frm)
+        except OSError:
+            pass
+    threading.Thread(target=answer, daemon=True).start()
+    monkeypatch.setattr(M, "DATA", tmp_path)
+    monkeypatch.setattr(M, "PORT", lamp.getsockname()[1])
+    monkeypatch.setattr(M, "lan_broadcasts", lambda: ["127.0.0.1"])
+    monkeypatch.setattr(M, "SECS", 2)
+    monkeypatch.setattr(M, "lan_socket", lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+    w = M.Walk()
+    w.start([{"id": "a", "name": "couch", "room": "kitchen", "driver": "wiz", "mac": "a8:bb:50:00:00:01"}, {"id": "b", "address": "x"}])
+    w.tap("kitchen")
+    w.tap("nowhere")
+    time.sleep(1)
+    assert w.state()["on"] and w.state()["heard"] == 1 and w.state()["rooms"] == ["kitchen"] and w.room == "kitchen"
+    time.sleep(1.6)
+    assert not w.state()["on"] and w.state()["result"] == {"couch": None}                   # stops by itself
+    text = (tmp_path / "motion_test.csv").read_text()
+    assert "YOU,kitchen" in text and "couch,-61" in text and set(got) == {"getPilot"}      # it only ever asks
+    lamp.close()

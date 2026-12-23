@@ -41,7 +41,7 @@ Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shado
 - More house effects; cosy spots finer than a room (needs the lamp map).
 - Wall tablet in the hallway (with its mic) as the home control panel.
 - Motion light (lab): device/motion.py works out the whole flat from the lamps' own sensing, tests/motion_lab.py compares ways on
-  simulated people. Next: a walking test with real lamps (MotionTest.bat), then wire it into player.py.
+  simulated people. Next: a walking test on the phone with real lamps (PLAY, motion_probe.py: Wi-Fi signal only), then wire it into player.py.
 - Lamp map (SETUP, PC): where each lamp hangs in each room, listening spots with a facing direction, and which rooms play together.
 
 ## ESP32 board: the everyday light without the PC (desktop/app/device)
@@ -59,7 +59,7 @@ Light: same colour, a little brighter as the eye sees it, up in about 2 s, down 
 It only ever adds light: a missed or wrong signal never leaves anybody in the dark. After lights out it stays dark.
 Rooms set by hand, scenes, shows and vacation are left alone. On the PC first, then the ESP32 board.
 Data: who moved where is kept in memory only, never saved or logged.
-Reuse: motion.py (the logic) and motion_probe.py (the walking test) on lab-motion-and-scenes, both only tried on simulated people.
+Reuse: motion.py (the logic) and motion_probe.py (the walking test), both only tried on simulated people.
 Can fail, all unmeasured:
 - WiZ motion sensors [pause for 30 minutes after a manual change by default](https://www.home-assistant.io/integrations/wiz/), and we
   talk to the lamps all the time. If SpaceSense does the same, it never reports anything while StroboCop runs.

@@ -26,7 +26,9 @@ HOLD = 12 * 3600          # s: a room set by hand goes back to SUNDOWN after thi
 PC_GONE = 45              # s without a sign of STROBOCOP on the PC (it sends one every 10 s) until the lamps are ours again
 OFF = (0, (0, 0, 0))      # a light is (level 0-100, (r, g, b) at full strength)
 COLOURS = {"warm": WARM, "white": (255, 214, 170), "red": (255, 0, 0), "pink": (255, 0, 96), "violet": (122, 0, 255),
-           "blue": (0, 60, 255), "teal": (0, 200, 180), "green": (0, 255, 80), "full": (255, 200, 145)}     # full = Cook in the app
+           "blue": (0, 60, 255), "teal": (0, 200, 180), "green": (0, 255, 80), "full": (255, 200, 145), "day": (255, 228, 206)}
+BULB = {COLOURS["full"]: 3600, COLOURS["day"]: 5000}      # K: the lamp's own white, as bright as it can, whatever its usual maximum
+FADE = 10                 # steps of 0.3 s: a lamp that changes by itself does it softly
 TV = (1, 1, 1)            # a lamp with this colour plays TV: a new picture every few seconds
 SHOTS = ((30, (150, 175, 255)), (14, (120, 150, 255)), (48, (190, 205, 255)), (24, (255, 190, 130)), (40, (150, 175, 255)),
          (18, (255, 120, 80)), (34, (140, 220, 170)))
@@ -57,7 +59,7 @@ def full_strength(hexa):
 def fit(lamp, light):
     """LEVEL and COLOUR BALANCE of this lamp, as set in STROBOCOP."""
     level, rgb = light
-    if rgb == COLOURS["full"]:
+    if tuple(rgb) in BULB:
         return level, rgb                      # full light is full, whatever the lamp usually gives
     m = max(rgb)                               # the balance is for warm light only, see balance() in engine.py
     k = max(0, min(1, ((rgb[0] - rgb[2]) / m - 0.3) / 0.3)) if m else 0
@@ -83,8 +85,8 @@ def wiz_params(lamp, light):
     x = level / 100 * max(rgb) / 255
     if x < 0.005:
         return {"state": False}
-    if light[1] == COLOURS["full"]:            # the bulb's own white: much brighter than any mix
-        return {"state": True, "temp": 3600, "dimming": max(10, round(level))}
+    if tuple(light[1]) in BULB:                       # much brighter than any mix
+        return {"state": True, "temp": BULB[tuple(light[1])], "dimming": max(10, round(level))}
     m = max(rgb)
     col = [c * 255 / m for c in rgb]
     if x < 0.06:
@@ -103,6 +105,12 @@ def wiz_params(lamp, light):
     if not (r or g or b or "w" in p):
         p["r"] = p["g"] = p["b"] = 1
     return p
+
+
+def between(a, b, x):
+    """The light on the way from a to b, x = 0..1."""
+    ca, cb = a[1] if a[0] else b[1], b[1] if b[0] else a[1]
+    return max(1, round(a[0] + (b[0] - a[0]) * x)), ca if ca == cb else tuple([round(p + (q - p) * x) for p, q in zip(ca, cb)])
 
 
 def hexed(b):
@@ -170,6 +178,19 @@ class Plan:
                         return self.state
                     self.state[i] = (lv, tuple(rgb) if len(rgb) == 3 else WARM) if lv else OFF
                 self.pos += len(line)
+
+    def next_light(self, t):
+        """When the first lamp goes on after t, None = no evenings left."""
+        with open(self.name) as f:
+            f.seek(self.find(t))
+            for line in f:
+                try:
+                    a, _, lv = [int(x) for x in line.split()[:3]]
+                except ValueError:
+                    continue
+                if a > t and lv:
+                    return a
+        return None
 
     def evening(self, t):
         """(first light, lights out) of the evening at t: until 4 h after lights out it is still the last one."""
@@ -474,7 +495,7 @@ class Player:
             elif what == "off":
                 self.own[i] = (0, name or "warm", now)
             elif what in COLOURS or what in EFFECTS or len(what) == 6:
-                self.own[i] = (100 if what == "full" else level or 60, what, now)
+                self.own[i] = (100 if what in ("full", "day") else level or 60, what, now)
             else:
                 self.own[i] = (max(1, min(100, int(what))), name or "warm", now)
             self.fresh.add(i)
@@ -492,7 +513,33 @@ class Player:
             rooms.append({"name": r, "light": want[ids[0]] or OFF, "set": o[1] if o else None,
                           "miss": sum(i in self.fails for i in ids), "wait": sum(i in self.fresh for i in ids), "breathe": ids[0] in self.breath,
                           "timer": max(0, round((self.timer[ids[0]][0] + self.timer[ids[0]][1] - self.hw.now()) / 60)) if ids[0] in self.timer else None})
-        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms, "bed": self.off_at(self.hw.now())}
+        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms, "bed": self.off_at(self.hw.now()),
+                "next": self.next_light(), "clock": self.clock != "saved"}
+
+    def next_light(self):
+        """VACATION: 1 = lamps are on now, else when the next one goes on, None = no evenings left."""
+        now = self.hw.now()
+        if not self.away:
+            return None
+        try:
+            return 1 if any([x[0] for x in self.plan.at(now).values()]) else self.plan.next_light(now)
+        except OSError:
+            return None
+
+    async def soften(self, todo, n):
+        """Lamps that go on or off by themselves get there in 3 s. False = somebody else has the lamps now."""
+        way = {i: (self.told[i][0], light) for i, light in todo if i in self.told and i not in self.fails and light not in SHOTS
+               and abs(self.told[i][0][0] - light[0]) > 8}
+        for k in range(1, FADE):
+            if not way:
+                break
+            await self.tell_wiz([(i, between(a, b, k / FADE)) for i, (a, b) in way.items()])
+            way = {i: x for i, x in way.items() if i not in self.fails}      # a silent lamp must not hold up the others
+            self.hw.feed()
+            await self.pause(0.3)
+            if n != self.taps or not self.on or self.pc_here():
+                return False
+        return True
 
     async def web(self, r, w):
         """The page for phones in the home Wi-Fi. Only with the key from the link."""
@@ -614,6 +661,8 @@ class Player:
                 self.fresh &= set([x[0] for x in due])          # nobody waits for a lamp that has nothing to do
                 wiz = [x for x in due if self.lamps[x[0]]["kind"] == "wiz"]
                 if wiz:
+                    if not self.fresh and not await self.soften(wiz, n):
+                        continue
                     await self.tell_wiz(wiz)
                     self.hw.feed()
                     self.show()
@@ -641,7 +690,7 @@ class Player:
             await self.pause(2 if self.breath else 1 if self.away and TV in [x[1] for x in self.plan.state.values()] else 5)
 
     async def pause(self, s):
-        for _ in range(s * 10):
+        for _ in range(round(s * 10)):
             word, up = self.hw.heard_pc(), self.hw.uptime()
             if word and word.startswith(b"tonight "):
                 key, _, text = word[8:].partition(b" ")
@@ -651,9 +700,9 @@ class Player:
                 if x and x != self.tonight:
                     self.tonight = x
                     write("tonight.txt", text.decode())
-            if word == b"strobocop" and not self.pc_here() and (self.timer or any([o[1] != "keep" for o in self.own.values()])):
-                self.took = True               # the PC was just switched on: rooms set by hand stay as they are
-            if word == b"yours keep" and self.took and self.pc is not None:
+            if word == b"strobocop" and not self.pc_here() and (self.away or self.timer or any([o[1] != "keep" for o in self.own.values()])):
+                self.took = True               # the PC was just switched on: VACATION and rooms set by hand go on
+            if word == b"yours keep" and self.took and self.pc is not None and not self.away:
                 for i in range(len(self.lamps)):               # STROBOCOP showed a scene: the other rooms stay as they are
                     self.own.setdefault(i, (0, "keep", self.hw.now()))
             if word in (b"yours", b"yours keep") and self.took or word == b"bye":

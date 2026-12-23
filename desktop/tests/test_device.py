@@ -551,3 +551,74 @@ def test_scenes_look_as_in_strobocop_and_breathe_softly():
     assert {p.wanted(p.hw.t + s)[3][0] for s in range(0, 60, 2)} == {55}
     p.do({"set": "auto", "room": ""})
     assert not p.breath
+
+
+def test_full_light_ignores_the_usual_maximum():
+    for name, kelvin in (("full", 3600), ("day", 5000)):
+        assert player.wiz_params({"trim": 30}, (100, player.COLOURS[name])) == {"state": True, "temp": kelvin, "dimming": 100}
+
+
+WIZ = [{"id": f"w{n}", "name": f"w{n}", "room": r, "model": "WIZ", "mac": "0011223344%02d" % n} for n, r in enumerate(("music", "kitchen"))]
+
+
+class SoftHw:
+    """Notes what the lamps are told; time runs with every sleep."""
+    def __init__(self, t):
+        self.t, self.sent, self.words, self.gone = t, [], [], set()
+
+    now = lambda self: int(self.t)
+    uptime = lambda self: self.t
+    pressed = lambda self: False
+    feed = lambda self: None
+    tell_pc = lambda self, w: None
+    heard_pc = lambda self: self.words.pop(0) if self.words else None
+
+    async def sleep(self, s):
+        self.t += s
+
+    async def wiz(self, jobs):
+        self.sent.append((self.t, jobs))
+        return set(jobs) - self.gone
+
+
+def vacation(tmp_path, monkeypatch, plan):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "away.flag").write_text("1")
+    (tmp_path / "plan.txt").write_text(plan)
+    hw = SoftHw(1000)
+    return player.Player({"made": 0, "key": "K", "lamps": export.lamps(WIZ)[0]}, hw), hw
+
+
+@pytest.mark.parametrize("a,b", [(player.OFF, (70, player.WARM)), ((70, player.WARM), player.OFF)])
+def test_a_lamp_that_changes_by_itself_does_it_softly(tmp_path, monkeypatch, a, b):
+    import asyncio
+    p, hw = vacation(tmp_path, monkeypatch, "2000 0 70\n")
+    p.told = {0: (a, 1000), 1: (a, 1000)}
+    hw.gone = {export.lamps(WIZ)[0][1]["mac"]}
+    assert asyncio.run(p.soften([(0, b), (1, b)], p.taps))
+    levels = [j[p.lamps[0]["mac"]]["dimming"] for _, j in hw.sent]
+    assert 2.5 < hw.t - 1000 < 3.5 and len(levels) == 9 and levels == sorted(levels, reverse=b == player.OFF)
+    assert sum(p.lamps[1]["mac"] in j for _, j in hw.sent) == 1                                 # the silent one isn't asked again
+    p.told, hw.sent, hw.words = {0: (a, 1000)}, [], [None, b"mine"]
+    assert not asyncio.run(p.soften([(0, b)], p.taps)) and len(hw.sent) < 3                    # the PC takes the lamps: stop
+    p.pc, p.told, hw.sent = None, {0: (a, 1000)}, []
+    assert asyncio.run(p.soften([(0, player.SHOTS[0])], p.taps)) and not hw.sent               # TV pictures cut
+
+
+def test_vacation_says_when_and_survives_the_pc(tmp_path, monkeypatch):
+    import asyncio
+    p, hw = vacation(tmp_path, monkeypatch, "500 0 70\n900 0 0\n2000 0 70\n3000 0 0\n")
+    assert p.state()["next"] == 2000
+    hw.t = 2500
+    assert p.state()["next"] == 1
+    hw.t = 3500
+    assert p.state()["next"] is None                                                           # no evenings left
+    hw.t, hw.words = 2500, [b"strobocop", b"yours keep"]                                       # the PC was switched on, showing a scene
+    asyncio.run(p.pause(1))
+    assert p.took and not p.own and not p.pc_here() and p.wanted(2500)[0] == (70, player.WARM)
+    p.fresh = set()
+    hw.words = [b"strobocop", b"mine", b"strobocop"]                                           # a tap in STROBOCOP still takes them
+    asyncio.run(p.pause(1))
+    assert not p.took and p.pc_here()
+    hw.t += 60                                                                                  # and when it is off, VACATION goes on
+    assert not p.pc_here() and p.away and p.wanted(int(hw.t))[0][0] == 70

@@ -346,6 +346,8 @@ def set_path(obj, path, value):
 async def index(request):
     if not allowed(request):
         return web.Response(status=403, text="Open the phone link shown in STROBOCOP on your PC.")
+    if (request.remote or "") not in ("127.0.0.1", "::1") and not {"all", "view"} & set(request.query) and "#pc=" in phone_link():
+        raise web.HTTPFound(phone_link(), headers={"Cache-Control": "no-store"})     # an older link or icon on a phone
     resp = web.FileResponse(APP / "static" / "index.html", headers={"Cache-Control": "no-store"})   # never show an old page after an update
     if request.query.get("k") == KEY:
         resp.set_cookie("sc_key", KEY, max_age=3600 * 24 * 365, samesite="Strict")
@@ -559,11 +561,18 @@ def board_url():
         return None
 
 
+def phone_link():
+    """What phones open: the M5Stack's page, which works with the PC off and knows the way to all controls here. Without
+    an M5Stack in the last minutes: this page."""
+    pc, board = f"http://{lan_ip()}:{PORT}/?k={KEY}", board_url() if time.monotonic() - BOARD["seen"] < 150 else None
+    return f"{board}#pc={urllib.parse.quote(pc + '&all=1', safe='')}" if board else pc
+
+
 async def qr(request):
     """QR code of the phone link (?board=1: of the M5Stack's page), shown on the PC only."""
     if (request.remote or "") not in ("127.0.0.1", "::1"):
         return web.Response(status=403)
-    url = board_url() if request.query.get("board") else f"http://{lan_ip()}:{PORT}/?k={KEY}"
+    url = board_url() if request.query.get("board") else phone_link()
     if not url:
         return web.Response(status=404)
     try:
@@ -899,7 +908,7 @@ async def ws_handler(request):
     if local:
         LOCAL.add(ws)
     await ws.send_json({"type": "hello", "version": VERSION, "state": ENGINE.state, "config": CFG,
-                        "phone_url": f"http://{lan_ip()}:{PORT}/?k={KEY}", "lists": {
+                        "phone_url": phone_link(), "lists": {
                             "motions": E.MOTIONS, "beat_divs": E.BEAT_DIVS, "beat_labels": E.BEAT_LABELS, "ease": E.EASE,
                             "forms": FXE.FORMS, "colour_modes": FXE.COLOUR_MODES, "dirs": FXE.DIRS, "spaces": FXE.SPACES,
                             "rates": FXE.RATES, "rate_labels": FXE.RATE_LABELS,

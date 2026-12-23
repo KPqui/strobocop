@@ -357,6 +357,27 @@ def test_a_website_in_the_browser_gets_nothing(start):
     assert not gets_in(ip="10.0.0.5", Host="10.0.0.2:8848", Origin="https://evil.example")
 
 
+def test_phones_open_the_page_that_works_without_the_pc(start):
+    from aiohttp import web
+    from aiohttp.test_utils import make_mocked_request
+    server = start()
+    (server.DATA / "device.json").write_text('{"key": "BK"}')
+
+    def opens(query, remote="10.0.0.5"):
+        r = make_mocked_request("GET", "/?" + query).clone(remote=remote)
+        try:
+            return asyncio.run(server.index(r)).status
+        except web.HTTPFound as ex:
+            return ex.location
+    k = "k=" + server.KEY
+    assert opens(k) == 200 and "#pc=" not in server.phone_link()              # no M5Stack: as ever
+    server.BOARD.update(ip="10.0.0.9", seen=time.monotonic())
+    assert str(opens(k)).startswith("http://10.0.0.9/?k=BK#pc=http")
+    assert opens(k + "&all=1") == 200 and opens(k, "127.0.0.1") == 200 and opens("k=WRONG") == 403
+    server.BOARD["seen"] -= 200                                               # gone: nobody is sent to a dead page
+    assert opens(k) == 200
+
+
 def test_taking_turns_with_the_m5stack(start, monkeypatch):
     server = start()
     (server.data / "device.json").write_text('{"key": "KEY"}')

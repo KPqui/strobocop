@@ -4,7 +4,7 @@ body{margin:0;background:#14161b;color:#f3ecdf;font:400 18px/1.3 system-ui,sans-
 h1{font-size:26px;font-weight:300;margin:0}h2{font-size:15px;font-weight:400;color:#b9b3a8;margin:0 0 8px}p{margin:0;color:#b9b3a8;min-height:24px;font-size:16px}
 .g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#rooms{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
 button{font:inherit;color:inherit;background:#2a2d34;border:0;border-radius:8px;min-height:50px;padding:6px;touch-action:manipulation}button:active{transform:translateY(2px)}
-:focus-visible{outline:3px solid #f3ecdf;outline-offset:2px}.on{background:#d8b483;color:#1b1510}#rooms i{display:block;height:6px;border-radius:3px;margin-top:6px;background:#000}.w{width:100%}
+:focus-visible{outline:3px solid #f3ecdf;outline-offset:2px}.on{background:#d8b483;color:#1b1510}#rooms i{display:block;height:6px;border-radius:3px;margin-top:6px;background:#000}.w{width:100%}[hidden]{display:none!important}a{display:grid;place-items:center;min-height:50px;color:#d8b483}
 .row{display:flex;gap:12px;align-items:center}.row b{font-weight:400;min-width:52px;text-align:right}
 input{flex:1;min-width:0;height:44px;margin:0;-webkit-appearance:none;appearance:none;background:none}input::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#3a3126,#ffdca8)}input::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#3a3126,#ffdca8)}
 input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;touch-action:pan-y;width:36px;height:36px;margin-top:-14px;border-radius:50%;border:5px solid #14161b;background:#f3ecdf}input::-moz-range-thumb{pointer-events:auto;width:26px;height:26px;border-radius:50%;border:5px solid #14161b;background:#f3ecdf}
@@ -18,7 +18,7 @@ input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;touch-ac
 <section><h2>Colour</h2><div id="wheel" role="img" aria-label="Colour circle: tap a colour"><div id="dot" hidden></div></div>
 <div class="g" style="margin-top:12px"><button data-s="warm">Warm</button><button data-s="white">White</button><button data-s="full">Full white</button></div></section>
 <section><h2>Slow colour change</h2><div class="g"><button data-s="embers">Embers</button><button data-s="sea">Sea</button><button data-s="night">Night</button></div></section>
-<button class="w" data-s="auto" id="auto">Back to Sundown</button><button class="w" id="away" aria-pressed="false">Vacation lights</button><button class="w" id="pc" hidden>Give the lights back to the PC</button></main>
+<button class="w" data-s="auto" id="auto">Back to Sundown</button><button class="w" id="away" aria-pressed="false">Vacation lights</button><button class="w" id="pc" hidden>Give the lights back to the PC</button><a id="all" hidden>All controls (the PC must be on)</a></main>
 <script>
 const $=i=>document.getElementById(i),k=new URLSearchParams(location.search).get('k')||'';let room='',S=null,busy=false,next=null,hold=0;
 // one request at a time, always the newest: a dragged slider never piles up
@@ -43,5 +43,8 @@ $('auto').textContent=S.away?'Back to vacation lights':'Back to Sundown';$('away
 $('say').textContent=S.pc?S.took?'Taking the lights from the PC ...':'StroboCop on the PC has the lights. Tap anything here to take over.':miss&&!wait?`${miss} lamp${miss>1?'s do':' does'} not answer.`:S.on?'':'Switched off at the box. Any button turns it on.'}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(b){hold=0;ask('/do',`&set=${b.dataset.s}&room=${room}`,'POST')}});
 $('away').onclick=()=>ask('/do',`&away=${S&&S.away?0:1}`,'POST');$('pc').onclick=()=>ask('/do','&pc=back','POST');
+// the way to STROBOCOP on the PC comes with the link and is remembered on this phone
+let pc=new URLSearchParams(location.hash.slice(1)).get('pc');try{if(pc)localStorage.pc=pc;else pc=localStorage.pc}catch(e){}
+if(/^http:\/\/[\d.]+:\d+\/\?k=/.test(pc||'')){$('all').href=pc;$('all').hidden=false}
 ask('/state');setInterval(()=>document.hidden||busy||ask('/state'),3000);
 </script></html>

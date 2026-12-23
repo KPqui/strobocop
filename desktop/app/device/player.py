@@ -198,6 +198,7 @@ class Player:
         self.lamps = conf["lamps"]
         self.plan, self.sun = Plan(), Plan("sundown.txt")
         self.away = read("away.flag") is not None                   # VACATION instead of SUNDOWN
+        self.tonight = self.moved(read("tonight.txt", "")) or (0, 0, 0, 0)
         self.rooms = []
         for l in self.lamps:
             if l.get("room") not in self.rooms:
@@ -238,9 +239,24 @@ class Player:
             return True
         return False
 
+    def moved(self, text):
+        """"<from> <usual> <bed> <usual bed>" from tonight() in export.py as numbers, None = nonsense."""
+        try:
+            a, b, c, d = x = tuple([int(v) for v in text.split()])
+        except ValueError:
+            return None
+        return x if not any(x) or a < c and b < d else None
+
+    def evening(self, now):
+        """Where in the usual evening we are, if bedtime was moved for tonight."""
+        a, b, c, d = self.tonight
+        if not a <= now < c + 3 * 3600:
+            return now
+        return b + (now - a) * (d - b) // (c - a) if now < c else d + now - c
+
     def wanted(self, now):
         """[light] of every lamp now."""
-        plan = self.plan.at(now) if self.away else self.sun.at(now)
+        plan = self.plan.at(now) if self.away else self.sun.at(self.evening(now))
         out = []
         for i in range(len(self.lamps)):
             level, name, t = self.own.get(i, (0, None, 0))
@@ -527,6 +543,14 @@ class Player:
     async def pause(self, s):
         for _ in range(s * 10):
             word, up = self.hw.heard_pc(), self.hw.uptime()
+            if word and word.startswith(b"tonight "):
+                key, _, text = word[8:].partition(b" ")
+                x = self.moved(text.decode()) if key == (self.conf.get("key") or " ").encode() else None      # only from our PC
+                if x and x != self.tonight:
+                    self.tonight = x
+                    write("tonight.txt", text.decode())
+            if word == b"strobocop" and not self.pc_here() and any([o[1] != "keep" for o in self.own.values()]):
+                self.took = True               # the PC was just switched on: rooms set by hand stay as they are
             if word == b"yours keep" and self.took and self.pc is not None:
                 for i in range(len(self.lamps)):               # STROBOCOP showed a scene: the other rooms stay as they are
                     self.own.setdefault(i, (0, "keep", self.hw.now()))

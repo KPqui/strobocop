@@ -88,6 +88,7 @@ over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
   Sundown after 12 h. WiZ lamps are all told at the same moment; Bluetooth lamps one after the other.
 - **With STROBOCOP running on the PC** whoever touches the lights last has them: a tap on the phone page takes the lamps, a change in
   STROBOCOP takes them back. When STROBOCOP quits, the board goes on at once; after a crash or power cut of the PC, after about 45 s.
+  A bedtime moved for tonight in STROBOCOP counts on the board too. Rooms set by hand on the phone page stay when the PC is switched on.
 - **Without the router** it goes on by itself with the Bluetooth lamps. WiZ lamps and the phone page need the Wi-Fi.
 - Shows to the music stay on the PC.
 - Time comes from Wi-Fi, or from the board's battery clock if it has one. With neither, evenings shift by as long as the power was gone.

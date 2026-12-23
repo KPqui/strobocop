@@ -54,6 +54,16 @@ def sundown_lines(state, first, days):
     return out
 
 
+def tonight(sl, now):
+    """A bedtime moved for tonight, for the device: (from, usual, bed, usual bed) in unix time. What the usual evening shows
+    between "usual" and "usual bed" is played between "from" and "bed". All 0 = not moved."""
+    t = E.sundown_times(sl, time.localtime(now))
+    if t["bed"] == t["base_bed"] and not t["au"]:
+        return 0, 0, 0, 0
+    usual = t["sunset"] + t["au"] * (t["base_bed"] - t["sunset"])
+    return tuple(round(now + (h - t["now"]) * 3600) for h in (t["ah"], usual, t["bed"], t["base_bed"]))
+
+
 def plan_lines(fixtures, state, first, days):
     """["<unix time> <lamp number> <level>"], sorted: the evenings of `days` days from `first`, each with its morning."""
     ls, _ = lamps(fixtures)

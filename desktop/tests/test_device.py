@@ -74,6 +74,30 @@ def test_a_week_with_power_cuts(tmp_path, wifi, battery, seed, away):
         assert r["wrong_pct"] < 3 and r["day_on_min"] < 60
 
 
+@pytest.mark.parametrize("at,mins", [((15, 0), 60), ((21, 30), 120), ((22, 0), -90), ((0, 10), 60), ((3, 0), 30)])
+def test_a_bedtime_moved_for_tonight_counts_on_the_device(tmp_path, monkeypatch, at, mins):
+    """The device shows the same light as the PC until the next day, and the usual evening after that."""
+    (tmp_path / "sundown.txt").write_text("\n".join(export.sundown_lines({}, FIRST, 3)) + "\n")
+    eng = E.Engine(FX[:1], {}, E.default_state())
+    sl = eng.state["sleep"]
+    now = int(time.mktime((2027, 1, 10 + (at[0] < 6), *at, 0, 0, 0, -1)))
+    real = E.sundown_times
+    monkeypatch.setattr(E, "sundown_times", lambda s, lt=None: real(s, lt or time.localtime(now)))
+    eng.bed_shift(mins)
+    p = player.Player({"made": 0, "lamps": export.lamps(FX[:1])[0]}, None)
+    p.sun = player.Plan(str(tmp_path / "sundown.txt"))
+    p.tonight = p.moved(" ".join(map(str, export.tonight(sl, now))))
+    assert p.tonight[3] - p.tonight[2] and export.tonight(sl, now + 86400) == (0, 0, 0, 0)
+    seen = 0
+    for t in range(now, now + 40 * 3600, 300):
+        rgb, lv, phase = E.sundown_level(sl, time.localtime(t))
+        level, col = p.wanted(t)[0]
+        seen += level > 0
+        off = max(abs(a - b) for a, b in zip(col, rgb)) if level > 2 and lv > 2 else 0
+        assert abs(level - lv) < 9 and off < 30, (time.ctime(t), phase, (level, col), (lv, rgb))
+    assert seen > 100
+
+
 # ---- the installer, without a device -----------------------------------------
 import setup_device as SD  # noqa: E402
 
@@ -277,6 +301,14 @@ def test_phone_page(tmp_path):
         assert (tmp_path / "told.txt").read_text() == "take" and (tmp_path / "shown.json").stat().st_mtime_ns == old   # not before the PC agrees
         (tmp_path / "pc").write_text("yours")
         until(lambda x: (tmp_path / "shown.json").stat().st_mtime_ns != old, 6)
+        tell = lambda x: ((tmp_path / "pc").write_text(x), time.sleep(0.6))
+        x = f"{now - 60} {now + 1000} {now + 5000} {now + 6000}"
+        for bad in ("tonight WRONG " + x, "tonight KEY 1 2 3", "tonight KEY 9 9 9 9"):          # not our PC, or nonsense
+            tell(bad)
+            assert not (tmp_path / "tonight.txt").exists()
+        tell("tonight KEY " + x)
+        assert (tmp_path / "tonight.txt").read_text() == x                                      # kept over a restart
+        tell("tonight KEY 0 0 0 0")
         ask("POST", "/do?k=KEY&set=red")
         until(lambda x: colour(x["k1"]) == [255, 0, 0], 6)
         (tmp_path / "pc").write_text("strobocop")                                               # the PC again, showing a scene
@@ -298,6 +330,13 @@ def test_phone_page(tmp_path):
         (tmp_path / "pc").write_text("bye")                                                     # the PC quits: ours at once, no 45 s in the dark
         time.sleep(0.5)
         assert not json.loads(ask("GET", "/state?k=KEY")[1])["pc"]
+        ask("POST", "/do?k=KEY&room=1&set=blue")
+        tell("strobocop")                                                                       # the PC is switched on: a room set by hand stays
+        s = json.loads(ask("GET", "/state?k=KEY")[1])
+        assert s["took"] and s["rooms"][1]["set"] == "blue" and (tmp_path / "told.txt").read_text() == "take"
+        ask("POST", "/do?k=KEY&room=1&set=auto")
+        tell("mine")
+        tell("bye")
         until(lambda x: colour(x["m1"]) == [255, 150, 60] and colour(x["k1"]) == [255, 150, 60], 4)
         (tmp_path / "pc").unlink()
         time.sleep(0.3)

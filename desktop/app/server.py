@@ -586,11 +586,13 @@ async def fade_and_exit():
     staying on whatever they showed last. The saved ON/OFF state is kept as it was.
     With the M5Stack there (it says so every minute) the lamps stay lit and go straight over to it."""
     if time.monotonic() - BOARD["seen"] < 150:
+        moved = board_tonight()
         try:
             if not BOARD["has"]:
                 await asyncio.wait_for(DRIVER.stop(), 9)
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
                 for _ in range(3):                      # a lost message only costs the usual 45 s
+                    so.sendto(moved, (BOARD["ip"], 38777))
                     so.sendto(b"bye", (BOARD["ip"], 38777))
                     await asyncio.sleep(0.1)
             save_state()
@@ -955,6 +957,8 @@ async def ws_handler(request):
                 ENGINE.bed_now(m.get("minutes"))
             elif op == "bed_shift":                   # LATER / EARLIER TONIGHT
                 ENGINE.bed_shift(float(m.get("minutes") or 0), bool(m.get("reset")))
+                if BOARD["out"] and BOARD["ip"]:
+                    BOARD["out"].sendto(board_tonight(), (BOARD["ip"], 38777))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "house":                       # PLAY page: la-ola, spin crescendo, cosy roulette
@@ -1587,6 +1591,16 @@ async def board_turn(has):
             logt("the lamps went to the M5Stack" if has else "the lamps are back on the PC")
 
 
+def board_tonight():
+    """What the device must know about a bedtime moved for tonight: its evenings were worked out long before."""
+    from device import export
+    try:
+        key = json.loads((DATA / "device.json").read_text())["key"]
+    except (OSError, ValueError, KeyError):
+        return b""                             # the device ignores it
+    return " ".join(map(str, ("tonight", key, *export.tonight(ENGINE.state["sleep"], time.time())))).encode()
+
+
 async def board_update(ip):
     """A new version, new lamps or a changed SUNDOWN go to the stand-alone device over Wi-Fi: once nothing has changed
     for a minute, and never during a show."""
@@ -1621,6 +1635,7 @@ class BoardEar(asyncio.DatagramProtocol):
         if data in (b"here " + key, b"take " + key, b"grab " + key, b"back " + key):
             BOARD["ip"], BOARD["seen"] = addr[0], time.monotonic()
         if data == b"here " + key:
+            self.out.sendto(board_tonight(), addr)
             asyncio.ensure_future(board_update(addr[0]))
         if data.startswith(b"grab"):
             BOARD.pop("mine", None)                        # a new tap on the phone beats an older one here
@@ -1635,6 +1650,7 @@ class BoardEar(asyncio.DatagramProtocol):
         sundown = st.get("mode") == "mood" and st["sleep"].get("auto")
         await board_turn(has)
         if has:
+            self.out.sendto(board_tonight(), addr)
             self.out.sendto(b"yours" if sundown else b"yours keep", addr)
 
 

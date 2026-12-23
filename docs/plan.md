@@ -2,7 +2,7 @@
 
 Shared notes for anyone working on StroboCop. Decisions with reasons live in decisions.md.
 
-## Where it stands (0.50)
+## Where it stands (0.50.1)
 - BASIC pages in the brass look: HOME, PLAY, MUSIC. ADVANCED (old full controls) and SETUP sit beside them.
 - HOME: whole flat and rooms on/off; a closed room is just its switch, an opened room shows lamps, quick lights,
   ROOM SETUPS (which lamps are on, found by lamp-name words: bedroom couch reading / bed reading, kitchen reading /

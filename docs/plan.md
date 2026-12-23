@@ -47,3 +47,20 @@ Data: the PC works out a year of evenings and copies them over USB; hand-set roo
 Order: 1. vacation on real lamps, 2. Sundown, 3. phone page and taking turns with the PC. All written; the first setup and the phone page
 ran on a real board. New board features arrive over Wi-Fi (device/update.py); device/main.py is the one file that never changes that way.
 Can fail: Bluetooth range (one board may not reach every room), memory of small boards, time after a power cut without Wi-Fi.
+
+## Light follows me (plan, waiting for a yes)
+Goal: in dim light (late Sundown) the rooms and the corridor somebody walks through get softly a little brighter, then settle back.
+Screen: one switch, "Light follows me", in the Tonight panel on HOME. Off by default. No new page.
+Light: same colour, a little brighter as the eye sees it, up in about 2 s, down in about 20 s. Only while Sundown is below about a third.
+It only ever adds light: a missed or wrong signal never leaves anybody in the dark. After lights out it stays dark.
+Rooms set by hand, scenes, shows and vacation are left alone. On the PC first, then the ESP32 board.
+Data: who moved where is kept in memory only, never saved or logged.
+Reuse: motion.py (the logic) and motion_probe.py (the walking test) on lab-motion-and-scenes, both only tried on simulated people.
+Can fail, all unmeasured:
+- WiZ motion sensors [pause for 30 minutes after a manual change by default](https://www.home-assistant.io/integrations/wiz/), and we
+  talk to the lamps all the time. If SpaceSense does the same, it never reports anything while StroboCop runs.
+- SpaceSense [reports only through its own light action](https://www.home-assistant.io/integrations/wiz/), which could flash against ours.
+- It needs [two WiZ lamps in a room, 2 m apart](https://www.wizconnected.com/en-au/explore-wiz/spacesense): the corridor has too few.
+  Way around: judge the corridor from the rooms beside it, or one small motion sensor there.
+Order: 1. walking test, also with StroboCop holding the lamps (the test must learn that), 2. pick SpaceSense, the lamps' own Wi-Fi strength
+or a sensor from what it shows, 3. build switch and light on the PC, 4. the board.

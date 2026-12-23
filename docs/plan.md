@@ -2,7 +2,7 @@
 
 Shared notes for anyone working on StroboCop. Decisions with reasons live in decisions.md.
 
-## Where it stands (0.50.1)
+## Where it stands (0.51)
 - BASIC pages in the brass look: HOME, PLAY, MUSIC. ADVANCED (old full controls) and SETUP sit beside them.
 - HOME: whole flat and rooms on/off; a closed room is just its switch, an opened room shows lamps, quick lights,
   ROOM SETUPS (which lamps are on, found by lamp-name words: bedroom couch reading / bed reading, kitchen reading /
@@ -35,9 +35,13 @@ BASIC should feel like an easy-mode lighting director: lots happening, few simpl
 Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shadow world".
 
 ## Later
+- Board page as the everyday home: still without bedtime for good (only tonight), room setups, moods and single lamps.
+  The link holds the board's address: the router should always give it the same one.
 - Scenes that merge with Sundown (scene colours, Sundown's dimming and bedtime).
 - More house effects; cosy spots finer than a room (needs the lamp map).
 - Wall tablet in the hallway (with its mic) as the home control panel.
+- Motion light (lab): device/motion.py works out the whole flat from the lamps' own sensing, tests/motion_lab.py compares ways on
+  simulated people. Next: a walking test with real lamps (MotionTest.bat), then wire it into player.py.
 - Lamp map (SETUP, PC): where each lamp hangs in each room, listening spots with a facing direction, and which rooms play together.
 
 ## ESP32 board: the everyday light without the PC (desktop/app/device)

@@ -438,6 +438,14 @@ def test_taking_turns_with_the_m5stack(start, monkeypatch):
         server.ENGINE.bed_shift(60)                                 # a bedtime moved for tonight is told before it takes over
         await hears(b"grab KEY")
         assert moved[-1] != b"tonight KEY 0 0 0 0"
+        x = moved[-1].split()[2:]
+        await hears(b"bed 0 0 0 0 KEY")                             # moved back on the phone page, and moved again
+        assert moved[-1] == b"tonight KEY 0 0 0 0" and "tonight" not in server.ENGINE.state["sleep"]
+        for bad in (b"bed " + b" ".join(x) + b" WRONG", b"bed 1 2 KEY", b"bed a b c d KEY"):
+            await hears(bad)
+        assert "tonight" not in server.ENGINE.state["sleep"]
+        await hears(b"bed " + b" ".join(x) + b" KEY")
+        assert server.ENGINE.state["sleep"]["tonight"]
     asyncio.run(go())
 
 

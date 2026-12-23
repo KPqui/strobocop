@@ -12,6 +12,7 @@ Whoever touches the lights last has them: a tap on the page takes them, a tap in
 import asyncio
 import hashlib
 import json
+import math
 import os
 import time
 
@@ -29,6 +30,8 @@ COLOURS = {"warm": WARM, "white": (255, 214, 170), "red": (255, 0, 0), "pink": (
 TV = (1, 1, 1)            # a lamp with this colour plays TV: a new picture every few seconds
 SHOTS = ((30, (150, 175, 255)), (14, (120, 150, 255)), (48, (190, 205, 255)), (24, (255, 190, 130)), (40, (150, 175, 255)),
          (18, (255, 120, 80)), (34, (140, 220, 170)))
+SCENES = {"cosy": (55, (255, 146, 39)), "daylight": (100, (255, 219, 186)), "moonlight": (28, (61, 91, 255)),
+          "velvet": (24, (255, 23, 84))}                               # as on HOME in STROBOCOP (a test compares them)
 STEP = 30                 # s: in an effect every lamp moves on to the next colour this often
 EFFECTS = {"embers": ((255, 60, 0), (255, 110, 20), (200, 16, 0)), "sea": ((0, 60, 255), (0, 200, 180), (0, 20, 200)),
            "night": ((122, 0, 255), (255, 0, 96), (0, 60, 255))}
@@ -168,6 +171,24 @@ class Plan:
                     self.state[i] = (lv, tuple(rgb) if len(rgb) == 3 else WARM) if lv else OFF
                 self.pos += len(line)
 
+    def evening(self, t):
+        """(first light, lights out) of the evening at t: until 4 h after lights out it is still the last one."""
+        on = None
+        with open(self.name) as f:
+            f.seek(self.find(t - 86400))
+            for line in f:
+                try:
+                    a, _, lv = [int(x) for x in line.split()[:3]]
+                except ValueError:
+                    continue
+                if lv and on is None:
+                    on = a
+                elif not lv:
+                    if on is not None and a > t - 4 * 3600:
+                        return on, a
+                    on = None
+        return None
+
     def find(self, t):
         """Position of a line shortly before unix time t (halving the file, so a restart doesn't read a year)."""
         with open(self.name) as f:
@@ -199,11 +220,15 @@ class Player:
         self.plan, self.sun = Plan(), Plan("sundown.txt")
         self.away = read("away.flag") is not None                   # VACATION instead of SUNDOWN
         self.tonight = self.moved(read("tonight.txt", "")) or (0, 0, 0, 0)
+        self.untold = False                    # tonight was moved here and the PC doesn't know yet
+        self.night = None                      # (first light, lights out) of the usual evening
         self.rooms = []
         for l in self.lamps:
             if l.get("room") not in self.rooms:
                 self.rooms.append(l.get("room"))
         self.own = {}                          # lamp number -> (level, colour or effect name, when): set by hand
+        self.timer = {}                        # lamp number -> (from, seconds, light at that moment): fades to off
+        self.breath = set()                    # lamps whose light breathes softly
         self.fresh = set()                     # lamps somebody is waiting for
         self.taps = 0
         self.pc = None                         # when STROBOCOP on the PC was last heard
@@ -254,11 +279,60 @@ class Player:
             return now
         return b + (now - a) * (d - b) // (c - a) if now < c else d + now - c
 
+    def usual(self, u):
+        """(first light, lights out) of the usual evening at u, None = no evenings left."""
+        if not self.night or not self.night[1] - 72000 < u < self.night[1] + 14400:
+            try:
+                self.night = self.sun.evening(u)
+            except OSError:
+                self.night = None
+        return self.night
+
+    def off_at(self, now):
+        """When the lights go out tonight and when they usually do."""
+        night = self.usual(self.evening(now))
+        if not night:
+            return None
+        a, b, c, d = self.tonight
+        off = night[1]
+        if now < c + 3 * 3600 and b < off + 3600 and d > night[0]:       # moved, and it is this evening
+            return (a + (off - b) * (c - a) // (d - b) if off < d else c + off - d), off
+        return off, off
+
+    def shift(self, mins, now):
+        """LATER / EARLIER TONIGHT, as bed_shift in engine.py: from now on the evening is stretched to the new end.
+        0 = back to the usual one."""
+        ends = self.off_at(now)
+        if not ends:
+            return
+        (on, usual), u = self.usual(self.evening(now)), self.evening(now)
+        off = max(usual - 3 * 3600, min(usual + 6 * 3600, ends[0] + mins * 60 if mins else usual), now + 900)
+        a, b = (now, u) if u > on else (on, on)
+        if u >= usual:                         # already dark: back to the deep late colours
+            if mins <= 0:
+                return
+            b, off = usual - 2700, max(off, now + 1800)
+        self.tonight = (0, 0, 0, 0) if b == on and off == usual else (a, b, off, usual)
+        write("tonight.txt", " ".join([str(x) for x in self.tonight]))
+        self.untold = True
+        self.tell_tonight()
+
+    def tell_tonight(self):
+        self.hw.tell_pc("bed %d %d %d %d" % self.tonight)
+
     def wanted(self, now):
         """[light] of every lamp now."""
         plan = self.plan.at(now) if self.away else self.sun.at(self.evening(now))
         out = []
         for i in range(len(self.lamps)):
+            if i in self.timer:
+                t, secs, (level, rgb) = self.timer[i]
+                left = 1 - (now - t) / secs
+                if 0 < left <= 1:
+                    out.append((max(1, round(level * left)), rgb))
+                    continue
+                del self.timer[i]
+                self.own[i] = (0, "warm", now)
             level, name, t = self.own.get(i, (0, None, 0))
             if name and not 0 <= now - t < HOLD:
                 del self.own[i]
@@ -272,7 +346,9 @@ class Player:
                 out.append(OFF)
             else:
                 fx = EFFECTS.get(name)
-                out.append((level, fx[(now // STEP + i) % len(fx)] if fx else COLOURS.get(name) or full_strength(name)))
+                if i in self.breath:           # up and down by a seventh in 14 s, every lamp a little later than the one before
+                    level = max(1, min(100, round(level * (1 + 0.14 * math.sin(now * 0.449 + i * 0.8)))))
+                out.append((level, fx[(now // STEP + i) % len(fx)] if fx else COLOURS.get(name) or name in SCENES and SCENES[name][1] or full_strength(name)))
         return out
 
     def due(self, now):
@@ -338,7 +414,7 @@ class Player:
         self.pc = self.hw.uptime()
         self.told, self.fails = {}, {}
         if not self.took:
-            self.own = {}
+            self.own, self.timer, self.breath = {}, {}, set()
 
     def do(self, a):
         """One tap on the page. room = number or nothing for all; set = auto, off, a level, a colour or an effect."""
@@ -348,6 +424,10 @@ class Player:
             if not self.took:
                 self.hw.tell_pc("back")
                 self.step_back()               # at once; if the PC is off after all, this runs out
+            return
+        if "bed" in a:
+            self.shift(int(a["bed"]), self.hw.now())
+            self.taps += 1
             return
         if self.pc_here() and not self.took:   # the tap takes the lamps; the PC answers "yours" in a moment
             self.took, self.said = True, self.hw.uptime()
@@ -360,18 +440,37 @@ class Player:
                 self.hw.remove("away.flag")
             self.own = {}
             what = "auto"
-        if len(what) == 6 and what not in EFFECTS:
+        if len(what) == 6 and what not in EFFECTS and what not in SCENES:
             full_strength(what)                # any colour from the circle; nonsense is refused here
         self.taps += 1
         room = self.rooms[int(a["room"])] if a.get("room") else None
         now = self.hw.now()
+        mins = int(a["timer"]) if "timer" in a else None
+        was = self.wanted(now)
         for i, l in enumerate(self.lamps):
             if room is not None and l.get("room") != room:
                 continue
             level, name, _ = self.own.get(i, (0, None, 0))
             name = None if name == "keep" else name
+            if mins is not None:
+                light = was[i] or (40, WARM)   # None: STROBOCOP left a light here that we don't know
+                self.timer.pop(i, None)
+                if mins and light[0]:
+                    self.timer[i] = (now, 60 * max(1, min(240, mins)), light)
+                continue
+            self.timer.pop(i, None)
+            if what == "breathe":
+                self.breath ^= {i}
+                continue
+            if what in SCENES:
+                self.own[i] = (SCENES[what][0], what, now)
+                self.fresh.add(i)
+                self.told.pop(i, None)
+                self.fails.pop(i, None)
+                continue
             if what == "auto":
                 self.own.pop(i, None)
+                self.breath.discard(i)
             elif what == "off":
                 self.own[i] = (0, name or "warm", now)
             elif what in COLOURS or what in EFFECTS or len(what) == 6:
@@ -391,8 +490,9 @@ class Player:
             ids = [i for i, l in enumerate(self.lamps) if l.get("room") == r]
             o = self.own.get(ids[0])
             rooms.append({"name": r, "light": want[ids[0]] or OFF, "set": o[1] if o else None,
-                          "miss": sum(i in self.fails for i in ids), "wait": sum(i in self.fresh for i in ids)})
-        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms}
+                          "miss": sum(i in self.fails for i in ids), "wait": sum(i in self.fresh for i in ids), "breathe": ids[0] in self.breath,
+                          "timer": max(0, round((self.timer[ids[0]][0] + self.timer[ids[0]][1] - self.hw.now()) / 60)) if ids[0] in self.timer else None})
+        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms, "bed": self.off_at(self.hw.now())}
 
     async def web(self, r, w):
         """The page for phones in the home Wi-Fi. Only with the key from the link."""
@@ -538,7 +638,7 @@ class Player:
                     if n != self.taps or not self.on or self.pc_here():
                         break
             self.show()
-            await self.pause(1 if self.away and TV in [x[1] for x in self.plan.state.values()] else 5)
+            await self.pause(2 if self.breath else 1 if self.away and TV in [x[1] for x in self.plan.state.values()] else 5)
 
     async def pause(self, s):
         for _ in range(s * 10):
@@ -546,10 +646,12 @@ class Player:
             if word and word.startswith(b"tonight "):
                 key, _, text = word[8:].partition(b" ")
                 x = self.moved(text.decode()) if key == (self.conf.get("key") or " ").encode() else None      # only from our PC
+                if x:
+                    self.untold = False        # the PC answers with what it made of ours
                 if x and x != self.tonight:
                     self.tonight = x
                     write("tonight.txt", text.decode())
-            if word == b"strobocop" and not self.pc_here() and any([o[1] != "keep" for o in self.own.values()]):
+            if word == b"strobocop" and not self.pc_here() and (self.timer or any([o[1] != "keep" for o in self.own.values()])):
                 self.took = True               # the PC was just switched on: rooms set by hand stay as they are
             if word == b"yours keep" and self.took and self.pc is not None:
                 for i in range(len(self.lamps)):               # STROBOCOP showed a scene: the other rooms stay as they are
@@ -560,6 +662,8 @@ class Player:
                     self.taps += 1
                 self.pc = None
             elif word in (b"strobocop", b"mine"):
+                if self.untold:
+                    self.tell_tonight()
                 self.took = self.took and word == b"strobocop"
                 self.step_back()
                 if up - self.news > 60:

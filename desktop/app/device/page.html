@@ -4,7 +4,7 @@ body{margin:0;background:#14161b;color:#f3ecdf;font:400 18px/1.3 system-ui,sans-
 h1{font-size:26px;font-weight:300;margin:0}h2{font-size:15px;font-weight:400;color:#b9b3a8;margin:0 0 8px}p{margin:0;color:#b9b3a8;min-height:24px;font-size:16px}
 .g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#rooms{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
 button{font:inherit;color:inherit;background:#2a2d34;border:0;border-radius:8px;min-height:50px;padding:6px;touch-action:manipulation}button:active{transform:translateY(2px)}
-:focus-visible{outline:3px solid #f3ecdf;outline-offset:2px}.on{background:#d8b483;color:#1b1510}#rooms i{display:block;height:6px;border-radius:3px;margin-top:6px;background:#000}.w{width:100%}[hidden]{display:none!important}a{display:grid;place-items:center;min-height:50px;color:#d8b483}
+:focus-visible{outline:3px solid #f3ecdf;outline-offset:2px}.on{background:#d8b483;color:#1b1510}#rooms i{display:block;height:6px;border-radius:3px;margin-top:6px;background:#000}.w{width:100%}[hidden]{display:none!important}a{display:grid;place-items:center;min-height:50px;color:#d8b483}.f{grid-template-columns:1fr 1fr}
 .row{display:flex;gap:12px;align-items:center}.row b{font-weight:400;min-width:52px;text-align:right}
 input{flex:1;min-width:0;height:44px;margin:0;-webkit-appearance:none;appearance:none;background:none}input::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#3a3126,#ffdca8)}input::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#3a3126,#ffdca8)}
 input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;touch-action:pan-y;width:36px;height:36px;margin-top:-14px;border-radius:50%;border:5px solid #14161b;background:#f3ecdf}input::-moz-range-thumb{pointer-events:auto;width:26px;height:26px;border-radius:50%;border:5px solid #14161b;background:#f3ecdf}
@@ -17,6 +17,9 @@ input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;touch-ac
 <section><h2>Brightness</h2><div class="row"><button data-s="off" style="min-width:64px">Off</button><input type="range" id="lv" min="1" max="100" aria-label="Brightness"><b id="lvV"></b></div></section>
 <section><h2>Colour</h2><div id="wheel" role="img" aria-label="Colour circle: tap a colour"><div id="dot" hidden></div></div>
 <div class="g" style="margin-top:12px"><button data-s="warm">Warm</button><button data-s="white">White</button><button data-s="full">Full white</button></div></section>
+<section><h2>Scenes</h2><div class="g f"><button data-s="cosy">Cosy</button><button data-s="daylight">Daylight</button><button data-s="moonlight">Moonlight</button><button data-s="velvet">Velvet</button></div><button class="w" id="br" style="margin-top:8px" aria-pressed="false">Let it breathe</button></section>
+<section id="bed" hidden><h2>Sundown: lights out tonight</h2><div class="row"><button data-b="-30" aria-label="30 minutes earlier tonight" style="min-width:64px">−</button><b id="bedT" style="flex:1;text-align:center;font-size:26px" role="status"></b><button data-b="30" aria-label="30 minutes later tonight" style="min-width:64px">+</button></div><button class="w" id="bedR" data-b="0" style="margin-top:8px" hidden></button></section>
+<section><h2 id="tH">Fade out slowly</h2><div class="g"><button data-t="30">30 min</button><button data-t="60">1 hour</button><button data-t="0">Stop timer</button></div></section>
 <section><h2>Slow colour change</h2><div class="g"><button data-s="embers">Embers</button><button data-s="sea">Sea</button><button data-s="night">Night</button></div></section>
 <button class="w" data-s="auto" id="auto">Back to Sundown</button><button class="w" id="away" aria-pressed="false">Vacation lights</button><button class="w" id="pc" hidden>Give the lights back to the PC</button><a id="all" hidden>All controls (the PC must be on)</a></main>
 <script>
@@ -39,9 +42,13 @@ if(R.childElementCount!=names.length)R.replaceChildren(...names.map(([v,n])=>{co
 const sel=S.rooms.filter((r,i)=>room===''||String(i)===room),set=sel.every(r=>r.set===sel[0].set)?sel[0].set:null,[l,c]=sel[0].light,wait=sel.reduce((a,r)=>a+r.wait,0),miss=S.rooms.reduce((a,r)=>a+r.miss,0);
 document.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',b.dataset.s=='off'?set&&!l&&set!='keep':b.dataset.s===(set||(S.away||sel.some(r=>r.set)?'':'auto'))));
 if(Date.now()>hold&&!drag&&!$('lv').matches(':active')){$('lv').value=l||1;$('lvV').textContent=l?l+'%':'off';l?place(c):$('dot').hidden=true}
+const tm=sel.map(r=>r.timer).filter(x=>x!=null);$('tH').textContent=tm.length?`Fading out, off in ${Math.max(...tm)} min`:'Fade out slowly';const br=sel.every(r=>r.breathe);$('br').className=br?'w on':'w';$('br').setAttribute('aria-pressed',br);$('br').disabled=!sel.some(r=>r.set&&r.set!='keep');$('br').style.opacity=$('br').disabled?.4:1;
+const hm=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});$('bed').hidden=S.away||!S.bed;if(S.bed){$('bedT').textContent=hm(S.bed[0]);$('bedR').hidden=S.bed[0]==S.bed[1];$('bedR').textContent='Only tonight. Back to the usual '+hm(S.bed[1])}
 $('auto').textContent=S.away?'Back to vacation lights':'Back to Sundown';$('away').textContent=S.away?'Turn vacation lights off':'Turn vacation lights on';$('away').setAttribute('aria-pressed',S.away);$('pc').hidden=!S.took;
 $('say').textContent=S.pc?S.took?'Taking the lights from the PC ...':'StroboCop on the PC has the lights. Tap anything here to take over.':miss&&!wait?`${miss} lamp${miss>1?'s do':' does'} not answer.`:S.on?'':'Switched off at the box. Any button turns it on.'}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(b){hold=0;ask('/do',`&set=${b.dataset.s}&room=${room}`,'POST')}});
+$('br').onclick=()=>ask('/do',`&set=breathe&room=${room}`,'POST');document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>ask('/do',`&timer=${b.dataset.t}&room=${room}`,'POST'));
+document.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>ask('/do',`&bed=${b.dataset.b}`,'POST'));
 $('away').onclick=()=>ask('/do',`&away=${S&&S.away?0:1}`,'POST');$('pc').onclick=()=>ask('/do','&pc=back','POST');
 // the way to STROBOCOP on the PC comes with the link and is remembered on this phone
 let pc=new URLSearchParams(location.hash.slice(1)).get('pc');try{if(pc)localStorage.pc=pc;else pc=localStorage.pc}catch(e){}

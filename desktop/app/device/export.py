@@ -64,6 +64,20 @@ def tonight(sl, now):
     return tuple(round(now + (h - t["now"]) * 3600) for h in (t["ah"], usual, t["bed"], t["base_bed"]))
 
 
+def moved_there(sl, now, a, b, c, d):
+    """The other way round: tonight was moved on the device's page. Changes the "sleep" settings."""
+    t = E.sundown_times(sl, time.localtime(now))
+    ss, bed = t["sunset"], t["base_bed"]
+    sl.pop("tonight", None)
+    if a < c and b < d and abs(c - d) < 8 * 3600 and abs(a - now) < 86400:
+        hour = lambda x: t["now"] + (x - now) / 3600
+        ah, au = (hour(a), min(0.99, (hour(b) - ss) / (bed - ss))) if hour(b) > ss else (ss, 0.0)     # before sunset the curve has not begun
+        new = max(bed + (c - d) / 3600, ah + 0.1)                             # lights out moved by this much, so bedtime too
+        sl["tonight"] = {"day": t["day"], "bed": round(new, 4), "ah": round(ah, 4), "au": round(au, 4)}
+        if new > t["now"]:
+            sl["asleep"] = sl["done"] = False
+
+
 def plan_lines(fixtures, state, first, days):
     """["<unix time> <lamp number> <level>"], sorted: the evenings of `days` days from `first`, each with its morning."""
     ls, _ = lamps(fixtures)

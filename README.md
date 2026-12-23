@@ -84,11 +84,13 @@ over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
 - **Updates:** while STROBOCOP runs, new versions, lamps and SUNDOWN changes reach the board by themselves within a few minutes, never
   during a show. Every file is signed with a secret that was written over USB. A version that doesn't run is taken back after three tries.
 - **Phone page** (home Wi-Fi only, needs the key from the link; PLAY > Away shows the link by number): pick a room or all, then
-  brightness, any colour from a circle, white, slow colour change, back to Sundown, or vacation lights. A room set by hand returns to
+  brightness, any colour from a circle, white, scenes, slow colour change, a sleep timer, lights out earlier or later tonight, back to
+  Sundown, or vacation lights. It is what the phone link and its QR code open, and it needs no PC; "All controls" leads to STROBOCOP
+  while the PC is on. A link saved before 0.51 goes through the PC: scan the QR code once more. A room set by hand returns to
   Sundown after 12 h. WiZ lamps are all told at the same moment; Bluetooth lamps one after the other.
 - **With STROBOCOP running on the PC** whoever touches the lights last has them: a tap on the phone page takes the lamps, a change in
   STROBOCOP takes them back. When STROBOCOP quits, the board goes on at once; after a crash or power cut of the PC, after about 45 s.
-  A bedtime moved for tonight in STROBOCOP counts on the board too. Rooms set by hand on the phone page stay when the PC is switched on.
+  A bedtime moved for tonight, there or here, counts on both. Rooms set by hand on the phone page stay when the PC is switched on.
 - **Without the router** it goes on by itself with the Bluetooth lamps. WiZ lamps and the phone page need the Wi-Fi.
 - Shows to the music stay on the PC.
 - Time comes from Wi-Fi, or from the board's battery clock if it has one. With neither, evenings shift by as long as the power was gone.
@@ -106,7 +108,8 @@ over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
 
 ## App window
 
-STROBOCOP opens in its own window (Edge or Chrome in app mode, no tabs or address bar). Closing the window quits STROBOCOP.
+STROBOCOP opens in its own window (Edge or Chrome in app mode, no tabs or address bar). Closing the window leaves it
+running in the background; the icon next to the clock opens it again or quits it.
 
 ## RAVE
 

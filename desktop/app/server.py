@@ -1646,6 +1646,16 @@ class BoardEar(asyncio.DatagramProtocol):
         if data == b"here " + key:
             self.out.sendto(board_tonight(), addr)
             asyncio.ensure_future(board_update(addr[0]))
+        if data.startswith(b"bed ") and data.endswith(b" " + key):       # bedtime moved for tonight on the phone page
+            from device import export
+            try:
+                a, b, c, d = map(int, data.split()[1:-1])
+            except ValueError:
+                return
+            export.moved_there(ENGINE.state["sleep"], time.time(), a, b, c, d)
+            _dirty["t"] = time.monotonic()
+            self.out.sendto(board_tonight(), addr)
+            asyncio.ensure_future(broadcast({"type": "state", "state": ENGINE.state}))
         if data.startswith(b"grab"):
             BOARD.pop("mine", None)                        # a new tap on the phone beats an older one here
         if data in (b"take " + key, b"grab " + key, b"back " + key):

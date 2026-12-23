@@ -98,6 +98,37 @@ def test_a_bedtime_moved_for_tonight_counts_on_the_device(tmp_path, monkeypatch,
     assert seen > 100
 
 
+@pytest.mark.parametrize("at,mins", [((13, 0), 60), ((18, 0), -60), ((21, 30), 120), ((23, 50), 30), ((1, 0), 30)])
+def test_lights_out_moved_on_the_phone_page(tmp_path, monkeypatch, at, mins):
+    """The device shows its own change, and the PC makes the same evening of it."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sundown.txt").write_text("\n".join(export.sundown_lines({}, FIRST - datetime.timedelta(days=2), 6)) + "\n")
+    told, now = [], int(time.mktime((2027, 1, 10 + (at[0] < 6), *at, 0, 0, 0, -1)))
+    hw = type("Hw", (), {"tell_pc": lambda self, x: told.append(x), "now": lambda self: now})()
+    p = player.Player({"made": 0, "lamps": export.lamps(FX[:1])[0]}, hw)
+    was, before = p.off_at(now), p.wanted(now)[0]
+    assert was[0] == was[1] and time.localtime(was[0])[2:4] == (11, 0)
+    p.do({"bed": str(mins)})
+    off = p.off_at(now)[0]
+    assert off == max(was[0] + mins * 60, now + 1800) if at[0] == 1 else off == was[0] + mins * 60
+    if at[0] != 1:
+        assert abs(p.wanted(now)[0][0] - before[0]) <= 1                       # no jump
+    assert p.wanted(off - 1200)[0][0] and not p.wanted(off + 120)[0][0]
+    sl = E.default_state()["sleep"]
+    export.moved_there(sl, now, *map(int, told[-1].split()[1:]))
+    for t in range(now, now + 14 * 3600, 300):
+        _, lv, phase = E.sundown_level(sl, time.localtime(t))
+        assert abs(p.wanted(t)[0][0] - lv) < (15 if phase == "FADING IN" else 9), time.ctime(t)     # the fade-in stretches a little too
+    p.tonight = p.moved(" ".join(map(str, export.tonight(sl, now))))           # and back again: still the same
+    assert abs(p.off_at(now)[0] - off) < 130
+    if at[0] != 1:
+        p.do({"bed": "0"})
+        assert p.off_at(now)[0] == max(was[1], now + 900)
+    p.do({"bed": "30"})
+    p.night = None
+    assert p.off_at(now + 2 * 86400)[0] - p.off_at(now + 2 * 86400)[1] == 0    # for one evening only
+
+
 # ---- the installer, without a device -----------------------------------------
 import setup_device as SD  # noqa: E402
 
@@ -468,3 +499,55 @@ def test_tv_plays_on_some_evenings(tmp_path):
     shots = [p.wanted(t + k)[n] for k in range(0, 120, 2)]
     assert len(set(shots)) >= 5 and all(player.wiz_params({}, x)["state"] for x in shots)
     assert all(player.wiz_params({"trim": 40}, (100, player.COLOURS["full"]))[k] == v for k, v in (("temp", 3600), ("dimming", 100)))
+
+
+def logic(start=1_800_000_000):
+    """The player's own logic without a network: time only moves when told to."""
+    class Hw:
+        t = start
+
+        def now(self):
+            return self.t
+
+        def uptime(self):
+            return self.t - start
+    p = player.Player({"made": 0, "key": "K", "lamps": export.lamps(TVS + [dict(TVS[0], id="k", room="kitchen", mac="00:11:22:33:66:01")])[0]}, Hw())
+    p.sun.at = lambda t: {0: (50, (255, 150, 60))}
+    return p
+
+
+def test_sleep_timer_fades_one_room_and_stays_off():
+    p = logic()
+    p.do({"set": "blue", "room": "1"})
+    p.do({"timer": "30", "room": "0"})
+    seen = []
+    for m in range(0, 31):
+        p.hw.t = 1_800_000_000 + 60 * m
+        seen.append(p.wanted(p.hw.t)[0][0])
+    assert seen[0] == 50 and seen[15] == 25 and seen[-1] == 0 and seen == sorted(seen, reverse=True)
+    assert p.wanted(p.hw.t)[3] == (60, (0, 60, 255))                    # the kitchen didn't notice
+    p.hw.t += 3 * 3600
+    assert p.wanted(p.hw.t)[0][0] == 0                                  # off is off, SUNDOWN doesn't bring it back tonight
+    p.hw.t += 10 * 3600
+    assert p.wanted(p.hw.t)[0][0] == 50                                 # but it does the next day
+    p.do({"timer": "60", "room": "0"})
+    p.do({"set": "warm", "room": "0"})
+    assert not p.timer                                                  # any tap on the room ends the timer
+    p.do({"timer": "30", "room": ""})
+    p.do({"timer": "0", "room": ""})
+    assert not p.timer and p.state()["rooms"][0]["timer"] is None
+
+
+def test_scenes_look_as_in_strobocop_and_breathe_softly():
+    for name, want in (("cosy", [c * 0.55 for c in E.kelvin_rgb(2200)]), ("daylight", E.kelvin_rgb(4500)),
+                       ("moonlight", [c * 0.28 for c in (0x3D, 0x5B, 0xFF)]), ("velvet", [c * 0.35 for c in (0xB0, 0x10, 0x3A)])):
+        level, rgb = player.SCENES[name]
+        assert [c * level / 100 for c in rgb] == pytest.approx(want, abs=3), name
+    p = logic()
+    p.do({"set": "cosy", "room": ""})
+    p.do({"set": "breathe", "room": "0"})
+    a = [p.wanted(p.hw.t + s)[0][0] for s in range(0, 60, 2)]
+    assert 45 <= min(a) < 50 and 60 < max(a) <= 63 and max(abs(x - y) for x, y in zip(a, a[1:])) <= 7
+    assert {p.wanted(p.hw.t + s)[3][0] for s in range(0, 60, 2)} == {55}
+    p.do({"set": "auto", "room": ""})
+    assert not p.breath

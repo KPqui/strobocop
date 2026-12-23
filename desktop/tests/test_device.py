@@ -622,3 +622,20 @@ def test_vacation_says_when_and_survives_the_pc(tmp_path, monkeypatch):
     assert not p.took and p.pc_here()
     hw.t += 60                                                                                  # and when it is off, VACATION goes on
     assert not p.pc_here() and p.away and p.wanted(int(hw.t))[0][0] == 70
+
+
+def test_whites_and_several_rooms(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sundown.txt").write_text("1 0 20 255 150 60\n")
+    fx = [dict(WIZ[0], id=r, name=r, room=r, mac="00112233445%d" % n, trim=30) for n, r in enumerate(("a", "b", "c"))]
+    p = player.Player({"made": 0, "key": "K", "lamps": export.lamps(fx)[0]}, SoftHw(1000))
+    p.do({"set": "k5600", "room": "0,2"})
+    p.do({"set": "80", "room": "0,2"})
+    w = p.wanted(1000)
+    assert [x[0] for x in w] == [80, 20, 80] and [r["k"] for r in p.state()["rooms"]] == [5600, 0, 5600]
+    assert player.wiz_params(p.lamps[0], w[0]) == {"state": True, "temp": 5600, "dimming": 82}      # not held down by the usual maximum
+    assert player.white("k3600") == player.COLOURS["full"] and player.white("k5000") == player.COLOURS["day"] and player.white("keep") is None
+    assert player.white("k99")[3] == 2200 and len(player.govee_packets(p.lamps[0], w[0])[1]) == 20
+    p.do({"set": "100"})                                                                            # a room that followed SUNDOWN can be fully bright too
+    assert player.wiz_params(p.lamps[1], p.wanted(1000)[1]) == {"state": True, "temp": 2700, "dimming": 100}
+    json.dumps(p.state())

@@ -8,22 +8,24 @@ button{font:inherit;color:inherit;background:#2a2d34;border:0;border-radius:8px;
 .row{display:flex;gap:12px;align-items:center}.row b{font-weight:400;min-width:52px;text-align:right}
 input{flex:1;min-width:0;height:44px;margin:0;-webkit-appearance:none;appearance:none;background:none}input::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#3a3126,#ffdca8)}input::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#3a3126,#ffdca8)}
 input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;touch-action:pan-y;width:36px;height:36px;margin-top:-14px;border-radius:50%;border:5px solid #14161b;background:#f3ecdf}input::-moz-range-thumb{pointer-events:auto;width:26px;height:26px;border-radius:50%;border:5px solid #14161b;background:#f3ecdf}
+#ct::-webkit-slider-runnable-track{background:linear-gradient(90deg,#ff932c,#ffc891,#fff,#cfe0ff)}#ct::-moz-range-track{background:linear-gradient(90deg,#ff932c,#ffc891,#fff,#cfe0ff)}
 @media(pointer:coarse){input{pointer-events:none}}
 #wheel{position:relative;width:min(260px,70vw);aspect-ratio:1;margin:0 auto;border-radius:50%;touch-action:pan-y;cursor:pointer;background:radial-gradient(closest-side,#fff,#fff0),conic-gradient(from 90deg,red,#ff0,lime,aqua,blue,#f0f,red)}
 #dot{position:absolute;width:40px;height:40px;margin:-20px;border-radius:50%;border:4px solid #14161b;box-shadow:0 0 0 3px #fff;touch-action:none;box-sizing:border-box;cursor:grab}
 </style>
 <main><h1>Lights</h1><p id="say" role="status"></p><p id="vac" role="status" style="background:#2a2d34;color:#f3ecdf;border-left:5px solid #d8b483;border-radius:8px;padding:10px 12px" hidden></p>
-<section><h2>Where</h2><div class="g" id="rooms"></div></section>
+<section><h2>Where (tap one or more)</h2><div class="g" id="rooms"></div></section>
 <section><h2>Brightness</h2><div class="row"><button data-s="off" style="min-width:64px">Off</button><input type="range" id="lv" min="1" max="100" aria-label="Brightness"><b id="lvV"></b></div><div class="g f" style="margin-top:8px"><button data-s="full">Full white</button><button data-s="day">Full daylight</button></div></section>
-<section><h2>Colour</h2><div id="wheel" role="img" aria-label="Colour circle: tap a colour"><div id="dot" hidden></div></div>
-<div class="g f" style="margin-top:12px"><button data-s="warm">Warm</button><button data-s="white">White</button></div></section>
+<section><div class="g f" style="margin-bottom:12px"><button id="mC">Colour</button><button id="mW">White</button></div>
+<div id="pW"><div class="row"><input type="range" id="ct" min="2200" max="6500" step="100" aria-label="Warm to cool white"><b id="ctV" style="min-width:64px"></b></div><div class="g" style="margin-top:8px"><button data-s="k2200">Candle</button><button data-s="k2700">Warm</button><button data-s="k4000">Neutral</button></div></div>
+<div id="pC"><div id="wheel" role="img" aria-label="Colour circle: tap a colour"><div id="dot" hidden></div></div></div></section>
 <section><h2>Scenes</h2><div class="g f"><button data-s="cosy">Cosy</button><button data-s="daylight">Daylight</button><button data-s="moonlight">Moonlight</button><button data-s="velvet">Velvet</button></div><button class="w" id="br" style="margin-top:8px" aria-pressed="false">Let it breathe</button></section>
 <section id="bed" hidden><h2>Sundown: lights out tonight</h2><div class="row"><button data-b="-30" aria-label="30 minutes earlier tonight" style="min-width:64px">−</button><b id="bedT" style="flex:1;text-align:center;font-size:26px" role="status"></b><button data-b="30" aria-label="30 minutes later tonight" style="min-width:64px">+</button></div><button class="w" id="bedR" data-b="0" style="margin-top:8px" hidden></button></section>
 <section><h2 id="tH">Fade out slowly</h2><div class="g"><button data-t="30">30 min</button><button data-t="60">1 hour</button><button data-t="0">Stop timer</button></div></section>
 <section><h2>Slow colour change</h2><div class="g"><button data-s="embers">Embers</button><button data-s="sea">Sea</button><button data-s="night">Night</button></div></section>
 <button class="w" data-s="auto" id="auto">Back to Sundown</button><button class="w" id="away" aria-pressed="false">Vacation lights</button><button class="w" id="pc" hidden>Give the lights back to the PC</button><a id="all" hidden>All controls (the PC must be on)</a></main>
 <script>
-const $=i=>document.getElementById(i),k=new URLSearchParams(location.search).get('k')||'';let room='',S=null,busy=false,next=null,hold=0;
+const $=i=>document.getElementById(i),k=new URLSearchParams(location.search).get('k')||'';let room='',mode='',S=null,busy=false,next=null,hold=0;
 // one request at a time, always the newest: a dragged slider never piles up
 async function ask(path,q='',m='GET'){if(busy){if(m=='POST')next=[path,q,m];return}busy=true;
 try{const r=await fetch(`${path}?k=${encodeURIComponent(k)}${q}`,{method:m,signal:AbortSignal.timeout(8000)});if(!r.ok)throw 0;S=await r.json();draw()}catch(e){$('say').textContent='No answer from the light box. Is this phone in the home Wi-Fi?'}
@@ -35,13 +37,16 @@ $('dot').hidden=false;$('dot').style.left=50+s*50*Math.cos(a)+'%';$('dot').style
 function pick(e){const b=$('wheel').getBoundingClientRect(),x=(e.clientX-b.left)/b.width*2-1,y=(e.clientY-b.top)/b.height*2-1,s=Math.min(1,Math.hypot(x,y)),h=(Math.atan2(y,x)*3/Math.PI+6)%6;
 const c=[0,4,2].map(q=>Math.round(255*(1-s+s*Math.min(1,Math.max(0,Math.abs((h+q)%6-3)-1)))));place(c);set(c.map(v=>v.toString(16).padStart(2,'0')).join(''))}
 $('wheel').onclick=pick;let drag=false;$('dot').onpointerdown=e=>{drag=true;$('dot').setPointerCapture(e.pointerId)};$('dot').onpointermove=e=>{if(drag)pick(e)};$('dot').onpointerup=$('dot').onpointercancel=()=>drag=false;$('dot').onclick=e=>e.stopPropagation();
+$('ct').oninput=e=>{$('ctV').textContent=e.target.value+' K';set('k'+e.target.value)};$('mC').onclick=()=>{mode='C';draw()};$('mW').onclick=()=>{mode='W';draw()};
 $('lv').oninput=e=>{$('lvV').textContent=e.target.value+'%';set(e.target.value)};
+const has=i=>room.split(',').includes(String(i));
 function draw(){const R=$('rooms'),names=[['','All'],...S.rooms.map((r,i)=>[String(i),r.name[0].toUpperCase()+r.name.slice(1)])];
-if(R.childElementCount!=names.length)R.replaceChildren(...names.map(([v,n])=>{const b=document.createElement('button');b.append(n,document.createElement('i'));b.onclick=()=>{room=v;hold=0;draw()};return b}));
-[...R.children].forEach((b,i)=>{const on=names[i][0]===room,r=S.rooms[i-1];b.className=on?'on':'';b.setAttribute('aria-pressed',on);b.lastChild.style.background=r?r.set=='keep'?'#555':rgb(...r.light):'none'});
-const sel=S.rooms.filter((r,i)=>room===''||String(i)===room),set=sel.every(r=>r.set===sel[0].set)?sel[0].set:null,[l,c]=sel[0].light,wait=sel.reduce((a,r)=>a+r.wait,0),miss=S.rooms.reduce((a,r)=>a+r.miss,0);
+if(R.childElementCount!=names.length)R.replaceChildren(...names.map(([v,n])=>{const b=document.createElement('button');b.append(n,document.createElement('i'));b.onclick=()=>{const q=new Set(v&&room?room.split(','):[]);if(v)q.delete(v)||q.add(v);room=q.size<S.rooms.length?[...q].sort().join():'';mode='';hold=0;draw()};return b}));
+[...R.children].forEach((b,i)=>{const on=i?has(names[i][0]):!room,r=S.rooms[i-1];b.className=on?'on':'';b.setAttribute('aria-pressed',on);b.lastChild.style.background=r?r.set=='keep'?'#555':rgb(...r.light):'none'});
+const sel=S.rooms.filter((r,i)=>room===''||has(i)),set=sel.every(r=>r.set===sel[0].set)?sel[0].set:null,[l,c]=sel[0].light,wait=sel.reduce((a,r)=>a+r.wait,0),miss=S.rooms.reduce((a,r)=>a+r.miss,0);
 document.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',b.dataset.s=='off'?set&&!l&&set!='keep':b.dataset.s===(set||(S.away||sel.some(r=>r.set)?'':'auto'))));
-if(Date.now()>hold&&!drag&&!$('lv').matches(':active')){$('lv').value=l||1;$('lvV').textContent=l?l+'%':'off';l?place(c):$('dot').hidden=true}
+if(Date.now()>hold&&!drag&&!$('lv').matches(':active')&&!$('ct').matches(':active')){$('lv').value=l||1;$('lvV').textContent=l?l+'%':'off';l?place(c):$('dot').hidden=true;$('ct').value=sel[0].k||2700;$('ctV').textContent=sel[0].k?sel[0].k+' K':''}
+mode=mode||(sel[0].k?'W':'C');for(const m of 'CW'){$('p'+m).hidden=mode!=m;$('m'+m).className=mode==m?'on':'';$('m'+m).setAttribute('aria-pressed',mode==m)}
 const tm=sel.map(r=>r.timer).filter(x=>x!=null);$('tH').textContent=tm.length?`Fading out, off in ${Math.max(...tm)} min`:'Fade out slowly';const br=sel.every(r=>r.breathe);$('br').className=br?'w on':'w';$('br').setAttribute('aria-pressed',br);$('br').disabled=!sel.some(r=>r.set&&r.set!='keep');$('br').style.opacity=$('br').disabled?.4:1;
 const hm=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});$('bed').hidden=S.away||!S.bed;if(S.bed){$('bedT').textContent=hm(S.bed[0]);$('bedR').hidden=S.bed[0]==S.bed[1];$('bedR').textContent='Only tonight. Back to the usual '+hm(S.bed[1])}
 const nx=S.next>1&&new Date(S.next*1000),dd=nx&&Math.round((new Date(nx).setHours(0,0,0,0)-new Date().setHours(0,0,0,0))/864e5);$('vac').hidden=!S.away;$('vac').textContent=!S.on?'Vacation lights are stopped: switched off at the box.':S.pc&&!S.took?'Vacation lights are waiting: StroboCop on the PC has the lights.':!S.next?'Vacation lights have no evenings left. Start StroboCop on the PC for new ones.':'Vacation lights are active until you turn them off. '+(S.next==1?'Lamps are on now, by themselves.':`Next light: ${dd>1?nx.toLocaleDateString([],{weekday:'long'}):dd?'tomorrow':'today'} at ${hm(S.next)}.`)+(S.rooms.some(r=>r.set)?' Rooms set by hand join in again after 12 hours.':'')+(S.clock?'':' The box is still waiting for the time from the internet.');

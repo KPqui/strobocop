@@ -26,8 +26,9 @@ HOLD = 12 * 3600          # s: a room set by hand goes back to SUNDOWN after thi
 PC_GONE = 45              # s without a sign of STROBOCOP on the PC (it sends one every 10 s) until the lamps are ours again
 OFF = (0, (0, 0, 0))      # a light is (level 0-100, (r, g, b) at full strength)
 COLOURS = {"warm": WARM, "white": (255, 214, 170), "red": (255, 0, 0), "pink": (255, 0, 96), "violet": (122, 0, 255),
-           "blue": (0, 60, 255), "teal": (0, 200, 180), "green": (0, 255, 80), "full": (255, 200, 145), "day": (255, 228, 206)}
-BULB = {COLOURS["full"]: 3600, COLOURS["day"]: 5000}      # K: the lamp's own white, as bright as it can, whatever its usual maximum
+           "blue": (0, 60, 255), "teal": (0, 200, 180), "green": (0, 255, 80), "full": (255, 200, 145, 3600), "day": (255, 228, 206, 5000)}
+# a colour with a fourth number (K) is the lamp's own white: as bright as it can, whatever its usual maximum
+WHITES = ((2200, 147, 44), (2700, 169, 87), (3600, 200, 145), (5000, 228, 206), (6500, 249, 253))      # K, green, blue
 FADE = 10                 # steps of 0.3 s: a lamp that changes by itself does it softly
 TV = (1, 1, 1)            # a lamp with this colour plays TV: a new picture every few seconds
 SHOTS = ((30, (150, 175, 255)), (14, (120, 150, 255)), (48, (190, 205, 255)), (24, (255, 190, 130)), (40, (150, 175, 255)),
@@ -56,11 +57,22 @@ def full_strength(hexa):
     return tuple([x * 255 // m for x in c]) if max(c) else (255, 255, 255)
 
 
+def white(name):
+    """"k2700" -> the lamp's own white at 2700 K, None = not such a name."""
+    if name[:1] != "k" or not name[1:].isdigit():
+        return None
+    k = max(2200, min(6500, int(name[1:])))
+    for (a, g, b), (c, g2, b2) in zip(WHITES, WHITES[1:]):
+        if k <= c:
+            x = (k - a) / (c - a)
+            return 255, round(g + (g2 - g) * x), round(b + (b2 - b) * x), k
+
+
 def fit(lamp, light):
     """LEVEL and COLOUR BALANCE of this lamp, as set in STROBOCOP."""
     level, rgb = light
-    if tuple(rgb) in BULB:
-        return level, rgb                      # full light is full, whatever the lamp usually gives
+    if len(rgb) > 3:
+        return level, rgb[:3]                      # full light is full, whatever the lamp usually gives
     m = max(rgb)                               # the balance is for warm light only, see balance() in engine.py
     k = max(0, min(1, ((rgb[0] - rgb[2]) / m - 0.3) / 0.3)) if m else 0
     return level * lamp.get("trim", 100) / 100, [c * (1 - k * (1 - g / 100)) for c, g in zip(rgb, lamp.get("gain") or (100, 100, 100))]
@@ -85,8 +97,8 @@ def wiz_params(lamp, light):
     x = level / 100 * max(rgb) / 255
     if x < 0.005:
         return {"state": False}
-    if tuple(light[1]) in BULB:                       # much brighter than any mix
-        return {"state": True, "temp": BULB[tuple(light[1])], "dimming": max(10, round(level))}
+    if len(light[1]) > 3:                      # much brighter than any mix
+        return {"state": True, "temp": light[1][3], "dimming": round(10 + 0.9 * level)}
     m = max(rgb)
     col = [c * 255 / m for c in rgb]
     if x < 0.06:
@@ -369,7 +381,7 @@ class Player:
                 fx = EFFECTS.get(name)
                 if i in self.breath:           # up and down by a seventh in 14 s, every lamp a little later than the one before
                     level = max(1, min(100, round(level * (1 + 0.14 * math.sin(now * 0.449 + i * 0.8)))))
-                out.append((level, fx[(now // STEP + i) % len(fx)] if fx else COLOURS.get(name) or name in SCENES and SCENES[name][1] or full_strength(name)))
+                out.append((level, fx[(now // STEP + i) % len(fx)] if fx else COLOURS.get(name) or name in SCENES and SCENES[name][1] or white(name) or full_strength(name)))
         return out
 
     def due(self, now):
@@ -438,7 +450,7 @@ class Player:
             self.own, self.timer, self.breath = {}, {}, set()
 
     def do(self, a):
-        """One tap on the page. room = number or nothing for all; set = auto, off, a level, a colour or an effect."""
+        """One tap on the page. room = numbers or nothing for all; set = auto, off, a level, a colour, a white or an effect."""
         what = a.get("set", "")
         if "pc" in a:
             self.took, self.said = a["pc"] == "take", -1e9
@@ -464,12 +476,12 @@ class Player:
         if len(what) == 6 and what not in EFFECTS and what not in SCENES:
             full_strength(what)                # any colour from the circle; nonsense is refused here
         self.taps += 1
-        room = self.rooms[int(a["room"])] if a.get("room") else None
+        rooms = [self.rooms[int(x)] for x in a["room"].split(",")] if a.get("room") else self.rooms
         now = self.hw.now()
         mins = int(a["timer"]) if "timer" in a else None
         was = self.wanted(now)
         for i, l in enumerate(self.lamps):
-            if room is not None and l.get("room") != room:
+            if l.get("room") not in rooms:
                 continue
             level, name, _ = self.own.get(i, (0, None, 0))
             name = None if name == "keep" else name
@@ -494,10 +506,10 @@ class Player:
                 self.breath.discard(i)
             elif what == "off":
                 self.own[i] = (0, name or "warm", now)
-            elif what in COLOURS or what in EFFECTS or len(what) == 6:
+            elif what in COLOURS or what in EFFECTS or white(what) or len(what) == 6:
                 self.own[i] = (100 if what in ("full", "day") else level or 60, what, now)
             else:
-                self.own[i] = (max(1, min(100, int(what))), name or "warm", now)
+                self.own[i] = (max(1, min(100, int(what))), name or "k2700", now)      # full brightness is always in reach
             self.fresh.add(i)
             self.told.pop(i, None)
             self.fails.pop(i, None)
@@ -510,7 +522,7 @@ class Player:
         for n, r in enumerate(self.rooms):
             ids = [i for i, l in enumerate(self.lamps) if l.get("room") == r]
             o = self.own.get(ids[0])
-            rooms.append({"name": r, "light": want[ids[0]] or OFF, "set": o[1] if o else None,
+            rooms.append({"name": r, "light": ((want[ids[0]] or OFF)[0], (want[ids[0]] or OFF)[1][:3]), "k": ([0] + list((want[ids[0]] or OFF)[1][3:]))[-1], "set": o[1] if o else None,
                           "miss": sum(i in self.fails for i in ids), "wait": sum(i in self.fresh for i in ids), "breathe": ids[0] in self.breath,
                           "timer": max(0, round((self.timer[ids[0]][0] + self.timer[ids[0]][1] - self.hw.now()) / 60)) if ids[0] in self.timer else None})
         return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms, "bed": self.off_at(self.hw.now()),

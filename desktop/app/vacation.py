@@ -2,8 +2,8 @@
 
 A new, different plan every day (seeded by the date, so a restart keeps today's plan). One person moves through
 the rooms; the lamps follow them:
-- five kinds of evening take turns (STYLES): cooking, film, home late, out for a while, quiet
-- the lights come on a little after sunset, or later on a HOME LATE day
+- five kinds of evening take turns (STYLES): cooking, film, just home, out for a while, quiet
+- the lights come on around sunset, every day: a flat that stays dark in the evening looks empty
 - the main room uses some of its lamps, and every now and then one is switched on or off
 - dinner in the kitchen, short trips to the kitchen or corridor; the main room is dark sometimes meanwhile
 - TV on some evenings, from 20:15 or 22:00: one lamp of the main room changes like a film, one may stay dimmed, the rest is off
@@ -17,7 +17,7 @@ import time
 
 WARM = (255, 160, 80)       # ~2700 K household light
 TV_SHOTS = ((150, 175, 255), (150, 175, 255), (120, 150, 255), (190, 205, 255), (255, 190, 130), (255, 120, 80), (140, 220, 170))
-STYLES = ("COOK", "FILM", "LATE", "OUT", "QUIET")
+STYLES = ("COOK", "FILM", "HOME", "OUT", "QUIET")
 MIN_H = 2 / 60              # shortest light or gap
 
 
@@ -100,9 +100,7 @@ def plan(day, fixtures, cfg, sunset_h):
     kind_of_day = style(day)
     lively = max(1, min(3, int(cfg.get("lively", 2))))                  # HOME: 1 QUIET, 2 NORMAL, 3 BUSY
     bed = float(cfg.get("bed_h", 23.5)) + u(-0.6, 0.7)
-    on = sunset_h + u(0.1, 0.7)                                         # a bit after sunset, varies
-    if kind_of_day == "LATE":
-        on = max(on, min(bed - 3, u(17.6, 19.3)))
+    on = sunset_h + u(-0.25, 0.35)                                      # around sunset, varies
     on = min(on, bed - 0.75)                                            # midsummer: a short evening is left
     glow = {i: u(0.5, 0.8) for i in lamps.t}                            # each lamp's own level this evening
 
@@ -177,7 +175,7 @@ def plan(day, fixtures, cfg, sunset_h):
         lamps.put(to, s, s + ln, "ROOM", 0.65)
         if not to or rnd.random() < 0.4:                                # the light in the room goes off meanwhile
             lamps.put(main, s + 0.02 * bool(to), s + ln)
-    if cor and kind_of_day in ("LATE", "OUT"):                          # coming home
+    if cor and kind_of_day in ("HOME", "OUT"):                          # coming home
         lamps.put(cor, on - 0.05, on + u(0.04, 0.1), "ROOM", 0.65)
 
     # bedtime: the room goes dark, corridor for a moment, then one small light (reading) on some nights

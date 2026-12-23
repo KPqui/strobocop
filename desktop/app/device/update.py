@@ -27,7 +27,7 @@ def fingerprint(fixtures, state, today=None):
     vac = {k: v for k, v in (state.get("vacation") or {}).items() if k in ("bed_h", "morning", "lively")}
     x = [str(today or datetime.date.today())[:7], export.lamps(fixtures)[0], sl, vac]
     h = hashlib.sha256(json.dumps(x, sort_keys=True).encode())
-    for f in CODE:
+    for f in (*CODE, "export.py", "../vacation.py"):           # the last two work out the evenings
         h.update((HERE / f).read_bytes())
     return h.hexdigest()[:16]
 

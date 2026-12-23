@@ -639,3 +639,24 @@ def test_whites_and_several_rooms(tmp_path, monkeypatch):
     p.do({"set": "100"})                                                                            # a room that followed SUNDOWN can be fully bright too
     assert player.wiz_params(p.lamps[1], p.wanted(1000)[1]) == {"state": True, "temp": 2700, "dimming": 100}
     json.dumps(p.state())
+
+
+def test_vacation_starts_around_sunset_every_day():
+    import vacation as V
+    fx = [{"id": f"{r}{n}", "room": r} for r in ("music", "bedroom", "corridor", "kitchen") for n in range(3)]
+    for k in range(366):
+        day = FIRST + datetime.timedelta(days=k)
+        for sunset in (15.9, 18.5, 21.5):
+            first = min(e["a"] for e in V.plan(day, fx, {}, sunset))
+            assert -0.35 < first - sunset < 0.4, (day, sunset, first)
+
+
+def test_a_new_way_to_plan_evenings_reaches_the_device(tmp_path, monkeypatch):
+    here = tmp_path / "device"
+    shutil.copytree(APP / "device", here)
+    shutil.copy(APP / "vacation.py", tmp_path)
+    monkeypatch.setattr(update, "HERE", here)
+    before = update.fingerprint(FX, {}, FIRST)
+    assert before == update.fingerprint(FX, {}, FIRST)
+    (tmp_path / "vacation.py").write_text("# changed")
+    assert update.fingerprint(FX, {}, FIRST) != before

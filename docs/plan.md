@@ -47,7 +47,7 @@ Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shado
 - Scenes that merge with Sundown (scene colours, Sundown's dimming and bedtime).
 - More house effects; cosy spots finer than a room (needs the lamp map).
 - Motion light (lab): device/motion.py works out the whole flat from the lamps' own sensing, tests/motion_lab.py compares ways on
-  simulated people. Next: a walking test on the phone with real lamps (PLAY, motion_probe.py: Wi-Fi signal only), then wire it into player.py.
+  simulated people. See Light follows me.
 - Lamp map (SETUP, PC): where each lamp hangs in each room, listening spots with a facing direction, and which rooms play together.
 
 ## ESP32 board: the everyday light without the PC (desktop/app/device)
@@ -58,22 +58,18 @@ Order: 1. vacation on real lamps, 2. Sundown, 3. phone page and taking turns wit
 ran on a real board. New board features arrive over Wi-Fi (device/update.py); device/main.py is the one file that never changes that way.
 Can fail: Bluetooth range (one board may not reach every room), memory of small boards, time after a power cut without Wi-Fi.
 
-## Light follows me (plan, waiting for a yes)
-Goal: in dim light (late Sundown) the rooms and the corridor somebody walks through get softly a little brighter, then settle back.
-Screen: one switch, "Light follows me", in the Tonight panel on HOME. Off by default. No new page.
-Light: same colour, a little brighter as the eye sees it, up in about 2 s, down in about 20 s. Only while Sundown is below about a third.
-It only ever adds light: a missed or wrong signal never leaves anybody in the dark. After lights out it stays dark.
-Rooms set by hand, scenes, shows and vacation are left alone. On the PC first, then the ESP32 board.
-Data: who moved where is kept in memory only, never saved or logged.
-Reuse: motion.py (the logic) and motion_probe.py (the walking test), both only tried on simulated people.
-Can fail, all unmeasured:
-- WiZ motion sensors [pause for 30 minutes after a manual change by default](https://www.home-assistant.io/integrations/wiz/), and we
-  talk to the lamps all the time. If SpaceSense does the same, it never reports anything while StroboCop runs.
-- SpaceSense [reports only through its own light action](https://www.home-assistant.io/integrations/wiz/), which could flash against ours.
-- It needs [two WiZ lamps in a room, 2 m apart](https://www.wizconnected.com/en-au/explore-wiz/spacesense): the corridor has too few.
-  Way around: judge the corridor from the rooms beside it, or one small motion sensor there.
-Order: 1. walking test, also with StroboCop holding the lamps (the test must learn that), 2. pick SpaceSense, the lamps' own Wi-Fi strength
-or a sensor from what it shows, 3. build switch and light on the PC, 4. the board.
+## Light follows me (experiment on PLAY since 0.57, tried on simulated people only)
+Goal: rooms nobody is in go dark, the room somebody walks into gets the light of whatever is on. No app needed to switch lamps.
+How: motion_live.py on the PC hears what the lamps notice (SpaceSense, switched on per room in the WiZ app), device/motion.py decides.
+A room goes dark (3 s) when somebody turned up in another room since, or after an hour without movement; back in 2 s.
+Never in the dark by mistake: a room that has not noticed anybody yet keeps its normal light, so the corridor (one lamp, no sensing) stays
+lit. Vacation, tests and the board's evenings are left alone. Off after a restart. Who was where is kept in memory only.
+Known limits: with two people, somebody who sits very still can end up in the dark while the other one moves about (10 to 25 % of the time in
+the simulation). Only while the PC has the lamps.
+Not known until tried: do the lamps keep reporting while StroboCop talks to them (it then repeats itself every 30 s instead of 2 s), does
+their own light action flash against ours, and how fast are they.
+First walk with the Wi-Fi signal alone: one of twelve lamps noticed somebody, after 6 to 7 s. Not enough.
+Next: 1. try it, 2. a switch per room and the corridor from the rooms beside it or a small sensor, 3. HOME instead of PLAY, 4. the board.
 
 ## Wall tablet (plan, waiting for a yes)
 Goal: an old tablet on the wall as the home's control panel: light first, other home pages beside it. It must work with the PC off.

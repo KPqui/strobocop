@@ -119,6 +119,7 @@ def score(make, zones, days, people, seed=1, **world):
 
 
 WAYS = {"WiZ alone": (Plain, ROOMS), "corridor lit when a room is empty": (LateCorridor, ROOMS),
+        "rooms only (LIGHT FOLLOWS ME)": (lambda: Flow(ROOMS, None), ROOMS),
         "whole flat, corridor sensed": (lambda: Flow(ROOMS), ROOMS + ("corridor",))}
 
 if __name__ == "__main__":

@@ -116,3 +116,60 @@ def test_a_walk_from_start_to_stop(tmp_path, monkeypatch):
     text = (tmp_path / "motion_test.csv").read_text()
     assert "YOU,kitchen" in text and "couch,-61" in text and set(got) == {"getPilot"}      # it only ever asks
     lamp.close()
+
+
+def test_rooms_without_a_corridor():
+    f = Flow(("bedroom", "kitchen", "corridor"), None)
+    f.event("bedroom", True, 0)
+    f.event("bedroom", False, 60)
+    assert f.lit(1500) == ["bedroom"]                                  # sits still, nobody anywhere else
+    f.event("bedroom", True, 1600)
+    f.event("kitchen", True, 1610)
+    assert sorted(f.lit(1615)) == ["bedroom", "kitchen"]               # just walked over: not dark behind the heels
+    f.event("kitchen", True, 1630)
+    f.event("bedroom", False, 1660)
+    assert f.lit(1661) == ["kitchen"]
+    f.event("bedroom", True, 1700)
+    assert "bedroom" in f.lit(1700)
+    assert f.lit(1700 + 3601) == []
+
+
+def test_live_listens_and_never_darkens_a_blind_room(monkeypatch):
+    import asyncio
+    import json
+    import socket
+    import motion_live as M
+    monkeypatch.setattr(M, "LAMP_PORT", 38997)
+    monkeypatch.setattr(M, "lan_broadcasts", lambda: [])
+    now = [1000.0]
+    monkeypatch.setattr(M, "time", type("Clock", (), {"monotonic": staticmethod(lambda: now[0])}))     # not asyncio's clock
+    fx = [{"id": i, "room": r, "mac": "a8bb5000000%d" % n} for n, (i, r) in enumerate((("m", "music"), ("k", "kitchen"), ("c", "corridor")))]
+    so = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+    async def go():
+        live = M.Live()
+
+        async def says(n, src, state=True, method="syncPilot"):
+            so.sendto(json.dumps({"method": method, "params": {"mac": "a8bb5000000%d" % n, "src": src, "state": state}}).encode(), ("127.0.0.1", 38997))
+            await asyncio.sleep(0.05)
+        await live.start(fx)
+        for junk in (b"test", b"[1]", b'{"params":5}', b'{"method":"syncPilot","params":{"mac":"ffffffffffff","src":"wfsens","state":true}}'):
+            so.sendto(junk, ("127.0.0.1", 38997))
+        await says(0, "intl", False)                                   # before anybody was noticed: means nothing
+        await says(0, "udp")
+        assert live.dark() == set() and set(live.state()["rooms"].values()) == {"waiting"}
+        await says(0, "wfsens")
+        now[0] += 30
+        await says(1, "wfsens")
+        await says(0, "intl", False)
+        assert live.dark() == {"music"} and live.pushed == ["m", "k", "m"]
+        assert live.state()["rooms"] == {"music": "empty", "kitchen": "moving", "corridor": "waiting"}     # the corridor keeps its light
+        await says(0, "wfsens")
+        assert live.dark() == set()
+        await live.stop()
+        assert live.dark() == set() and live.state() == {"on": False, "error": None}
+        await live.start(fx)                                           # and again: the port is free, everything forgotten
+        assert live.on and live.state()["rooms"]["music"] == "waiting"
+        await live.stop()
+    asyncio.run(go())
+    so.close()

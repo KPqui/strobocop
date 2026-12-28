@@ -659,3 +659,28 @@ def test_sundown_is_bright_early_and_dark_late(start, monkeypatch):
     assert 45 < max(en.frame()["a"]) / 2.55 < 55                                            # MASTER still dims it
     en.state["mode"] = "direct"
     assert en.sundown_now() == 0 and en.boost() == (0.0, 0.0)
+
+
+def test_light_follows_me_fades_and_leaves_the_rest_alone(start, monkeypatch):
+    s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0})
+    en, now = s.ENGINE, [500.0]
+    en.fixtures[:] = [{"id": "m", "room": "music"}, {"id": "k", "room": "kitchen"}]
+    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    frame = {"m": (200.0, 100.0, 50.0), "k": (200.0, 100.0, 50.0)}
+
+    def run(secs):
+        out = []
+        for _ in range(round(secs * 40)):
+            now[0] += 1 / 40
+            out.append(en._power(dict(frame))["m"][0])
+        return out
+    run(1)
+    monkeypatch.setattr(s.FOLLOW_ME, "dark", lambda: {"music"})
+    s.follow_tick()
+    down = run(3.2)
+    assert down == sorted(down, reverse=True) and down[40] > 60 and down[-1] == 0 and en.off_ids == {"m"}
+    assert en._power(dict(frame))["k"] == frame["k"]
+    en.state["vacation"] = {"on": True}                                                     # VACATION is never darkened
+    s.follow_tick()
+    up = run(2.2)
+    assert up == sorted(up) and up[-1] == 200 and not en.fw_env and not en.off_ids

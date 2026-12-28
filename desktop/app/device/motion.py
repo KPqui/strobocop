@@ -1,4 +1,4 @@
-"""MOTION (lab, not wired in yet): which rooms should be lit, worked out for the whole flat from the lamps' own sensing.
+"""MOTION (used by motion_live.py on the PC, not on the board yet): which rooms should be lit, worked out for the whole flat from the lamps' own sensing.
 
 WiZ SpaceSense says per zone "somebody" (src "wfsens") or "nobody" (src "intl"), and calls a room empty when people sit
 still. This puts the flat on top of it: the only way out of a room is the corridor, so a room that goes quiet without
@@ -8,6 +8,7 @@ Works on the PC and in MicroPython. tests/motion_lab.py tries it on simulated pe
 
 PASS = 60             # s the corridor stays lit after the last movement there
 STAY = 3 * 3600       # s after which a quiet room is taken as empty in any case
+ALONE = 60 * 60       # s: the same if the corridor can't be sensed (corridor=None)
 GRACE = 20            # s: movement in the corridor counts as leaving a room up to this long before its last movement
 
 
@@ -40,13 +41,17 @@ class Flow:
         """The rooms that should have light at time t."""
         out = []
         for r in self.here:
-            if self.here[r] and self.quiet[r] is not None:
+            if self.here[r] and self.corridor is None:            # gone = somebody turned up in another room since, or long quiet
+                after = [s for q, s in self.seen.items() if q != r and s is not None and s > self.seen[r] + GRACE]
+                if after and (self.quiet[r] is not None or t - self.seen[r] > 120) or t - self.seen[r] > ALONE:
+                    self.here[r] = False
+            elif self.here[r] and self.quiet[r] is not None:
                 left = self.walk is not None and self.walk > self.seen[r] - GRACE
                 if left or t - self.seen[r] > STAY:
                     self.here[r] = False
             if self.here[r]:
                 out.append(r)
-        if t < self.until:
+        if self.corridor is not None and t < self.until:
             out.append(self.corridor)
         return out
 

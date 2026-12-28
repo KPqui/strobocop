@@ -64,6 +64,7 @@ if sys.stdout is None or not sys.stdout.isatty():
 
 sys.path.insert(0, str(APP))
 import effects as FXE  # noqa: E402
+import motion_live  # noqa: E402
 import motion_probe  # noqa: E402
 import engine as E  # noqa: E402
 import phrase  # noqa: E402
@@ -570,6 +571,17 @@ def phone_link():
 
 
 WALK = motion_probe.Walk()
+FOLLOW_ME = motion_live.Live()
+
+
+def follow_tick():
+    """LIGHT FOLLOWS ME, once a loop: which rooms are dark. VACATION and tests are left alone."""
+    st = ENGINE.state
+    ENGINE.follow_dark = set() if (st.get("vacation") or {}).get("on") or ENGINE.testing() or BOARD["has"] else FOLLOW_ME.dark()
+    if hasattr(DRIVER, "say_again"):
+        DRIVER.repeat = 30.0 if FOLLOW_ME.on else 2.0             # talk less: the lamps may stop sensing after every command
+        while FOLLOW_ME.on and FOLLOW_ME.pushed:
+            DRIVER.say_again(FOLLOW_ME.pushed.pop())
 
 
 async def walk_page(request):
@@ -995,6 +1007,8 @@ async def ws_handler(request):
                     BOARD["out"].sendto(board_tonight(), (BOARD["ip"], 38777))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
+            elif op == "follow_me":                   # PLAY page: light follows me (experiment)
+                await (FOLLOW_ME.start(CFG["fixtures"]) if m.get("on") else FOLLOW_ME.stop())
             elif op == "house":                       # PLAY page: la-ola, spin crescendo, cosy roulette
                 ENGINE.house_start(str(m.get("kind")))
             elif op == "cook":                        # ROOM MOOD "Cook" on HOME
@@ -1473,6 +1487,7 @@ async def show_loop(app):
             if n % 20 == 0:
                 fallback_check()
             house_result()
+            follow_tick()
             frame = boot_blend(safe_frame())
             if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
                 ENGINE.rot_changed = False
@@ -1514,6 +1529,7 @@ async def show_loop(app):
                                  "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
                                  "waiting": ENGINE.state["mode"] if ENGINE.waiting else None,
                                  "house": (getattr(ENGINE, "house", None) or {}).get("kind"),
+                                 "follow_me": FOLLOW_ME.state(),
                                  "house_landed": (lambda h: h[0] if h and time.monotonic() - h[1] < 120 else None)(getattr(ENGINE, "house_last", None)),
                                  "groove": groove_now(),
                                  "vac_clock": ENGINE.vac_prev["clock"].strftime("%a %H:%M") if ENGINE.vac_prev and "clock" in ENGINE.vac_prev else None,
@@ -1706,7 +1722,7 @@ async def board_back():
     await board_turn(False)
 
 
-LIGHT_OPS = {"quick", "cook", "house", "hit", "go", "rot_go", "arr_go", "bed_now", "bed_shift", "preset", "sync", "vacation", "vac_preview", "set_cmd", "board_back"}
+LIGHT_OPS = {"quick", "cook", "house", "hit", "follow_me", "go", "rot_go", "arr_go", "bed_now", "bed_shift", "preset", "sync", "vacation", "vac_preview", "set_cmd", "board_back"}
 LIGHT_PATHS = {"mode", "direct", "rave", "mood", "sleep", "power", "lamp_off", "blackout", "vacation", "master", "boost", "home_scene", "work"}
 
 

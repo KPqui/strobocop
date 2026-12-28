@@ -1055,6 +1055,20 @@ class Engine:
             if e <= 0.0:
                 self.off_ids.add(fid)
             res[fid] = v if e >= 1.0 else tuple(x * e * e for x in v)
+        dark = getattr(self, "follow_dark", ())              # LIGHT FOLLOWS ME: rooms nobody is in, 3 s out, 2 s in
+        env = self.fw_env = getattr(self, "fw_env", {})
+        if dark or env:
+            for f in self.fixtures:
+                i = f["id"]
+                e = env.get(i, 1.0)
+                e = max(0.0, e - dt / 3) if (f.get("room") or "music") in dark else min(1.0, e + dt / 2)
+                env[i] = e
+                if i in res and e < 1:
+                    res[i] = tuple(x * e * e for x in res[i])
+                    if not e:
+                        self.off_ids.add(i)
+            if not dark and all(e >= 1 for e in env.values()):
+                env.clear()
         return res
 
     def lightable(self):

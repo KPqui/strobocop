@@ -249,6 +249,7 @@ class WizDriver:
         self.tasks = []
         self.log_t = time.perf_counter()
         self.work, self.work_white = set(), {}
+        self.repeat = 2.0
         self.t0 = time.perf_counter()
 
     @property
@@ -269,6 +270,11 @@ class WizDriver:
     def seen(self):
         """Each bulb's state at start (read before anything was sent), so a restart can carry on from it."""
         return {k: b.seen for k, b in self.bulbs.items() if b.seen is not None}
+
+    def say_again(self, fid):
+        """The bulb changed its light by itself."""
+        if fid in self.bulbs:
+            self.bulbs[fid].sent_p = None
 
     async def start(self):
         self.t0, self.white = time.perf_counter(), 0.0
@@ -362,7 +368,7 @@ class WizDriver:
         big = False
         if p == b.sent_p:
             b.due = False
-            if now - b.last_t < 2.0:     # repeat the current value every 2 s: UDP can lose a message
+            if now - b.last_t < self.repeat:     # repeat the current value every 2 s: UDP can lose a message
                 return
         else:
             o = b.sent_p or {}

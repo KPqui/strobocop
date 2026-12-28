@@ -343,6 +343,18 @@ def sundown_level(sl, lt):
     return rgb, inten, phase
 
 
+def sundown_lift(inten):
+    """SUNDOWN at the comfort spot of MASTER: how much of BOOST (0..1) is in it. The early evening is bright (all the lamps give
+    in this colour, a touch of white), towards bedtime less and less, and nothing when the lights are low: it stays dark late."""
+    return 0.625 * max(0.0, min(1.0, (inten - 20) / 40))
+
+
+def lifted(inten):
+    """What SUNDOWN's intensity (0-100) becomes with it."""
+    up = min(1.0, 2 * sundown_lift(inten))
+    return inten + up * max(0.0, 100 - inten)
+
+
 def sundown_curve(sl, n=240):
     """Tonight's whole SUNDOWN as the lamps will show it: from a bit before the fade-in to after lights out."""
     lt = time.localtime()
@@ -930,6 +942,10 @@ class Engine:
             return out
         out = self._work(out)
         out = self._power(out)
+        inten = self.sundown_now()
+        base = min(1.0, 2 * sundown_lift(inten))
+        if base:                                          # by a factor, so a fade stays a fade
+            out = {k: tuple(min(255.0, c * lifted(inten) / inten) for c in v) for k, v in out.items()}
         m = self.level()
         out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
         out = self._quick(out)
@@ -945,7 +961,7 @@ class Engine:
             if f["id"] in self.work_full:
                 continue                                  # WORK LIGHT is its own fixed white
             t = float(f.get("trim", 100) or 100) / 100
-            t += (1 - t) * up                             # at the very top a lamp's usual brightness no longer holds it back
+            t += (1 - t) * max(up, base)                             # at the very top a lamp's usual brightness no longer holds it back
             gn = f.get("gain") or [100, 100, 100]
             if t < 1 or any(float(x) < 100 for x in gn[:3]):
                 g[f["id"]] = (t, gn[:3])
@@ -966,6 +982,15 @@ class Engine:
             m = max(m, self.MASTER_FLOOR)
         return m / 100
 
+    def sundown_now(self):
+        """SUNDOWN's intensity (0-100) while it runs, 0 in everything else."""
+        s = self.state
+        if (s.get("mode") != "mood" or not s["sleep"].get("auto") or (s.get("vacation") or {}).get("on") or self.vac_prev
+                or self.testing() or getattr(self, "sync_on", False)):
+            return 0.0
+        _, inten, phase = sundown_level(s["sleep"], time.localtime())
+        return inten if phase in ("FADING IN", "RUNNING") else 0.0
+
     def boost(self):
         """(how far lit lamps go up to their full level, how far the white LEDs join in), 0..1 each. Nothing in shows
         (their hits are at full level already), VACATION, tests or while SUNDOWN fades the lights out."""
@@ -973,12 +998,12 @@ class Engine:
             b = max(0.0, min(1.0, float(self.state.get("boost") or 0) / 100))
         except (TypeError, ValueError):
             b = 0.0
-        s = self.state
-        if (not b or s.get("mode") == "rave" or (s.get("vacation") or {}).get("on") or self.vac_prev or self.testing()
+        s, low = self.state, sundown_lift(self.sundown_now())
+        if (not b and not low or s.get("mode") == "rave" or (s.get("vacation") or {}).get("on") or self.vac_prev or self.testing()
                 or getattr(self, "sync_on", False) or getattr(self, "house", None)
                 or s.get("mode") == "mood" and s["sleep"].get("auto") and sundown_phase(s["sleep"])[0] in ("LIGHTS OUT", "BEDTIME")):
             return 0.0, 0.0
-        return min(1.0, b * 2), max(0.0, b * 2 - 1)
+        return min(1.0, b * 2), max(0.0, (low + (1 - low) * b) * 2 - 1)
 
     WORK_RGB = (255, 200, 145)          # about 3600 K: bright, clearly cooler, still homely (not office 5000 K)
 

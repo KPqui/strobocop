@@ -37,7 +37,7 @@ h1{margin:0;font:900 22px/1 var(--mono);letter-spacing:4px;color:var(--am)}
 .mini .b{min-height:24px;padding:0 6px;font-size:10px}
 input[type=range]{width:100%;accent-color:var(--am);height:28px}
 .mstS{position:relative;flex:1;display:flex;align-items:center}
-#mstC{position:absolute;left:calc(17px + (100% - 34px) * .59 - 15px);top:50%;transform:translateY(-50%);width:30px;height:40px;padding:0;border:0;background:none;cursor:pointer}
+#mstC{position:absolute;left:calc(17px + (100% - 34px) * .848 - 15px);top:50%;transform:translateY(-50%);width:30px;height:40px;padding:0;border:0;background:none;cursor:pointer}
 #mstC::before{content:"";position:absolute;left:13px;top:2px;width:4px;height:36px;border-radius:2px;background:#F3D3A0;opacity:.75}
 #mstC.at{pointer-events:none}#mstC.at::before{height:8px;top:-2px}
 .usual{display:flex;align-items:center;gap:8px;font-size:14px}.usual span{flex:1}.usual b{min-width:44px;text-align:center;font-weight:400}
@@ -1061,7 +1061,7 @@ function renderGroups(){
 /* ---------- audio ---------- */
 /* ---------- top bar ---------- */
 // one slider: up to COMFORT it is MASTER (dimming the light as it is meant), above it BOOST: all the bulbs can give
-const COMFORT = 60;
+const COMFORT = 85;
 const mstPos = () => S.boost ? COMFORT + Math.round(S.boost * (100 - COMFORT) / 100) : Math.max(1, Math.round((S.master ?? 100) * COMFORT / 100));
 function mstSet(p){
   if (Math.abs(p - COMFORT) <= 2) p = COMFORT;                          // it clicks in

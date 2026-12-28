@@ -631,3 +631,31 @@ def test_the_board_hears_the_pc_without_broadcasts(start, monkeypatch):
     asyncio.run(go())
     assert ear.recv(99) == b"strobocop"
     ear.close()
+
+
+def test_sundown_is_bright_early_and_dark_late(start, monkeypatch):
+    s = start({"mode": "mood", "master": 100, "master_global": True, "boost": 0, "sleep": {"auto": True, "bedtime": "00:00"}})
+    en, E = s.ENGINE, s.E
+    en.fixtures[:] = [{"id": "a", "room": "music", "trim": 40}]
+    sl, hours, seen = en.state["sleep"], [16 + k / 12 for k in range(12 * 9)], []
+    real = time.localtime
+    for h in hours:
+        lt = real(time.mktime((2027, 1, 10, 0, round(h * 60), 0, 0, 0, -1)))
+        monkeypatch.setattr(E.time, "localtime", lambda t=None, lt=lt: lt if t is None else real(t))
+        rgb, inten, phase = E.sundown_level(sl, lt)
+        monkeypatch.setattr(en, "_frame", lambda now=None, v=tuple(c * inten / 100 for c in rgb): {"a": v})
+        seen.append((h, inten, phase, max(en.frame()["a"]) / 255 * 100, en.boost()[1]))
+    at = lambda h: next(x for x in seen if x[0] >= h)
+    assert at(19)[3] > 95 and 0.2 < at(19)[4] < 0.3                                         # as bright as MASTER 85 was, still warm
+    assert at(23.6)[3] < 10 and at(23.6)[4] == 0 and at(24.7)[3] == 0                       # dark late, as before
+    late = [x for x in seen if x[0] > 18]
+    assert all(b[3] <= a[3] + 0.5 and a[3] - b[3] < 9 for a, b in zip(late, late[1:]))      # only ever down, no jump in 5 minutes
+    en.state["master"] = 50
+    lt = real(time.mktime((2027, 1, 10, 19, 0, 0, 0, 0, -1)))
+    monkeypatch.setattr(E.time, "localtime", lambda t=None: lt if t is None else real(t))
+    monkeypatch.setattr(en, "_frame", lambda now=None: {"a": (0.0, 0.0, 0.0)})
+    assert en.frame()["a"] == (0, 0, 0)
+    monkeypatch.setattr(en, "_frame", lambda now=None: {"a": tuple(c * 0.68 for c in (255, 176, 99))})
+    assert 45 < max(en.frame()["a"]) / 2.55 < 55                                            # MASTER still dims it
+    en.state["mode"] = "direct"
+    assert en.sundown_now() == 0 and en.boost() == (0.0, 0.0)

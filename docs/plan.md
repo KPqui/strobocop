@@ -23,6 +23,8 @@ Shared notes for anyone working on StroboCop. Decisions with reasons live in dec
 - New ideas go into an existing page, never a new tab.
 - Daily light must be dependable; shows may stay a hobby tool.
 - Fades are smooth, never a visible jump.
+- Taste: grown-up and atmospheric, psychedelic is welcome, cheap party lights are not. Few colours that belong together, from a chosen
+  palette, never the whole rainbow.
 
 ## Next: page structure (two levels, same pages)
 One global switch BASIC / ADVANCED. Every page exists in both:
@@ -35,6 +37,9 @@ BASIC should feel like an easy-mode lighting director: lots happening, few simpl
 Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shadow world".
 
 ## Later
+- String lights: a calm effect for the whole flat, like good fairy lights. Single lamps go softly up and down, or a glow wanders slowly
+  through the rooms. Warm white first, then a few chosen palettes. Never flashing, no bright colours side by side.
+- The board's Sundown keeps each lamp's usual maximum, so it is a little darker than the PC's early in the evening.
 - Bug: until 6 h before sunset "later tonight" on the PC still means last night (sundown_times: early). In winter that is 7:30 to 10:00, and
   test_taking_turns_with_the_m5stack fails in that time. From about 4 h after lights out it should mean the coming evening, as on the board.
 - Board page as the everyday home: still without bedtime for good (only tonight), room setups, moods and single lamps.

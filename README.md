@@ -57,6 +57,8 @@ One brightness (1-100 %) for all lamps in every mode, at the top of every page a
 and kept after a restart. Each mode's own settings (Sundown's EVENING LEVEL, WORK LEVEL, a look's RANGE) only shape that mode below it.
 - BLACKOUT and ALL OFF stay dark whatever MASTER says; moving it never switches lights on.
 - VACATION and the sync check use at least 40 %. When the lamps fall back to SUNDOWN by themselves, a lower MASTER is raised to 40 %.
+- The mark at 85 % is the usual light. SUNDOWN is as bright there as its warm colour allows early in the evening and gets darker towards
+  bedtime. Above the mark the white LEDs join in: brighter, but whiter. After 3 hours it goes back to the mark.
 - QUICK LIGHT follows it too, but never goes below a faint glow. Lamp tests ignore it: they measure the lamp.
 
 ## VACATION

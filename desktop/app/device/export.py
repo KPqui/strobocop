@@ -43,6 +43,7 @@ def sundown_lines(state, first, days):
         last, seen = (0, 0, 0, 0), 0.0
         for t in range(noon, noon + 18 * 3600, 120):
             rgb, lv, _ = E.sundown_level(sl, time.localtime(t))
+            lv = E.lifted(lv)
             new, s = (round(lv), *map(round, rgb)), (lv / 100) ** (1 / E.GAMMA)
             if not new[0]:
                 new = (0, 0, 0, 0)

@@ -91,6 +91,7 @@ def test_a_bedtime_moved_for_tonight_counts_on_the_device(tmp_path, monkeypatch,
     seen = 0
     for t in range(now, now + 40 * 3600, 300):
         rgb, lv, phase = E.sundown_level(sl, time.localtime(t))
+        lv = E.lifted(lv)
         level, col = p.wanted(t)[0]
         seen += level > 0
         off = max(abs(a - b) for a, b in zip(col, rgb)) if level > 2 and lv > 2 else 0
@@ -118,7 +119,8 @@ def test_lights_out_moved_on_the_phone_page(tmp_path, monkeypatch, at, mins):
     export.moved_there(sl, now, *map(int, told[-1].split()[1:]))
     for t in range(now, now + 14 * 3600, 300):
         _, lv, phase = E.sundown_level(sl, time.localtime(t))
-        assert abs(p.wanted(t)[0][0] - lv) < (15 if phase == "FADING IN" else 9), time.ctime(t)     # the fade-in stretches a little too
+        lv = E.lifted(lv)
+        assert abs(p.wanted(t)[0][0] - lv) < (30 if phase == "FADING IN" else 9), time.ctime(t)     # the fade-in stretches a little too: a few minutes apart
     p.tonight = p.moved(" ".join(map(str, export.tonight(sl, now))))           # and back again: still the same
     assert abs(p.off_at(now)[0] - off) < 130
     if at[0] != 1:
@@ -216,6 +218,7 @@ def test_sundown_is_what_the_pc_shows():
     for t in range(t0, t0 + 3 * 86400, 120):
         now = next((x[2:] for x in lines if x[0] == t), now)
         rgb, lv, _ = E.sundown_level(sl, time.localtime(t))
+        lv = E.lifted(lv)
         assert abs((now[0] / 100) ** 0.45 - (lv / 100) ** 0.45) < 0.12                       # never far off, as the eye sees it
 
 

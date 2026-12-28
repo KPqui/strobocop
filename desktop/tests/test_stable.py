@@ -3,6 +3,7 @@ import asyncio
 import datetime
 import json
 import shutil
+import re
 import sys
 import time
 from pathlib import Path
@@ -590,3 +591,23 @@ def test_quitting_hands_the_lamps_over(start, monkeypatch, board):
                 ear.recv(20)
     finally:
         ear.close()
+
+
+# ---- old tablets -----------------------------------------------------------
+# what Safari got after 15.6
+NEWER = r"""AbortSignal\.(?:timeout|any)|\.(?:toSorted|toReversed|toSpliced|roundRect|createConicGradient|showPicker|requestFullscreen|isSubsetOf
+|startViewTransition|checkVisibility|setHTML|getOrInsert)\(|(?:Object|Map)\.groupBy|Array\.fromAsync|Promise\.(?:withResolvers|try)\(|URL\.(?:canParse|parse)
+|OffscreenCanvas|CompressionStream|requestIdleCallback|navigator\.wakeLock|screen\.orientation|\(\?<[=!]|static\s*\{|popover|@container|@property
+|@starting-style|@scope|color-mix\(|light-dark\(|text-wrap|overflow:\s*clip|subgrid|:user-(?:in)?valid|field-sizing|\d(?:cq[wihb]|r?lh)\b|interpolate-size
+|anchor-name|\(\s*width\s*[<>]""".replace("\n", "")
+
+
+def test_pages_run_on_old_tablets():
+    """Safari 15.6, the last one for many old tablets. One unknown call can stop a whole page."""
+    app = Path(__file__).resolve().parents[1] / "app"
+    for name in ("static/index.html", "device/page.html", "motion_probe.py"):
+        text = (app / name).read_text(encoding="utf-8")
+        assert not [f"{name}:{text.count(chr(10), 0, m.start()) + 1} {m[0]}" for m in re.finditer(NEWER, text)]
+    for bad in ("signal:AbortSignal.timeout(8)", "x.toSorted()", "/(?<=a)b/", "@container (", "width:3cqw", "(width<=600px)"):
+        assert re.search(NEWER, bad), bad
+    assert not re.search(NEWER, "/(?<name>a)/; a.sort(); @media (max-width:560px); c.signal")

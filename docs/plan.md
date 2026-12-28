@@ -39,7 +39,6 @@ Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shado
   The link holds the board's address: the router should always give it the same one.
 - Scenes that merge with Sundown (scene colours, Sundown's dimming and bedtime).
 - More house effects; cosy spots finer than a room (needs the lamp map).
-- Wall tablet in the hallway (with its mic) as the home control panel.
 - Motion light (lab): device/motion.py works out the whole flat from the lamps' own sensing, tests/motion_lab.py compares ways on
   simulated people. Next: a walking test on the phone with real lamps (PLAY, motion_probe.py: Wi-Fi signal only), then wire it into player.py.
 - Lamp map (SETUP, PC): where each lamp hangs in each room, listening spots with a facing direction, and which rooms play together.
@@ -68,3 +67,30 @@ Can fail, all unmeasured:
   Way around: judge the corridor from the rooms beside it, or one small motion sensor there.
 Order: 1. walking test, also with StroboCop holding the lamps (the test must learn that), 2. pick SpaceSense, the lamps' own Wi-Fi strength
 or a sensor from what it shows, 3. build switch and light on the PC, 4. the board.
+
+## Wall tablet (plan, waiting for a yes)
+Goal: an old tablet on the wall as the home's control panel: light first, other home pages beside it. It must work with the PC off.
+Device: any old tablet with Safari 15.6 or newer, its system left as it is. Our page opens from a home screen icon. Locking the tablet to it
+is a choice of whoever uses it; nothing here may need that.
+Screens: the board's own page (device/page.html), no second one.
+- Wide screen: rooms on the left as big cards, light controls on the right, everything without scrolling. Phones stay as they are.
+- A row of tiles on top: Light, and up to four other pages. A tile only opens a page, so one that is down never takes the light with it.
+- Rest: after 2 minutes a dark clock with a dim "all off" button. The first tap only wakes it.
+Data: names and addresses of the tiles are typed in on the tablet and stay there: not in this repo, not on the board. No accounts, no
+trackers, no new service.
+Who can use it: anyone standing in front of it. So only light and pages made for guests; "All controls" and private links stay hidden.
+Can fail:
+- Newer browser functions: a test keeps them out of our pages. Other home pages have to be tried one by one.
+- The way back from a tile: old Safari may show no "Done" button. The board page has its own link back (#back=<https address>). To be tried on a real tablet.
+- The address of the light page holds its key: it belongs on the tablet only, never into a page that is stored online.
+- An old battery that charges all the time can swell: charger on a timer, stop when the screen lifts.
+- The board gets a new address: the router should always give it the same one.
+- A lost tablet knows the key of the light page: a new key means setting the board up again over USB.
+- No more security updates to count on: as few accounts on it as possible.
+Order, each step useful by itself:
+1. Try: a week with the tablet on a table. Do we use it? If not, stop here.
+2. Wide layout, clock at rest.
+3. Tiles.
+4. On the wall: holder, cable, charger timer.
+Later, not now: microphone and voice, showing who is home, motion.
+Done when: a tap changes the light within a second with the PC off, a guest needs no explanation, and it is back by itself after a power cut.

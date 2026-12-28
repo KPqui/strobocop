@@ -96,6 +96,7 @@ over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
 - Time comes from Wi-Fi, or from the board's battery clock if it has one. With neither, evenings shift by as long as the power was gone.
 - After a power cut it carries on by itself. A lamp out of reach is skipped and tried again; a hanging board restarts itself.
 - Hold the button half a second: on / off. Green = working, orange = a lamp doesn't answer, blue = time not confirmed, dark = off.
+- Both pages must also run on Safari 15.6 (old tablets).
 - Lamp addresses and the Wi-Fi password are only on the PC and, readable, on the board. The page is plain HTTP inside the home Wi-Fi.
 - Wall switch: off, count to ten, on = that room has full light for an hour, whatever else is planned (WiZ lamps; the PC must not hold the lamps).
 - VACATION has no TV flicker, so the bulbs get few commands. Uses MicroPython and aioble (both MIT).

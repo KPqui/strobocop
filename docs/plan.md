@@ -35,6 +35,8 @@ BASIC should feel like an easy-mode lighting director: lots happening, few simpl
 Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shadow world".
 
 ## Later
+- Bug: until 6 h before sunset "later tonight" on the PC still means last night (sundown_times: early). In winter that is 7:30 to 10:00, and
+  test_taking_turns_with_the_m5stack fails in that time. From about 4 h after lights out it should mean the coming evening, as on the board.
 - Board page as the everyday home: still without bedtime for good (only tonight), room setups, moods and single lamps.
   The link holds the board's address: the router should always give it the same one.
 - Scenes that merge with Sundown (scene colours, Sundown's dimming and bedtime).

@@ -37,6 +37,9 @@ BASIC should feel like an easy-mode lighting director: lots happening, few simpl
 Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shadow world".
 
 ## Later
+- Voice for setting a scene by hand ("couch left 30, couch right 80", "more contrast"). Step 1: a text line on the phone page, spoken with the
+  phone keyboard's own microphone, understood here by simple rules. Browsers give a page the microphone only over HTTPS. Step 2: a small
+  microphone in the room and speech recognition on our own machine, no cloud.
 - String lights: a calm effect for the whole flat, like good fairy lights. Single lamps go softly up and down, or a glow wanders slowly
   through the rooms. Warm white first, then a few chosen palettes. Never flashing, no bright colours side by side.
 - The board's Sundown keeps each lamp's usual maximum, so it is a little darker than the PC's early in the evening.

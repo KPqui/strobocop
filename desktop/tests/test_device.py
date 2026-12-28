@@ -774,3 +774,45 @@ def test_a_router_restart_is_no_wall_switch(tmp_path, monkeypatch, off):
 def test_lost_messages_are_no_wall_switch(tmp_path, monkeypatch):
     full, hw, p = live(tmp_path, monkeypatch, 40000, lambda hw, rooms: None, loss=0.05)
     assert not any(full.values())
+
+
+def test_single_lamps_on_the_page(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sundown.txt").write_text("1 0 20 255 150 60\n")
+    fx = [dict(WIZ[0], id=n, name=n, room=r, mac="00112233446%d" % k) for k, (n, r) in enumerate((("couch left", "bed"), ("couch right", "bed"), ("main", "kitchen")))]
+    p = player.Player({"made": 0, "key": "K", "lamps": export.lamps(fx)[0]}, SoftHw(1000))
+    p.do({"set": "k2700", "lamp": "0"})
+    p.do({"set": "80", "lamp": "0"})
+    p.do({"set": "15", "lamp": "1"})
+    assert [x[0] for x in p.wanted(1000)] == [80, 15, 20]
+    bed, kitchen = p.state()["rooms"]
+    assert [(x["id"], x["name"], x["light"][0]) for x in bed["lamps"]] == [(0, "couch left", 80), (1, "couch right", 15)]
+    assert bed["light"][0] == 80 and kitchen["set"] is None and len(kitchen["lamps"]) == 1
+    p.do({"timer": "30", "lamp": "1"})
+    assert p.state()["rooms"][0]["lamps"][1]["timer"] == 30 and p.state()["rooms"][0]["lamps"][0]["timer"] is None
+    p.do({"set": "auto", "lamp": "0"})
+    assert p.wanted(1000)[0][0] == 20 and 0 not in p.own and 1 in p.timer                          # the other one stays as it was
+    p.do({"set": "off", "room": "0"})
+    assert [x[0] for x in p.wanted(1000)] == [0, 0, 20]
+    json.dumps(p.state())
+
+
+def test_the_switches_and_the_curve(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sundown.txt").write_text("\n".join(export.sundown_lines({}, FIRST, 3)) + "\n")
+    hw = SoftHw(int(time.mktime((2027, 1, 11, 21, 0, 0, 0, 0, -1))))
+    p = player.Player({"made": 0, "key": "K", "lamps": export.lamps(WIZ)[0]}, hw)
+    c = p.curve()["c"]
+    off = p.off_at(hw.now())[0]
+    assert len(c) > 20 and c[-1][0] == off and c[-1][1] == 0 and time.localtime(c[0][0])[2:4] in ((11, 13), (11, 14), (11, 15)) and all(len(x) == 5 for x in c)
+    p.do({"bed": "60"})
+    d = p.curve()["c"]
+    assert abs(d[-1][0] - off - 3600) < 5 and [x[0] for x in d] == sorted(x[0] for x in d) and d[0] == c[0]        # moved: the curve too
+    p.do({"set": "off", "room": "0"})
+    p.do({"set": "on", "room": "0"})
+    assert 0 not in p.own                                                                                       # SUNDOWN runs: back into it
+    hw.t = int(time.mktime((2027, 1, 12, 10, 0, 0, 0, 0, -1)))
+    p.do({"set": "on", "room": "0"})
+    assert p.wanted(hw.now())[0] == (60, player.white("k2700")) and p.wanted(hw.now())[1] == player.OFF
+    p.do({"away": "1"}) if (tmp_path / "plan.txt").write_text("1 0 0\n") else None
+    assert p.curve()["c"] == []

@@ -45,7 +45,7 @@ Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shado
 - The board's Sundown keeps each lamp's usual maximum, so it is a little darker than the PC's early in the evening.
 - Bug: until 6 h before sunset "later tonight" on the PC still means last night (sundown_times: early). In winter that is 7:30 to 10:00, and
   test_taking_turns_with_the_m5stack fails in that time. From about 4 h after lights out it should mean the coming evening, as on the board.
-- Board page as the everyday home: still without bedtime for good (only tonight), room setups, moods and single lamps.
+- Board page as the everyday home: still without bedtime for good (only tonight), room setups and moods.
   The link holds the board's address: the router should always give it the same one.
 - Scenes that merge with Sundown (scene colours, Sundown's dimming and bedtime).
 - More house effects; cosy spots finer than a room (needs the lamp map).

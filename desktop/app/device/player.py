@@ -206,16 +206,21 @@ class Plan:
                     return a
         return None
 
-    def evening(self, t):
-        """(first light, lights out) of the evening at t: until 4 h after lights out it is still the last one."""
+    def evening(self, t, lines=None):
+        """(first light, lights out) of the evening at t: until 4 h after lights out it is still the last one.
+        lines = a list that gets the whole evening, [[t, level, r, g, b]]."""
         on = None
         with open(self.name) as f:
             f.seek(self.find(t - 86400))
             for line in f:
                 try:
-                    a, _, lv = [int(x) for x in line.split()[:3]]
+                    a, _, lv, *rgb = [int(x) for x in line.split()]
                 except ValueError:
                     continue
+                if lines is not None:
+                    if on is None:
+                        lines[:] = []
+                    lines.append([a, lv] + rgb)
                 if lv and on is None:
                     on = a
                 elif not lv:
@@ -317,6 +322,18 @@ class Player:
         if not a <= now < c + 3 * 3600:
             return now
         return b + (now - a) * (d - b) // (c - a) if now < c else d + now - c
+
+    def curve(self):
+        """Tonight's light for the page, at the times it really happens."""
+        now, c = self.hw.now(), []
+        u = self.evening(now)
+        if self.away or not self.sun.evening(u, c):
+            c = []
+        (a, b, to, d), ends = self.tonight, self.off_at(now)
+        if c and ends and ends[0] != ends[1]:  # bedtime was moved for tonight
+            for x in c:
+                x[0] = x[0] if x[0] < b else a + (x[0] - b) * (to - a) // (d - b) if x[0] < d else to + x[0] - d
+        return {"now": now, "c": c}
 
     def usual(self, u):
         """(first light, lights out) of the usual evening at u, None = no evenings left."""
@@ -456,7 +473,7 @@ class Player:
             self.own, self.timer, self.breath = {}, {}, set()
 
     def do(self, a):
-        """One tap on the page. room = numbers or nothing for all; set = auto, off, a level, a colour, a white or an effect."""
+        """One tap on the page. lamp or room = numbers, or nothing for all; set = auto, off, a level, a colour, a white or an effect."""
         what = a.get("set", "")
         if "pc" in a:
             self.took, self.said = a["pc"] == "take", -1e9
@@ -483,11 +500,13 @@ class Player:
             full_strength(what)                # any colour from the circle; nonsense is refused here
         self.taps += 1
         rooms = [self.rooms[int(x)] for x in a["room"].split(",")] if a.get("room") else self.rooms
+        only = [int(x) for x in a["lamp"].split(",")] if a.get("lamp") else None
         now = self.hw.now()
         mins = int(a["timer"]) if "timer" in a else None
         was = self.wanted(now)
+        plan = self.plan.at(now) if self.away else self.sun.at(self.evening(now))
         for i, l in enumerate(self.lamps):
-            if l.get("room") not in rooms:
+            if l.get("room") not in rooms or only is not None and i not in only:
                 continue
             level, name, _ = self.own.get(i, (0, None, 0))
             name = None if name == "keep" else name
@@ -507,7 +526,11 @@ class Player:
                 self.told.pop(i, None)
                 self.fails.pop(i, None)
                 continue
-            if what == "auto":
+            if what == "on":                   # as planned, or a warm light if nothing is planned now
+                self.own.pop(i, None)
+                if not plan.get(i if self.away else 0, OFF)[0]:
+                    self.own[i] = (60, "k2700", now)
+            elif what == "auto":
                 self.own.pop(i, None)
                 self.breath.discard(i)
             elif what == "off":
@@ -522,15 +545,20 @@ class Player:
         if not self.on:
             self.toggle()
 
+    def shown(self, i, light):
+        """One lamp as the page shows it."""
+        level, rgb = light or OFF
+        o, t = self.own.get(i), self.timer.get(i)
+        return {"light": (level, rgb[:3]), "k": rgb[3] if len(rgb) > 3 else 0, "set": o[1] if o else None, "miss": int(i in self.fails),
+                "wait": int(i in self.fresh), "breathe": i in self.breath,
+                "timer": max(0, round((t[0] + t[1] - self.hw.now()) / 60)) if t else None}
+
     def state(self):
         want = self.wanted(self.hw.now())
         rooms = []
-        for n, r in enumerate(self.rooms):
-            ids = [i for i, l in enumerate(self.lamps) if l.get("room") == r]
-            o = self.own.get(ids[0])
-            rooms.append({"name": r, "light": ((want[ids[0]] or OFF)[0], (want[ids[0]] or OFF)[1][:3]), "k": ([0] + list((want[ids[0]] or OFF)[1][3:]))[-1], "set": o[1] if o else None,
-                          "miss": sum(i in self.fails for i in ids), "wait": sum(i in self.fresh for i in ids), "breathe": ids[0] in self.breath,
-                          "timer": max(0, round((self.timer[ids[0]][0] + self.timer[ids[0]][1] - self.hw.now()) / 60)) if ids[0] in self.timer else None})
+        for r in self.rooms:
+            lamps = [dict(self.shown(i, want[i]), id=i, name=l["name"]) for i, l in enumerate(self.lamps) if l.get("room") == r]
+            rooms.append(dict(lamps[0], name=r, lamps=lamps, miss=sum([x["miss"] for x in lamps]), wait=sum([x["wait"] for x in lamps])))
         return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms, "bed": self.off_at(self.hw.now()),
                 "next": self.next_light(), "clock": self.clock != "saved"}
 
@@ -581,6 +609,8 @@ class Player:
             elif method == "POST" and path == "/do":
                 self.do(a)
                 body = json.dumps(self.state())
+            elif path == "/curve":
+                body = json.dumps(self.curve())
             elif path in ("/do", "/state"):
                 body = json.dumps(self.state())
             else:

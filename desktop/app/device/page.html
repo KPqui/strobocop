@@ -1,37 +1,76 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#14161b"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><title>Lights</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0f0d15"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><title>Lights</title>
 <style>
-body{margin:0;background:#14161b;color:#f3ecdf;font:400 18px/1.3 system-ui,sans-serif}main{max-width:480px;margin:auto;padding:14px 16px 24px;display:grid;gap:18px}
-h1{font-size:26px;font-weight:300;margin:0}h2{font-size:15px;font-weight:400;color:#b9b3a8;margin:0 0 8px}p{margin:0;color:#b9b3a8;min-height:24px;font-size:16px}
-.g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#rooms{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
-button{font:inherit;color:inherit;background:#2a2d34;border:0;border-radius:8px;min-height:50px;padding:6px;touch-action:manipulation}button:active{transform:translateY(2px)}
-:focus-visible{outline:3px solid #f3ecdf;outline-offset:2px}.on{background:#d8b483;color:#1b1510}#rooms i{display:block;height:6px;border-radius:3px;margin-top:6px;background:#000}.w{width:100%}[hidden]{display:none!important}a{display:grid;place-items:center;min-height:50px;color:#d8b483}.f{grid-template-columns:1fr 1fr}
-.row{display:flex;gap:12px;align-items:center}.row b{font-weight:400;min-width:52px;text-align:right}
+/* the look of HOME in STROBOCOP (static/index.html, #viewHome): change both together */
+:root{--br:#C89B5A;--brl:#F3D3A0;--ink:#EDE6DA;--soft:#B9AE9C;--sf:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;min-height:100vh;background:linear-gradient(#1B1728,#0F0D15 420px) no-repeat #0F0D15;color:var(--ink);font:400 16px/1.4 "Segoe UI",system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:14px 16px 28px;display:grid;gap:16px}h1,h2,h3,p{margin:0}
+h1{font:700 20px ui-monospace,Menlo,Consolas,monospace;letter-spacing:4px;color:#E2B877}h2,h3{font-family:var(--sf);font-weight:600}h2{font-size:26px;color:#F3E6CF}h3{font-size:20px}
+p,.n{color:var(--soft);font-size:14px}#say{min-height:20px}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}button:active{transform:translateY(1px)}:focus-visible{outline:2px solid var(--brl);outline-offset:2px}
+.top,.hd,.bed{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pill{min-height:48px;padding:0 20px;border-radius:24px;border:1px solid #4A4256;background:#17141F;white-space:nowrap}
+.grid{display:grid;gap:16px;align-items:start}.col{display:grid;gap:16px;min-width:0}
+.card{position:relative;border-radius:22px;padding:20px;background:#16131F;border:1px solid #3A3248;box-shadow:inset 0 0 0 4px #0D0B12,inset 0 0 0 5px #C89B5A33,0 10px 30px #0006;display:grid;gap:12px;min-width:0}
+.card::before{content:"";position:absolute;inset:9px;pointer-events:none;opacity:.75;--r:#E2B877 0 2.5px,#5A4430 3px,transparent 4px;background:radial-gradient(circle at 0 0,var(--r)) top left/12px 12px no-repeat,radial-gradient(circle at 100% 0,var(--r)) top right/12px 12px no-repeat,radial-gradient(circle at 0 100%,var(--r)) bottom left/12px 12px no-repeat,radial-gradient(circle at 100% 100%,var(--r)) bottom right/12px 12px no-repeat}
+#rooms{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.room{padding:12px 14px;display:flex;align-items:center;gap:8px;background:linear-gradient(160deg,#20222C,#15151D 80%);border-color:#3A3A4A}.room.lit{background:linear-gradient(160deg,#2A1E24,#18141E 70%);border-color:#4E3A32}.room.sel{border-color:var(--brl);box-shadow:inset 0 0 0 4px #0D0B12,inset 0 0 0 6px var(--br),0 10px 30px #0006}
+.pick{flex:1;min-width:0;min-height:52px;background:none;border:0;padding:0;text-align:left;display:grid;gap:6px;align-content:center;position:relative}.pick b{font:600 18px var(--sf);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dots{display:flex;gap:6px;min-height:12px}.dots i{width:12px;height:12px;border-radius:50%;background:#2A2733;transition:background .3s}
+.tog{width:54px;height:32px;border-radius:16px;border:0;background:linear-gradient(#2A2433,#1A1622);box-shadow:inset 0 0 0 1px #5A4430;position:relative;flex:none}.tog::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#B8A890,#5A5060);transition:left .2s}
+.tog::before{content:"";position:absolute;inset:-8px}.tog.on{background:linear-gradient(#D9AE6A,#9A7238)}.tog.on::after{left:26px;background:radial-gradient(circle at 35% 30%,#4A3A50,#140F1C)}
+#lamps{display:grid;grid-template-columns:repeat(auto-fit,minmax(66px,1fr));gap:4px;padding:10px 6px;border-radius:16px;background:#120F18aa;border:1px solid #33283A}
+.lamp{display:grid;gap:8px;justify-items:center;align-content:start;min-width:0;min-height:72px;padding:8px 2px;border-radius:12px;background:none;border:1px solid transparent;font-size:12.5px;line-height:1.2;color:var(--soft)}.lamp i{width:24px;height:24px;border-radius:50%;background:#2A2733;box-shadow:0 0 0 3px #2A2030,0 0 0 4px #7A5A36}.lamp.on{background:#3A2A1E;border-color:var(--br);color:var(--brl)}
+.two,.three{display:grid;grid-template-columns:1fr 1fr;gap:8px}.three{grid-template-columns:repeat(3,1fr)}
+.sb{min-height:48px;border-radius:12px;border:1px solid #4A4256;background:#1D1C26;font-size:15px;padding:0 10px}.sb.on{background:#3A2A1E;border-color:var(--br);color:var(--brl)}.sb.gold{border-color:var(--br);background:#2A2018;color:var(--brl)}
+.sc{min-height:64px;border-radius:14px;border:1px solid;text-align:left;padding:8px 14px;display:grid;align-content:center;gap:2px}.sc small{font-size:12px;opacity:.75}.sc.on{outline:2px solid var(--brl);outline-offset:2px}
+.rnd{width:48px;height:48px;border-radius:50%;border:1px solid #4A4256;background:#1D1A26;font-size:20px}#bedT{font:600 28px var(--sf);color:#F2B46A;min-width:110px;text-align:center}
+.lk{color:#E2B877;text-decoration:underline;background:none;border:0;padding:0;min-height:44px;text-align:left;display:flex;align-items:center}
+.row{display:flex;gap:12px;align-items:center}.row b{font-weight:600;min-width:56px;text-align:right;color:var(--brl)}
 input{flex:1;min-width:0;height:44px;margin:0;-webkit-appearance:none;appearance:none;background:none}input::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#3a3126,#ffdca8)}input::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#3a3126,#ffdca8)}
-input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;touch-action:pan-y;width:36px;height:36px;margin-top:-14px;border-radius:50%;border:5px solid #14161b;background:#f3ecdf}input::-moz-range-thumb{pointer-events:auto;width:26px;height:26px;border-radius:50%;border:5px solid #14161b;background:#f3ecdf}
+input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;touch-action:pan-y;width:36px;height:36px;margin-top:-14px;border-radius:50%;border:4px solid #16131F;background:radial-gradient(circle at 35% 30%,#F3D3A0,#9A7238)}input::-moz-range-thumb{pointer-events:auto;width:28px;height:28px;border-radius:50%;border:4px solid #16131F;background:#D9AE6A}
 #ct::-webkit-slider-runnable-track{background:linear-gradient(90deg,#ff932c,#ffc891,#fff,#cfe0ff)}#ct::-moz-range-track{background:linear-gradient(90deg,#ff932c,#ffc891,#fff,#cfe0ff)}
 @media(pointer:coarse){input{pointer-events:none}}
-#wheel{position:relative;width:min(260px,70vw);aspect-ratio:1;margin:0 auto;border-radius:50%;touch-action:pan-y;cursor:pointer;background:radial-gradient(closest-side,#fff,#fff0),conic-gradient(from 90deg,red,#ff0,lime,aqua,blue,#f0f,red)}
-#dot{position:absolute;width:40px;height:40px;margin:-20px;border-radius:50%;border:4px solid #14161b;box-shadow:0 0 0 3px #fff;touch-action:none;box-sizing:border-box;cursor:grab}
+#wheel{position:relative;width:min(240px,64vw);aspect-ratio:1;margin:4px auto;border-radius:50%;touch-action:pan-y;cursor:pointer;background:radial-gradient(closest-side,#fff,#fff0),conic-gradient(from 90deg,red,#ff0,lime,aqua,blue,#f0f,red);box-shadow:0 0 0 4px #0D0B12,0 0 0 5px #7A5A36}
+#dot{position:absolute;width:40px;height:40px;margin:-20px;border-radius:50%;border:4px solid #14161b;box-shadow:0 0 0 3px #fff;touch-action:none;cursor:grab}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font:600 18px var(--sf);color:var(--brl);list-style:none}summary::-webkit-details-marker{display:none}summary::before{content:"▸";color:var(--br);margin-right:8px}[open]>summary::before{content:"▾"}
+details>div{display:grid;gap:10px}
+@media(min-width:820px){.grid{grid-template-columns:1fr 1fr}}
 </style>
-<main><a id="back" style="place-items:center start" hidden>‹ Back to the start page</a><h1>Lights</h1><p id="say" role="status"></p><p id="vac" role="status" style="background:#2a2d34;color:#f3ecdf;border-left:5px solid #d8b483;border-radius:8px;padding:10px 12px" hidden></p>
-<section><h2>Where (tap one or more)</h2><div class="g" id="rooms"></div></section>
-<section><h2>Brightness</h2><div class="row"><button data-s="off" style="min-width:64px">Off</button><input type="range" id="lv" min="1" max="100" aria-label="Brightness"><b id="lvV"></b></div><div class="g f" style="margin-top:8px"><button data-s="full">Full white</button><button data-s="day">Full daylight</button></div></section>
-<section><div class="g f" style="margin-bottom:12px"><button id="mC">Colour</button><button id="mW">White</button></div>
-<div id="pW"><div class="row"><input type="range" id="ct" min="2200" max="6500" step="100" aria-label="Warm to cool white"><b id="ctV" style="min-width:64px"></b></div><div class="g" style="margin-top:8px"><button data-s="k2200">Candle</button><button data-s="k2700">Warm</button><button data-s="k4000">Neutral</button></div></div>
-<div id="pC"><div id="wheel" role="img" aria-label="Colour circle: tap a colour"><div id="dot" hidden></div></div></div></section>
-<section><h2>Scenes</h2><div class="g f"><button data-s="cosy">Cosy</button><button data-s="daylight">Daylight</button><button data-s="moonlight">Moonlight</button><button data-s="velvet">Velvet</button></div><button class="w" id="br" style="margin-top:8px" aria-pressed="false">Let it breathe</button></section>
-<section id="bed" hidden><h2>Sundown: lights out tonight</h2><div class="row"><button data-b="-30" aria-label="30 minutes earlier tonight" style="min-width:64px">−</button><b id="bedT" style="flex:1;text-align:center;font-size:26px" role="status"></b><button data-b="30" aria-label="30 minutes later tonight" style="min-width:64px">+</button></div><button class="w" id="bedR" data-b="0" style="margin-top:8px" hidden></button></section>
-<section><h2 id="tH">Fade out slowly</h2><div class="g"><button data-t="30">30 min</button><button data-t="60">1 hour</button><button data-t="0">Stop timer</button></div></section>
-<section><h2>Slow colour change</h2><div class="g"><button data-s="embers">Embers</button><button data-s="sea">Sea</button><button data-s="night">Night</button></div></section>
-<button class="w" data-s="auto" id="auto">Back to Sundown</button><button class="w" id="away" aria-pressed="false">Vacation lights</button><button class="w" id="pc" hidden>Give the lights back to the PC</button><a id="all" hidden>All controls (the PC must be on)</a></main>
+<main><a id="back" class="lk" hidden>‹ Back to the start page</a>
+<div class="top"><div><h1>STROBOCOP</h1><h2 id="hello">Lights</h2><p id="say" role="status"></p></div><button class="pill" id="pow">All off</button></div>
+<div class="grid"><div class="col"><div id="rooms" aria-label="Rooms: tap one or more"></div>
+<section class="card"><div class="hd"><h3 id="who">All rooms</h3><button class="lk" id="none">All rooms</button></div>
+<div id="one" hidden><p id="hint" style="margin-bottom:8px"></p><div id="lamps"></div></div>
+<div class="row"><button class="sb" data-s="off" style="min-width:64px">Off</button><input type="range" id="lv" min="1" max="100" aria-label="Brightness"><b id="lvV"></b></div>
+<div class="two"><button class="sb" id="mC">Colour</button><button class="sb" id="mW">White</button></div>
+<div id="pC"><div id="wheel" role="img" aria-label="Colour circle: tap a colour"><div id="dot" hidden></div></div></div>
+<div id="pW"><div class="row"><input type="range" id="ct" min="2200" max="6500" step="100" aria-label="Warm to cool white"><b id="ctV"></b></div><div class="three"><button class="sb" data-s="k2200">Candle</button><button class="sb" data-s="k2700">Warm</button><button class="sb" data-s="k4000">Neutral</button></div></div>
+<div class="two"><button class="sb" data-s="full">Full white</button><button class="sb" data-s="day">Full daylight</button></div></section></div>
+<div class="col"><section class="card"><h3 id="scT">Scenes for the flat</h3><div class="two">
+<button class="sc" data-s="auto" id="auto" style="background:linear-gradient(135deg,#3A2A16,#1A1410);border-color:#C89B5A;color:#F3D3A0"><span>Sundown</span><small>the evening curve</small></button>
+<button class="sc" data-s="cosy" style="background:linear-gradient(135deg,#3A2416,#1E1612);border-color:#5A4430;color:#F3D3A0">Cosy<small>one steady warm light</small></button>
+<button class="sc" data-s="daylight" style="background:linear-gradient(135deg,#1E2A20,#141A16);border-color:#3A4A3A;color:#CFE8CF">Daylight<small>bright, to get things done</small></button>
+<button class="sc" data-s="moonlight" style="background:linear-gradient(135deg,#16223A,#121520);border-color:#2E3E5A;color:#BFD4F5">Moonlight<small>cool blue and low</small></button>
+<button class="sc" data-s="velvet" style="background:linear-gradient(135deg,#3A1424,#1A1218);border-color:#5A2A3A;color:#F5BFD0">Velvet<small>deep rose, low</small></button>
+<button class="sc" data-s="embers" style="background:linear-gradient(135deg,#40180C,#1A100E);border-color:#6A3018;color:#FFC09A">Embers<small>slowly changing reds</small></button>
+<button class="sc" data-s="sea" style="background:linear-gradient(135deg,#0E2C34,#0E1620);border-color:#1E4E5A;color:#A8E0E4">Sea<small>slowly changing blues</small></button>
+<button class="sc" data-s="night" style="background:linear-gradient(135deg,#2A1640,#14101E);border-color:#4B2E6A;color:#D9BFF5">Night<small>violet, rose, blue</small></button></div>
+<details><summary id="tH">Fade out, breathe</summary><div><div class="three"><button class="sb" data-t="30">30 min</button><button class="sb" data-t="60">1 hour</button><button class="sb" data-t="0">Stop timer</button></div><button class="sb" id="br" aria-pressed="false">Let it breathe</button></div></details></section>
+<section class="card" id="bed" hidden><h3>Tonight</h3><svg id="cv" viewBox="0 0 360 112" role="img" aria-label="Tonight's light from the first lamp to lights out" style="width:100%;height:auto"></svg>
+<div class="bed"><span class="n">Lights out</span><div class="row" style="gap:8px"><button class="rnd" data-b="-30" aria-label="30 minutes earlier tonight">−</button><span id="bedT" role="status"></span><button class="rnd" data-b="30" aria-label="30 minutes later tonight">+</button></div></div><button class="lk" id="bedR" data-b="0" hidden></button></section>
+<section class="card"><div class="hd"><div><h3>Away</h3><p>Vacation: lamps act like someone is home</p></div><button class="tog" id="away" aria-label="Vacation lights"></button></div><p id="vac" role="status" style="color:var(--brl)" hidden></p></section>
+<button class="sb gold" id="pc" hidden>Give the lights back to the PC</button><a id="all" class="lk" hidden>All controls (the PC must be on)</a></div></div></main>
 <script>
-const $=i=>document.getElementById(i),k=new URLSearchParams(location.search).get('k')||'';let room='',mode='',S=null,busy=false,next=null,hold=0;
+const $=i=>document.getElementById(i),all=(q,f)=>document.querySelectorAll(q).forEach(f),k=new URLSearchParams(location.search).get('k')||'';let rooms=[],lamps=[],mode='',S=null,busy=false,next=null,hold=0;
 // one request at a time, always the newest: a dragged slider never piles up
+async function get(path,q='',m='GET'){const c=new AbortController();setTimeout(()=>c.abort(),8000);const r=await fetch(`${path}?k=${encodeURIComponent(k)}${q}`,{method:m,signal:c.signal});if(!r.ok)throw 0;return r.json()}
 async function ask(path,q='',m='GET'){if(busy){if(m=='POST')next=[path,q,m];return}busy=true;
-try{const c=new AbortController();setTimeout(()=>c.abort(),8000);const r=await fetch(`${path}?k=${encodeURIComponent(k)}${q}`,{method:m,signal:c.signal});if(!r.ok)throw 0;S=await r.json();draw()}catch(e){$('say').textContent='No answer from the light box. Is this phone in the home Wi-Fi?'}
-busy=false;if(next){const n=next;next=null;ask(...n)}}
-const set=v=>{hold=Date.now()+1500;ask('/do',`&set=${v}&room=${room}`,'POST')};
-const rgb=(l,c)=>`rgb(${c.map(x=>Math.round(x*Math.pow(l/100,.5)))})`;
+try{S=await get(path,q,m);draw()}catch(e){$('say').textContent='No answer from the light box. Is this phone in the home Wi-Fi?'}
+busy=false;if(next){const n=next;next=null;ask(...n)}else if(q.includes('&bed='))curve()}
+const where=()=>lamps.length?`&lamp=${lamps}`:`&room=${rooms}`,send=(q,w=where())=>ask('/do',q+w,'POST');
+const set=v=>{hold=Date.now()+1500;send(`&set=${v}`)};
+const cap=s=>s[0].toUpperCase()+s.slice(1),nm=cap,rgb=l=>l.set=='keep'?'#6a6470':l.light[0]?`rgb(${l.light[1].map(x=>Math.round(x*Math.pow(l.light[0]/100,.5)))})`:'',lit=l=>l.set=='keep'||l.light[0]>0;
+const hm=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
 function place(c){const m=Math.max(...c),d=m-Math.min(...c),s=m?d/m:0,[r,g,b]=c,h=d?(m==r?(g-b)/d+6:m==g?(b-r)/d+2:(r-g)/d+4)%6*60:0,a=h*Math.PI/180;
 $('dot').hidden=false;$('dot').style.left=50+s*50*Math.cos(a)+'%';$('dot').style.top=50+s*50*Math.sin(a)+'%';$('dot').style.background=`rgb(${c})`}
 function pick(e){const b=$('wheel').getBoundingClientRect(),x=(e.clientX-b.left)/b.width*2-1,y=(e.clientY-b.top)/b.height*2-1,s=Math.min(1,Math.hypot(x,y)),h=(Math.atan2(y,x)*3/Math.PI+6)%6;
@@ -39,26 +78,36 @@ const c=[0,4,2].map(q=>Math.round(255*(1-s+s*Math.min(1,Math.max(0,Math.abs((h+q
 $('wheel').onclick=pick;let drag=false;$('dot').onpointerdown=e=>{drag=true;$('dot').setPointerCapture(e.pointerId)};$('dot').onpointermove=e=>{if(drag)pick(e)};$('dot').onpointerup=$('dot').onpointercancel=()=>drag=false;$('dot').onclick=e=>e.stopPropagation();
 $('ct').oninput=e=>{$('ctV').textContent=e.target.value+' K';set('k'+e.target.value)};$('mC').onclick=()=>{mode='C';draw()};$('mW').onclick=()=>{mode='W';draw()};
 $('lv').oninput=e=>{$('lvV').textContent=e.target.value+'%';set(e.target.value)};
-const has=i=>room.split(',').includes(String(i));
-function draw(){const R=$('rooms'),names=[['','All'],...S.rooms.map((r,i)=>[String(i),r.name[0].toUpperCase()+r.name.slice(1)])];
-if(R.childElementCount!=names.length)R.replaceChildren(...names.map(([v,n])=>{const b=document.createElement('button');b.append(n,document.createElement('i'));b.onclick=()=>{const q=new Set(v&&room?room.split(','):[]);if(v)q.delete(v)||q.add(v);room=q.size<S.rooms.length?[...q].sort().join():'';mode='';hold=0;draw()};return b}));
-[...R.children].forEach((b,i)=>{const on=i?has(names[i][0]):!room,r=S.rooms[i-1];b.className=on?'on':'';b.setAttribute('aria-pressed',on);b.lastChild.style.background=r?r.set=='keep'?'#555':rgb(...r.light):'none'});
-const sel=S.rooms.filter((r,i)=>room===''||has(i)),set=sel.every(r=>r.set===sel[0].set)?sel[0].set:null,[l,c]=sel[0].light,wait=sel.reduce((a,r)=>a+r.wait,0),miss=S.rooms.reduce((a,r)=>a+r.miss,0);
-document.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',b.dataset.s=='off'?set&&!l&&set!='keep':b.dataset.s===(set||(S.away||sel.some(r=>r.set)?'':'auto'))));
-if(Date.now()>hold&&!drag&&!$('lv').matches(':active')&&!$('ct').matches(':active')){$('lv').value=l||1;$('lvV').textContent=l?l+'%':'off';l?place(c):$('dot').hidden=true;$('ct').value=sel[0].k||2700;$('ctV').textContent=sel[0].k?sel[0].k+' K':''}
-mode=mode||(sel[0].k?'W':'C');for(const m of 'CW'){$('p'+m).hidden=mode!=m;$('m'+m).className=mode==m?'on':'';$('m'+m).setAttribute('aria-pressed',mode==m)}
-const tm=sel.map(r=>r.timer).filter(x=>x!=null);$('tH').textContent=tm.length?`Fading out, off in ${Math.max(...tm)} min`:'Fade out slowly';const br=sel.every(r=>r.breathe);$('br').className=br?'w on':'w';$('br').setAttribute('aria-pressed',br);$('br').disabled=!sel.some(r=>r.set&&r.set!='keep');$('br').style.opacity=$('br').disabled?.4:1;
-const hm=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});$('bed').hidden=S.away||!S.bed;if(S.bed){$('bedT').textContent=hm(S.bed[0]);$('bedR').hidden=S.bed[0]==S.bed[1];$('bedR').textContent='Only tonight. Back to the usual '+hm(S.bed[1])}
-const nx=S.next>1&&new Date(S.next*1000),dd=nx&&Math.round((new Date(nx).setHours(0,0,0,0)-new Date().setHours(0,0,0,0))/864e5);$('vac').hidden=!S.away;$('vac').textContent=!S.on?'Vacation lights are stopped: switched off at the box.':S.pc&&!S.took?'Vacation lights are waiting: StroboCop on the PC has the lights.':!S.next?'Vacation lights have no evenings left. Start StroboCop on the PC for new ones.':'Vacation lights are active until you turn them off. '+(S.next==1?'Lamps are on now, by themselves.':`Next light: ${dd>1?nx.toLocaleDateString([],{weekday:'long'}):dd?'tomorrow':'today'} at ${hm(S.next)}.`)+(S.rooms.some(r=>r.set)?' Rooms set by hand join in again within 12 hours.':'')+(S.clock?'':' The box is still waiting for the time from the internet.');
-$('auto').textContent=S.away?'Back to vacation lights':'Back to Sundown';$('away').textContent=S.away?'Turn vacation lights off':'Turn vacation lights on';$('away').setAttribute('aria-pressed',S.away);$('pc').hidden=!S.took;
-$('say').textContent=S.pc?S.took?'Taking the lights from the PC ...':'StroboCop on the PC has the lights. Tap anything here to take over.':miss&&!wait?`${miss} lamp${miss>1?'s do':' does'} not answer.`:S.on?'':'Switched off at the box. Any button turns it on.'}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(b){hold=0;ask('/do',`&set=${b.dataset.s}&room=${room}`,'POST')}});
-$('br').onclick=()=>ask('/do',`&set=breathe&room=${room}`,'POST');document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>ask('/do',`&timer=${b.dataset.t}&room=${room}`,'POST'));
-document.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>ask('/do',`&bed=${b.dataset.b}`,'POST'));
-$('away').onclick=()=>S&&S.away&&!confirm('Turn vacation lights off?')||ask('/do',`&away=${S&&S.away?0:1}`,'POST');$('pc').onclick=()=>ask('/do','&pc=back','POST');
+const flip=(a,x)=>a.includes(x)?a.filter(y=>y!=x):[...a,x].sort((p,q)=>p-q),el=(t,c)=>{const e=document.createElement(t);e.className=c||'';return e},press=(e,on,c='on')=>{e.classList.toggle(c,on);e.setAttribute('aria-pressed',on)};
+function choose(r,l){rooms=r;lamps=l;mode='';hold=0;draw()}
+function draw(){const R=$('rooms'),L=$('lamps');
+if(R.childElementCount!=S.rooms.length)R.replaceChildren(...S.rooms.map((r,i)=>{const c=el('article','card room'),p=el('button','pick'),n=el('b'),d=el('span','dots'),t=el('button','tog');n.textContent=nm(r.name);r.lamps.forEach(()=>d.append(el('i')));p.append(n,d);p.onclick=()=>choose(flip(rooms,i),[]);t.setAttribute('aria-label',nm(r.name)+' on or off');t.onclick=()=>send(`&set=${S.rooms[i].lamps.some(lit)?'off':'on'}`,`&room=${i}`);c.append(p,t);return c}));
+S.rooms.forEach((r,i)=>{const c=R.children[i],on=r.lamps.some(lit);c.classList.toggle('lit',on);c.classList.toggle('sel',rooms.includes(i));c.children[0].setAttribute('aria-pressed',rooms.includes(i));press(c.children[1],on);r.lamps.forEach((l,j)=>c.querySelectorAll('.dots i')[j].style.background=rgb(l))});
+const own=rooms.length==1&&S.rooms[rooms[0]].lamps.length>1?S.rooms[rooms[0]]:null,ls=own?own.lamps:[],key=ls.map(l=>l.id).join();$('one').hidden=!own;
+if(L.dataset.k!=key){L.dataset.k=key;L.replaceChildren(...ls.map(l=>{const b=el('button','lamp');b.append(el('i'),cap(l.name.toLowerCase().startsWith(own.name+' ')?l.name.slice(own.name.length+1):l.name));b.onclick=()=>choose(rooms,flip(lamps,l.id));return b}))}
+ls.forEach((l,i)=>{press(L.children[i],lamps.includes(l.id));L.children[i].firstChild.style.background=rgb(l)});
+const names=own&&lamps.length?ls.filter(l=>lamps.includes(l.id)).map(l=>cap(l.name)):rooms.map(i=>nm(S.rooms[i].name)),who=names.join(' + ')||'All rooms';$('who').textContent=who;$('none').hidden=!rooms.length;$('scT').textContent=rooms.length?'Scenes for '+who.toLowerCase():'Scenes for the flat';$('hint').textContent=lamps.length?'Tap the lamp again for the whole room.':'The whole room. Tap a lamp to set it alone.';
+const sel=lamps.length?ls.filter(l=>lamps.includes(l.id)):S.rooms.filter((r,i)=>!rooms.length||rooms.includes(i)).flatMap(r=>r.lamps),st=sel.every(l=>l.set===sel[0].set)?sel[0].set:null,[l,c]=(sel.find(l=>l.light[0])||sel[0]).light,kel=(sel.find(l=>l.light[0])||sel[0]).k,flat=S.rooms.flatMap(r=>r.lamps),wait=flat.reduce((a,l)=>a+l.wait,0),miss=flat.reduce((a,l)=>a+l.miss,0),any=flat.some(lit);
+all('[data-s]',b=>press(b,b.dataset.s=='off'?!!st&&!l&&st!='keep':b.dataset.s===(st||(sel.some(x=>x.set)?'':'auto'))));
+if(Date.now()>hold&&!drag&&!$('lv').matches(':active')&&!$('ct').matches(':active')){$('lv').value=l||1;$('lvV').textContent=l?l+'%':'off';l?place(c):$('dot').hidden=true;$('ct').value=kel||2700;$('ctV').textContent=kel?kel+' K':''}
+const md=mode||(kel?'W':'C');for(const m of 'CW'){$('p'+m).hidden=md!=m;press($('m'+m),md==m)}
+const tm=sel.map(x=>x.timer).filter(x=>x!=null),br=sel.every(x=>x.breathe);$('tH').textContent=tm.length?`Fading out, off in ${Math.max(...tm)} min`:'Fade out, breathe';press($('br'),br);$('br').disabled=!sel.some(x=>x.set&&x.set!='keep');$('br').style.opacity=$('br').disabled?.4:1;
+$('bed').hidden=S.away||!S.bed;if(S.bed){$('bedT').textContent=hm(S.bed[0]);$('bedR').hidden=S.bed[0]==S.bed[1];$('bedR').textContent='Only tonight. Back to the usual '+hm(S.bed[1])}
+const nx=S.next>1&&new Date(S.next*1000),dd=nx&&Math.round((new Date(nx).setHours(0,0,0,0)-new Date().setHours(0,0,0,0))/864e5);$('vac').hidden=!S.away;$('vac').textContent=!S.on?'Vacation lights are stopped: switched off at the box.':S.pc&&!S.took?'Vacation lights are waiting: StroboCop on the PC has the lights.':!S.next?'Vacation lights have no evenings left. Start StroboCop on the PC for new ones.':'Vacation lights are active until you turn them off. '+(S.next==1?'Lamps are on now, by themselves.':`Next light: ${dd>1?nx.toLocaleDateString([],{weekday:'long'}):dd?'tomorrow':'today'} at ${hm(S.next)}.`)+(flat.some(x=>x.set)?' Lamps set by hand join in again within 12 hours.':'')+(S.clock?'':' The box is still waiting for the time from the internet.');
+$('auto').children[0].textContent=S.away?'Vacation':'Sundown';$('auto').children[1].textContent=S.away?'back to the vacation plan':'the evening curve';press($('away'),S.away);$('pc').hidden=!S.took;$('pow').textContent=any?'All off':'All on';
+const h=new Date().getHours();$('hello').textContent=h<5?'Good night':h<11?'Good morning':h<17?'Good day':h<22?'Good evening':'Good night';
+$('say').textContent=S.pc?S.took?'Taking the lights from the PC ...':'StroboCop on the PC has the lights. Tap anything here to take over.':miss&&!wait?`${miss} lamp${miss>1?'s do':' does'} not answer.`:!S.on?'Switched off at the box. Any button turns it on.':S.away?'Vacation lights are active':flat.some(x=>x.set)?'Your own light':S.bed?'Sundown · lights out '+hm(S.bed[0]):''}
+async function curve(){try{const C=await get('/curve'),c=C.c;if(c.length<3)return;const a=c[0][0],z=c[c.length-1][0],X=t=>6+(t-a)/(z-a)*348,Y=l=>92-l*.82,e=(t,o,x)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',t);for(const i in o)n.setAttribute(i,o[i]);if(x)n.textContent=x;return n};
+const g=e('linearGradient',{id:'g'}),d=e('defs',{});c.filter((p,i)=>p[1]&&i%Math.ceil(c.length/14)==0).forEach(p=>g.append(e('stop',{offset:(X(p[0])-6)/348,'stop-color':`rgb(${p.slice(2)})`})));d.append(g);
+const o=[d,e('path',{d:'M6 92'+c.map(p=>`L${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join('')+'Z',fill:'url(#g)',opacity:.6}),e('path',{d:'M6 92H354',stroke:'#5A4430'})],s={fill:'#B9AE9C','font-size':11};
+if(C.now>a&&C.now<z)o.push(e('path',{d:`M${X(C.now)} 6V92`,stroke:'#7CC48A','stroke-width':2}));o.push(e('text',{...s,x:6,y:107},hm(a)),e('text',{...s,x:354,y:107,'text-anchor':'end'},hm(z)));$('cv').replaceChildren(...o)}catch(e){}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(b){hold=0;send(`&set=${b.dataset.s}`)}});
+$('none').onclick=()=>choose([],[]);$('pow').onclick=()=>send(`&set=${S&&S.rooms.some(r=>r.lamps.some(lit))?'off':'on'}`,'&room=');
+$('br').onclick=()=>send('&set=breathe');all('[data-t]',b=>b.onclick=()=>send(`&timer=${b.dataset.t}`));all('[data-b]',b=>b.onclick=()=>send(`&bed=${b.dataset.b}`,''));
+$('away').onclick=()=>S&&S.away&&!confirm('Turn vacation lights off?')||send(`&away=${S&&S.away?0:1}`,'');$('pc').onclick=()=>send('&pc=back','');
 // the way to STROBOCOP on the PC comes with the link and is remembered on this phone
 const H=new URLSearchParams(location.hash.slice(1)),bk=H.get('back')||'';if(/^https:\/\//.test(bk)){$('back').href=bk;$('back').hidden=false}
 let pc=H.get('pc');try{if(pc)localStorage.pc=pc;else pc=localStorage.pc}catch(e){}
 if(/^http:\/\/[\d.]+:\d+\/\?k=/.test(pc||'')){$('all').href=pc;$('all').hidden=false}
-ask('/state');setInterval(()=>document.hidden||busy||ask('/state'),3000);
+ask('/state').then(curve);setInterval(()=>document.hidden||busy||ask('/state'),3000);setInterval(()=>document.hidden||curve(),300000);
 </script></html>

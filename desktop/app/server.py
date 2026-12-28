@@ -1687,7 +1687,7 @@ class BoardEar(asyncio.DatagramProtocol):
             asyncio.ensure_future(self.answer(not data.startswith(b"back"), addr))
 
     async def answer(self, has, addr):
-        if has and time.monotonic() < BOARD.pop("mine", 0):    # just taken back on the PC: tell it so, once
+        if has and time.monotonic() < BOARD.get("mine", 0):    # just taken back on the PC: tell it so until it has heard it
             self.out.sendto(b"mine", addr)
             return
         st = ENGINE.state
@@ -1719,6 +1719,8 @@ async def device_hello():
             with lan_socket() as so:
                 for bc in lan_broadcasts():
                     so.sendto(b"strobocop", (bc, 38777))
+                if BOARD["ip"]:                    # and to it alone: Wi-Fi often loses broadcasts
+                    so.sendto(b"strobocop", (BOARD["ip"], 38777))
         except OSError:
             pass                                   # no network right now
     try:

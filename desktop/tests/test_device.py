@@ -570,6 +570,7 @@ class SoftHw:
     uptime = lambda self: self.t
     pressed = lambda self: False
     news = lambda self: []
+    remove = lambda self, n: player.drop(n)
     ask = lambda self, mac, all=False: None
     feed = lambda self: None
     tell_pc = lambda self, w: None
@@ -622,8 +623,10 @@ def test_vacation_says_when_and_survives_the_pc(tmp_path, monkeypatch):
     hw.words = [b"strobocop", b"mine", b"strobocop"]                                           # a tap in STROBOCOP still takes them
     asyncio.run(p.pause(1))
     assert not p.took and p.pc_here()
-    hw.t += 60                                                                                  # and when it is off, VACATION goes on
-    assert not p.pc_here() and p.away and p.wanted(int(hw.t))[0][0] == 70
+    assert not p.away and not (tmp_path / "away.flag").exists()                                # somebody is home: VACATION is over
+    hw.t, hw.words = hw.t + 60, [b"strobocop"]                                                  # also after a gap in the Wi-Fi
+    asyncio.run(p.pause(1))
+    assert not p.took and p.pc_here()
 
 
 def test_whites_and_several_rooms(tmp_path, monkeypatch):

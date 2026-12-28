@@ -3,6 +3,7 @@ import asyncio
 import datetime
 import json
 import shutil
+import socket
 import re
 import sys
 import time
@@ -423,7 +424,9 @@ def test_taking_turns_with_the_m5stack(start, monkeypatch):
         assert log[4:] == ["stop", b"yours keep", "start"] and not server.BOARD["has"]
         server.BOARD["mine"] = time.monotonic() + 30                # taken back on the PC: it is told so
         await hears(b"take KEY")
-        assert log[7:] == [b"mine"] and not server.BOARD["has"]
+        await hears(b"take KEY")                                    # the first answer got lost
+        assert log[7:] == [b"mine", b"mine"] and not server.BOARD["has"]
+        server.BOARD["mine"] = 0
         await hears(b"take KEY")
         assert server.BOARD["has"]
         server.BOARD["out"] = ear.out                               # device_hello above opened a real one
@@ -611,3 +614,20 @@ def test_pages_run_on_old_tablets():
     for bad in ("signal:AbortSignal.timeout(8)", "x.toSorted()", "/(?<=a)b/", "@container (", "width:3cqw", "(width<=600px)"):
         assert re.search(NEWER, bad), bad
     assert not re.search(NEWER, "/(?<name>a)/; a.sort(); @media (max-width:560px); c.signal")
+
+
+def test_the_board_hears_the_pc_without_broadcasts(start, monkeypatch):
+    server, ear = start(), socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    ear.bind(("127.0.0.1", 38777))
+    ear.settimeout(2)
+    monkeypatch.setattr("drivers.wiz.lan_broadcasts", lambda: [])
+    monkeypatch.setattr("drivers.wiz.lan_socket", lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+    server.BOARD["ip"] = "127.0.0.1"
+
+    async def go():
+        t = asyncio.create_task(server.device_hello())
+        await asyncio.sleep(0.3)
+        t.cancel()
+    asyncio.run(go())
+    assert ear.recv(99) == b"strobocop"
+    ear.close()

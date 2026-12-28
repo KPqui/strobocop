@@ -772,6 +772,9 @@ class Player:
                 if self.untold:
                     self.tell_tonight()
                 self.took = self.took and word == b"strobocop"
+                if word == b"mine" and self.away:      # somebody is at the PC and wants the lamps: VACATION is over
+                    self.away = False
+                    self.hw.remove("away.flag")
                 self.step_back()
                 if up - self.news > 60:
                     self.news = up

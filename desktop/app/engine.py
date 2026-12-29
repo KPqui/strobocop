@@ -343,6 +343,14 @@ def sundown_level(sl, lt):
     return rgb, inten, phase
 
 
+FLICK_S = 600                   # s: light after a flick of the wall switch
+
+
+def flick_colour(r, g, b):
+    """SUNDOWN's colour, but at least as yellow as a candle: deep red is no light to do things by."""
+    return (255, max(g, 120), max(b, 34)) if r else (255, 150, 62)
+
+
 def sundown_lift(inten):
     """SUNDOWN at the comfort spot of MASTER: how much of BOOST (0..1) is in it. The early evening is bright (all the lamps give
     in this colour, a touch of white), towards bedtime less and less, and nothing when the lights are low: it stays dark late."""
@@ -1140,6 +1148,23 @@ class Engine:
             old = q.get(fid)
             q[fid] = {"rgb": rgb, "until": now + max(3.0, min(4 * 3600.0, float(secs))), "what": what,
                       "t0": old["t0"] if old and old["until"] > now else now}
+
+    def flick(self, fid):
+        """Switched off and on at the wall: the lamp's room gets light for a while, whatever is on. In the look of SUNDOWN
+        right now, but never darker or redder than one can see by; on VACATION an hour of full white (for visitors)."""
+        s = self.state
+        room = next(((f.get("room") or "music") for f in self.fixtures if f["id"] == fid), None)
+        if room is None or s.get("mode") == "rave" or self.testing():
+            return
+        ids = [f["id"] for f in self.fixtures if (f.get("room") or "music") == room]
+        if (s.get("vacation") or {}).get("on"):
+            rgb, secs = self.WORK_RGB, 3600
+        else:
+            (r, g, b), inten, _ = sundown_level(s["sleep"], time.localtime())
+            rgb, secs = tuple(c * max(60, lifted(inten)) / 100 for c in flick_colour(r, g, b)), FLICK_S
+        self.quick_on(ids, "flick", secs)
+        for i in ids:
+            self.quick[i]["rgb"] = rgb
 
     def quick_off(self, ids=None):
         now = time.monotonic()

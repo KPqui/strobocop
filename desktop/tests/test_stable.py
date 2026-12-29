@@ -684,3 +684,48 @@ def test_light_follows_me_fades_and_leaves_the_rest_alone(start, monkeypatch):
     s.follow_tick()
     up = run(2.2)
     assert up == sorted(up) and up[-1] == 200 and not en.fw_env and not en.off_ids
+
+
+def test_flick_of_the_wall_switch(start, monkeypatch):
+    from drivers import wiz
+    s = start({"mode": "mood", "sleep": {"auto": True, "bedtime": "00:00"}, "master": 100, "master_global": True})
+    en, now = s.ENGINE, [1000.0]
+    fx = [{"id": i, "room": r, "mac": "a8bb5000000%d" % n} for n, (i, r) in enumerate((("k1", "kitchen"), ("k2", "kitchen"), ("c", "corridor")))]
+    en.fixtures[:] = fx
+    monkeypatch.setattr(wiz.time, "perf_counter", lambda: now[0])
+    d = wiz.WizDriver(fx)
+    d.heard = now[0]
+
+    def answers(secs, *who):
+        for _ in range(round(secs * 10)):
+            now[0] += 0.1
+            for f in fx:
+                if f["id"] in who:
+                    d.on_reply({"method": "getPilot", "result": {"mac": f["mac"], "state": True}}, "1.1.1." + f["mac"][-1])
+    answers(300, "k1", "k2", "c")
+    answers(2, "k1", "k2")                                                                  # two seconds of bad Wi-Fi: nothing
+    answers(5, "k1", "k2", "c")
+    assert d.flipped == []
+    answers(5, "k2", "c")
+    answers(1, "k1", "k2", "c")
+    assert d.flipped == ["k1"]
+    d.flipped.clear()
+    answers(20)                                                                             # router off, then all come back one by one
+    answers(10, "c")
+    answers(10, "c", "k1")
+    answers(10, "c", "k1", "k2")
+    assert d.flipped == []
+    monkeypatch.setattr(s, "DRIVER", d)
+    monkeypatch.setattr(s.E, "sundown_level", lambda sl, lt: ((200, 16, 0), 5.0, "RUNNING"))
+    from drivers import MultiDriver
+    monkeypatch.setattr(s, "DRIVER", MultiDriver([type("Other", (), {"bulbs": {}})(), d]))      # beside Bluetooth lamps
+    d.flipped.append("k1")
+    s.follow_tick()
+    assert set(en.quick) == {"k1", "k2"} and en.quick["k1"]["rgb"] == pytest.approx((153, 72, 20.4)) and 598 < en.quick_left()["k1"] <= 600
+    en.state["vacation"] = {"on": True}
+    en.flick("c")
+    assert en.quick["c"]["rgb"] == en.WORK_RGB and en.quick_left()["c"] > 3590
+    en.quick.clear()
+    en.state["mode"] = "rave"
+    en.flick("c")
+    assert not en.quick                                                                     # never into a show

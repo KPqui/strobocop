@@ -575,13 +575,16 @@ FOLLOW_ME = motion_live.Live()
 
 
 def follow_tick():
-    """LIGHT FOLLOWS ME, once a loop: which rooms are dark. VACATION and tests are left alone."""
+    """The wall switches and LIGHT FOLLOWS ME, once a loop: which rooms are dark. VACATION and tests are left alone."""
     st = ENGINE.state
+    wiz = next((d for d in getattr(DRIVER, "parts", [DRIVER]) if hasattr(d, "say_again")), None)      # beside Bluetooth lamps too
+    while wiz and wiz.flipped:
+        ENGINE.flick(wiz.flipped.pop())
     ENGINE.follow_dark = set() if (st.get("vacation") or {}).get("on") or ENGINE.testing() or BOARD["has"] else FOLLOW_ME.dark()
-    if hasattr(DRIVER, "say_again"):
-        DRIVER.repeat = 30.0 if FOLLOW_ME.on else 2.0             # talk less: the lamps may stop sensing after every command
+    if wiz:
+        wiz.repeat = 30.0 if FOLLOW_ME.on else 2.0             # talk less: the lamps may stop sensing after every command
         while FOLLOW_ME.on and FOLLOW_ME.pushed:
-            DRIVER.say_again(FOLLOW_ME.pushed.pop())
+            wiz.say_again(FOLLOW_ME.pushed.pop())
 
 
 async def walk_page(request):

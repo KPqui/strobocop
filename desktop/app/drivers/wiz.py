@@ -175,6 +175,7 @@ def norm_mac(m):
     return "".join(ch for ch in str(m or "").lower() if ch in "0123456789abcdef")
 
 
+OFF_S = 3.0          # a bulb silent this long, while others answered, had its power cut (they are asked 25 times a second)
 BOOT_WAIT = 3.0     # s after start: a bulb isn't told anything before its own state was read (or this passed)
 
 
@@ -250,6 +251,8 @@ class WizDriver:
         self.log_t = time.perf_counter()
         self.work, self.work_white = set(), {}
         self.repeat = 2.0
+        self.flipped = []            # bulbs just switched on at the wall
+        self.heard, self.blind = 0.0, -1e9     # when any bulb answered; when none did for a moment (router, PC asleep)
         self.t0 = time.perf_counter()
 
     @property
@@ -278,6 +281,9 @@ class WizDriver:
 
     async def start(self):
         self.t0, self.white = time.perf_counter(), 0.0
+        self.heard = self.t0
+        for b in self.bulbs.values():
+            b.last_reply = 0.0       # what was before says nothing about now
         try:
             await self._open()
         except OSError as ex:                      # no network yet (after a power cut the router is slower): _find tries again
@@ -315,6 +321,12 @@ class WizDriver:
                 if b.ip != ip:
                     print(time.strftime("%H:%M:%S"), b.fx.get("name", b.fx["id"]), "found at", ip, flush=True)
                 b.ip = ip
+                if now - self.heard > 1.5:
+                    self.blind = now
+                self.heard = now
+                if now - self.t0 > 60 and now - b.last_reply > OFF_S and now - self.blind > 180:
+                    self.flipped.append(b.fx["id"])
+                    b.sent_p = None                      # it shows its own light now: say ours again
                 b.last_reply = now
                 if b.seen is None and b.sent_p is None and msg.get("method") == "getPilot" and "state" in res:
                     b.seen = from_pilot(res)

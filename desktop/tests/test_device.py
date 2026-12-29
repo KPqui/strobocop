@@ -816,3 +816,15 @@ def test_the_switches_and_the_curve(tmp_path, monkeypatch):
     assert p.wanted(hw.now())[0] == (60, player.white("k2700")) and p.wanted(hw.now())[1] == player.OFF
     p.do({"away": "1"}) if (tmp_path / "plan.txt").write_text("1 0 0\n") else None
     assert p.curve()["c"] == []
+
+
+def test_the_wall_switch_at_home_is_warm(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sundown.txt").write_text("500 0 80 255 176 99\n2000 0 5 200 16 0\n3000 0 0 0 0 0\n")
+    hw = SoftHw(1000)
+    p = player.Player({"made": 0, "key": "K", "lamps": export.lamps(WIZ)[0]}, hw)
+    for t, want in ((1000, (80, (255, 176, 99))), (2500, (60, (255, 120, 34))), (90000, (60, (255, 150, 62)))):
+        hw.t = t
+        p.flipped(1)
+        assert p.wanted(t)[1] == want and p.wanted(t + 599)[1] == want
+        assert p.wanted(t + 601)[1] == p.wanted(t + 601)[0]                                       # and back, the other room never changed

@@ -23,7 +23,7 @@ REFRESH = 1800            # s: every lamp is told its light again this often (a 
 RETRY = (60, 120, 300, 600)   # s until a lamp that didn't answer is tried again
 EPOCH = 946684800 if time.gmtime(0)[0] == 2000 else 0      # ESP32 counts from 2000, the plan from 1970
 HOLD = 12 * 3600          # s: a room set by hand goes back to SUNDOWN after this
-FLIP = 3600               # s: switched off and on at the wall, the lamp's room has full light this long, whatever else is planned
+FLIP, FLICK = 3600, 600   # s: switched off and on at the wall, the lamp's room has light this long: on VACATION full white, else as SUNDOWN
 SILENT = 6                # questions in a row a lamp left open (one every 1-2 s): its power was off
 PC_GONE = 45              # s without a sign of STROBOCOP on the PC (it sends one every 10 s) until the lamps are ours again
 OFF = (0, (0, 0, 0))      # a light is (level 0-100, (r, g, b) at full strength)
@@ -738,12 +738,18 @@ class Player:
             await self.pause(2 if self.breath else 1 if self.away and TV in [x[1] for x in self.plan.state.values()] else 5)
 
     def flipped(self, i):
-        """The wall switch: full light in this lamp's room for an hour, then back to whatever is planned."""
+        """The wall switch: light in this lamp's room for a while, then back to whatever is planned. The same as flick() in
+        engine.py: SUNDOWN's look, but never darker or redder than one can see by; on VACATION full white."""
         now = self.hw.now()
+        own = (100, "full", now - HOLD + FLIP)
+        if not self.away:
+            level, rgb = self.sun.at(self.evening(now)).get(0, OFF)
+            rgb = (255, max(rgb[1], 120), max(rgb[2], 34)) if level else (255, 150, 62)
+            own = (max(60, level), "%02x%02x%02x" % rgb, now - HOLD + FLICK)
         print(self.lamps[i]["name"], "was switched on at the wall")
         for k, l in enumerate(self.lamps):
             if l.get("room") == self.lamps[i].get("room"):
-                self.own[k] = (100, "full", now - HOLD + FLIP)
+                self.own[k] = own
                 self.timer.pop(k, None)
                 self.breath.discard(k)
                 self.told.pop(k, None)

@@ -39,6 +39,7 @@ BASIC should feel like an easy-mode lighting director: lots happening, few simpl
 Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shadow world".
 
 ## Later
+- New Year (0.62, PLAY, newyear.py): a one-minute build-up by the PC's clock, then dark or our own fireworks, with a preview. PC only.
 - Sound input: the kick threshold already follows the music (mean + spread of the last second, near the loudest recent bass), and the
   tempo does not depend on it. Only the "too quiet" floor is fixed (GAIN moves it): it could set itself from the input.
 - Voice for setting a scene by hand ("couch left 30, couch right 80", "more contrast"). Step 1: a text line on the phone page, spoken with the

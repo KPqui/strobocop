@@ -66,6 +66,7 @@ sys.path.insert(0, str(APP))
 import effects as FXE  # noqa: E402
 import motion_live  # noqa: E402
 import motion_probe  # noqa: E402
+import newyear  # noqa: E402
 import engine as E  # noqa: E402
 import phrase  # noqa: E402
 import choreo
@@ -1099,6 +1100,17 @@ async def ws_handler(request):
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
                 await ws.send_json({"type": "vac_plan", **vac_summary()})
+            elif op == "newyear":                     # PLAY: countdown to midnight / its preview / off
+                finale = "fireworks" if m.get("finale") == "fireworks" else "sky"
+                if m.get("preview"):
+                    ENGINE.ny_preview = {"t0": time.monotonic(), "finale": finale}
+                elif m.get("on"):
+                    ENGINE.state["newyear"] = {"at": newyear.next_midnight(), "finale": finale}
+                else:
+                    ENGINE.ny_preview, ENGINE.state["newyear"] = None, None
+                    E.vacation.keep_awake(bool((ENGINE.state.get("vacation") or {}).get("on")))
+                _dirty["t"] = time.monotonic()
+                await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "vac_preview":                 # a whole evening in 90 s
                 ENGINE.vac_preview()
                 await broadcast({"type": "state", "state": ENGINE.state})
@@ -1442,6 +1454,10 @@ async def show_loop(app):
                 fallback_check()
             house_result()
             follow_tick()
+            if ENGINE.state.get("newyear") and n % 40 == 0:
+                E.vacation.keep_awake(True)                # a sleeping PC would miss midnight
+                if BOARD["has"] and ENGINE.newyear_running():
+                    await board_back()                     # someone used the phone page: the countdown needs the lamps
             frame = boot_blend(safe_frame())
             if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
                 ENGINE.rot_changed = False
@@ -1484,6 +1500,8 @@ async def show_loop(app):
                                  "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
                                  "waiting": ENGINE.state["mode"] if ENGINE.waiting else None,
                                  "house": (getattr(ENGINE, "house", None) or {}).get("kind"),
+                                 "ny": {"clock": time.strftime("%H:%M:%S"), "preview": bool(getattr(ENGINE, "ny_preview", None)),
+                                        "left": int((ENGINE.state.get("newyear") or {}).get("at", 0) - time.time()) if ENGINE.state.get("newyear") else None},
                                  "follow_me": FOLLOW_ME.state(),
                                  "house_landed": (lambda h: h[0] if h and time.monotonic() - h[1] < 120 else None)(getattr(ENGINE, "house_last", None)),
                                  "groove": groove_now(),
@@ -1677,7 +1695,7 @@ async def board_back():
     await board_turn(False)
 
 
-LIGHT_OPS = {"quick", "cook", "house", "hit", "follow_me", "go", "rot_go", "arr_go", "bed_now", "bed_shift", "preset", "sync", "vacation", "vac_preview", "set_cmd", "board_back"}
+LIGHT_OPS = {"quick", "cook", "house", "hit", "follow_me", "go", "rot_go", "arr_go", "bed_now", "bed_shift", "preset", "sync", "vacation", "vac_preview", "set_cmd", "board_back", "newyear"}
 LIGHT_PATHS = {"mode", "direct", "rave", "mood", "sleep", "power", "lamp_off", "blackout", "vacation", "master", "boost", "home_scene", "work"}
 
 

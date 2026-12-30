@@ -327,7 +327,6 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
      <button class="fxB" data-house="WAVE"><b>La-ola</b><small>a warm wave runs round the flat</small></button>
      <button class="fxB" data-house="SPIN"><b>Spin</b><small>one light races round, faster and faster</small></button>
      <button class="fxB rose" data-house="ROULETTE"><b>Cosy roulette</b><small>the light spins and picks a spot for two · only that spot stays lit, in red</small></button>
-     <button class="fxB" data-house="COUNTDOWN"><b>Midnight countdown</b><small>tap 10 seconds before: ten ticks, then gold rain</small></button>
      <button class="fxB rose" data-house="HEART"><b>Heartbeat</b><small>the whole flat beats in deep red</small></button>
      <button class="fxB" data-house="CHAMPAGNE"><b>Champagne</b><small>golden bubbles everywhere</small></button>
      <button class="fxB" data-house="RAID"><b>Police raid</b><small>a slow beacon goes round · hide the snacks</small></button>
@@ -337,6 +336,13 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
      <button class="tog" id="hFollow" aria-label="Light follows me on or off"><i></i></button></div>
     <p class="note" id="hFollowN" style="margin:0" role="status"></p>
     <a class="linkb" href="/walk">Experiment: do the lamps notice me?</a>
+   </section>
+   <section class="panel" id="pNY">
+    <div class="rHead"><div><h3 class="serif">New Year</h3><p class="note" style="margin:4px 0 0">The last minute builds up to midnight by this PC's clock, then:</p></div>
+     <button class="tog" id="hNyTog" aria-label="Countdown ready for midnight on or off"><i></i></button></div>
+    <div class="segH" id="hNyEnd"><button data-f="sky">Dark: watch the sky</button><button data-f="fireworks">Our own fireworks</button></div>
+    <button class="linkb" id="hNyPrev">Preview (30 seconds)</button>
+    <p class="note" id="hNyN" style="margin:0" role="status"></p>
    </section>
    <section class="panel" id="pAway">
     <div class="rHead"><div><h3 class="serif">Away</h3><p class="note" style="margin:4px 0 0">Vacation: lamps act like someone is home</p></div>
@@ -1425,6 +1431,10 @@ function homeBuild(){
     hStart(); };
   musicBuild();
   $('hFollow').onclick = () => send({op:'follow_me', on: !FOLLOWS});
+  const nyFin = () => (S.newyear || {}).finale || HOME.nyFin || 'sky';
+  $('hNyTog').onclick = () => send({op:'newyear', on: !S.newyear, finale: nyFin()});
+  $('hNyPrev').onclick = () => send({op:'newyear', preview: true, finale: nyFin()});
+  $('hNyEnd').querySelectorAll('button').forEach(b => b.onclick = () => { HOME.nyFin = b.dataset.f; if (S.newyear) send({op:'newyear', on: true, finale: b.dataset.f}); else b.parentElement.querySelectorAll('button').forEach(o => o.classList.toggle('on', o === b)); });
   document.querySelectorAll('[data-house]').forEach(b => b.onclick = () => { hFree(); send({op:'house', kind: b.dataset.house}); });
   $('mSets').onclick = () => { VIEW = 'set'; localStorage.setItem('sc_view', VIEW); if (S.mode !== 'rave') set(['mode'], 'rave'); render(); };
   window.hStart = () => {
@@ -1600,6 +1610,10 @@ function homeFrame(m){
   homeWarn(m.status);
   if (!BASIC.includes(VIEW)) return;
   musicFrame(m);
+  if (m.ny) { const y = S.newyear, l = m.ny.left, fin = (y || {}).finale || HOME.nyFin || 'sky';
+    $('hNyTog').classList.toggle('on', !!y); $('hNyEnd').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.f === fin));
+    const t = m.ny.preview ? 'Preview playing' : !y ? 'Off · PC clock ' + m.ny.clock : l > 60 ? `Ready. PC clock ${m.ny.clock} · starts at 23:59, in ${l >= 3600 ? Math.floor(l / 3600) + ' h ' : ''}${Math.floor(l % 3600 / 60)} min` : l > 0 ? `Counting: ${l}` : 'Happy New Year! Pick a scene to end it.';
+    if ($('hNyN').textContent !== t) $('hNyN').textContent = t; }
   { const f = m.follow_me || {}, w = {waiting:'no news yet, normal light', moving:'you', quiet:'quiet, lit', empty:'dark'}; FOLLOWS = !!f.on; $('hFollow').classList.toggle('on', FOLLOWS);
     const t = f.on ? Object.entries(f.rooms).map(([r, x]) => r[0].toUpperCase() + r.slice(1) + ': ' + w[x]).join(' · ') : f.error || ''; if ($('hFollowN').textContent !== t) $('hFollowN').textContent = t; }
   { const h = m.house; document.querySelectorAll('[data-house]').forEach(b => b.classList.toggle('on', b.dataset.house === h));

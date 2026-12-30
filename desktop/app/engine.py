@@ -9,6 +9,7 @@ import re
 import time
 
 import directors as DIR
+import newyear
 import vacation
 import effects as FXE
 import psy as PSY
@@ -970,6 +971,7 @@ class Engine:
             out = {k: tuple(c * (1 + up * (255 / max(v) - 1)) for c in v) if max(v) > 0 and k not in self.off_ids else v
                    for k, v in out.items()}
         out = self._house(out)
+        out = self._newyear(out)
         # LEVEL (trim) and COLOUR BALANCE (gain, % per red/green/blue): a lamp without a shade, or with a
         # different shade, shows the same colour warmer or cooler than the others; its balance evens that out
         g = {}
@@ -1210,7 +1212,7 @@ class Engine:
     # HOUSE EFFECTS (PLAY page, for fun): short moments over the whole flat, then everything goes back.
     # Lamps run in flat order (rooms as listed, lamps left to right). WiZ colours glide, so they move in light, not hits.
     COSY_RED = (230, 24, 30)
-    HOUSE = {"WAVE": 10.0, "SPIN": 14.0, "ROULETTE": 13.0, "COUNTDOWN": 22.0, "HEART": 15.0, "CHAMPAGNE": 20.0, "RAID": 14.0}
+    HOUSE = {"WAVE": 10.0, "SPIN": 14.0, "ROULETTE": 13.0, "HEART": 15.0, "CHAMPAGNE": 20.0, "RAID": 14.0}
 
     def house_start(self, kind):
         if kind not in self.HOUSE:
@@ -1239,6 +1241,49 @@ class Engine:
         if not out:
             for r in dict.fromkeys(f.get("room") or "music" for f in self.fixtures):
                 out.append(([f["id"] for f in self.fixtures if (f.get("room") or "music") == r], "the " + r + (" room" if r == "music" else "")))
+        return out
+
+    # NEW YEAR (newyear.py): armed on PLAY, it starts by itself at 23:59 by this PC's clock
+    def newyear_x(self):
+        """(seconds from midnight, finale) while the countdown or its preview plays, else None."""
+        p = getattr(self, "ny_preview", None)
+        if p:
+            x = newyear.preview_x(time.monotonic() - p["t0"], p["finale"])
+            if x is not None:
+                return x, p["finale"]
+            self.ny_preview = None
+        ny = self.state.get("newyear") or {}
+        if ny.get("at"):
+            x = time.time() - ny["at"]
+            if x >= newyear.END.get(ny.get("finale"), 0):
+                self.state["newyear"], self.rot_changed = None, True     # over (or the PC was off at midnight)
+            elif x >= -newyear.BUILD:
+                return x, ny["finale"]
+        return None
+
+    def newyear_running(self):
+        return self.newyear_x() is not None
+
+    def _newyear(self, out):
+        now = self.newyear_x()
+        if now is None:
+            return out
+        x, finale = now
+        flick = {i for i, e in getattr(self, "quick", {}).items() if e["what"] == "flick" and e["until"] > time.monotonic()}
+        ids = [f["id"] for f in self.fixtures if f["id"] in out and f["id"] not in flick]     # a wall switch still works
+        if getattr(self, "ny_preview", None):
+            k = 1.0
+        else:                                              # in over 3 s, back out over 5
+            k = max(0.0, min(1.0, (x + newyear.BUILD) / 3, (newyear.END[finale] - x) / 5))
+        out = dict(out)
+        for fid, c in zip(ids, newyear.light(x, finale, len(ids))):
+            if c is None:
+                c = (0, 0, 0)
+                self.off_ids.add(fid)                      # really off, also during a show
+            else:
+                self.off_ids.discard(fid)
+            self.work_full.discard(fid)
+            out[fid] = c if k >= 1 else tuple(a + (b - a) * k for a, b in zip(out[fid], c))
         return out
 
     def _house(self, out):
@@ -1273,16 +1318,6 @@ class Engine:
                 else:
                     k = max(0.0, 1 - (t - (ln - 1.5)) / 1.5)
                     c = tuple(w * k for w in white)
-            elif h["kind"] == "COUNTDOWN":                # ten soft ticks that grow, a breath of dark, then gold rain
-                if t < 9.5:
-                    k = (0.15 + 0.6 * t / 10) * (0.45 + 0.55 * math.exp(-(t % 1.0) * 4))
-                    c = tuple(w * k for w in (255, 150, 45))
-                elif t < 10.0:
-                    c = (0, 0, 0)
-                elif t < 11.0:
-                    c = (255, 215, 160)
-                else:
-                    c = tuple(w * sparkle(i, t, 3.0) for w in (255, 185, 80))
             elif h["kind"] == "HEART":                    # a slow double beat in deep red
                 ph = t % 1.3
                 k = 0.1 + 0.9 * math.exp(-((ph - 0.12) / 0.09) ** 2) + 0.6 * math.exp(-((ph - 0.45) / 0.1) ** 2)
@@ -1783,6 +1818,9 @@ class Engine:
         self.frozen, self.drop_at, self.test_until = None, None, 0
         self.exec.clear()
         self.go()
+        if self.newyear_running():                    # a new pick during the countdown ends it
+            self.ny_preview, self.state["newyear"] = None, None
+            self.rot_changed = True
 
     def go(self):
         """GO: leave INTERMISSION; the show fades back in over 4 bars from the next kick on."""

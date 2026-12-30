@@ -17,7 +17,7 @@ APP = Path(__file__).resolve().parents[1] / "app"
 FX = [{"id": i, "room": r} for i, r in (("m1", "music"), ("m2", "music"), ("m3", "music"), ("m4", "music"),
                                         ("k1", "kitchen"), ("k2", "kitchen"), ("c1", "corridor"), ("c2", "corridor"))]
 SUNSET = 15.93
-LOCAL = ("server", "engine", "vacation", "drivers", "phrase", "choreo", "setshow", "audio", "effects",
+LOCAL = ("server", "engine", "vacation", "drivers", "newyear", "phrase", "choreo", "setshow", "audio", "effects",
          "psy", "directors", "groove")
 
 
@@ -761,7 +761,7 @@ def test_party_tricks_move_softly_and_end(start, monkeypatch):
     en.fixtures[:] = [{"id": str(i), "room": r} for i, r in enumerate(["music"] * 4 + ["kitchen"] * 3)]
     monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
     base = {f["id"]: (10.0, 10.0, 10.0) for f in en.fixtures}
-    for kind in ("COUNTDOWN", "HEART", "CHAMPAGNE", "RAID"):
+    for kind in ("HEART", "CHAMPAGNE", "RAID"):
         now[0] = 100.0
         en.house_start(kind)
         frames = []
@@ -890,3 +890,66 @@ def test_a_tapped_colour_starts_a_waiting_rave_tab(start):
         await send(op="set", path=["rave", "palette"], value=2)
         assert not en.waiting
     _drive(start, {"mode": "direct"}, script)
+
+
+def test_new_year_by_the_clock(start, monkeypatch):
+    s = start({"mode": "rave", "sleep": {"auto": False}})
+    en, NY = s.ENGINE, s.E.newyear
+    en.fixtures[:] = [{"id": str(i), "room": "music"} for i in range(8)]
+    en.all_fixtures = en.fixtures
+    midnight = NY.next_midnight()
+    assert 0 < midnight - time.time() <= 86400 + 3600 and time.localtime(midnight)[3:5] == (0, 0)
+    now = [midnight - 3600]
+    monkeypatch.setattr(s.E.time, "time", lambda: now[0])
+    base = {f["id"]: (7.0, 7.0, 7.0) for f in en.fixtures}
+
+    def at(x):
+        now[0], en.off_ids, en.work_full = midnight + x, set(), {"0"}
+        return en._newyear(dict(base))
+    for finale in ("sky", "fireworks"):
+        en.state["newyear"] = {"at": midnight, "finale": finale}
+        assert at(-3600) == base and at(-61) == base                               # an hour before: nothing happens
+        build = [at(-57 + k / 10) for k in range(565)]                             # the last minute
+        level = [max(max(v) for v in f.values()) for f in build]
+        assert max(level[:200]) < 170 and max(level[-90:]) > 220 and "0" not in en.work_full          # quiet first, bright at the end
+        assert max(at(-0.3).values()) == (0, 0, 0) and en.really_off() >= set(base)    # one breath in the dark
+        if finale == "sky":
+            assert all(max(v) == 0 for x in (0, 5, 300, 599) for v in at(x).values()) and en.really_off() >= set(base)
+            assert max(at(614)["0"]) > 40 and at(619.9)["0"][0] < 12 + at(614)["0"][0]
+        else:
+            assert min(max(v) for v in at(0.1).values()) > 240                     # midnight: everything at once
+            sky = [at(2 + k / 20) for k in range(400)]
+            bright = [max(max(v) for v in f.values()) for f in sky]
+            assert max(bright) > 200 and len({tuple(round(c) for c in f["3"]) for f in sky}) > 20
+            assert max(sum(a < 120 <= b for a, b in zip([max(f[i]) for f in sky], [max(f[i]) for f in sky][1:])) for i in base) <= 3 * 20   # never a strobe
+        assert at(NY.END[finale] + 1) == base and en.state["newyear"] is None      # over: disarmed by itself
+    en.state["newyear"] = {"at": midnight - 86400, "finale": "sky"}                # the PC was off at midnight
+    assert at(0) == base and en.state["newyear"] is None
+
+
+def test_new_year_preview_and_the_last_pick(start, monkeypatch):
+    s = start({"mode": "direct", "sleep": {"auto": False}})
+    en, NY = s.ENGINE, s.E.newyear
+    en.fixtures[:] = [{"id": str(i), "room": "music"} for i in range(6)]
+    now = [500.0]
+    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    base = {f["id"]: (7.0, 7.0, 7.0) for f in en.fixtures}
+    for finale, secs in (("sky", 22), ("fireworks", 30)):
+        en.ny_preview = {"t0": now[0], "finale": finale}
+        assert en.newyear_running()
+        now[0] += secs - 1
+        en.off_ids = set()
+        assert en._newyear(dict(base)) != base
+        now[0] += 2
+        assert en._newyear(dict(base)) == base and en.ny_preview is None, finale   # over by itself, short
+    armed = {"at": time.time() + 7200, "finale": "sky"}
+    en.state["newyear"] = dict(armed)
+    en.fresh()
+    assert en.state["newyear"] == armed                                            # hours before: a scene leaves it armed
+    en.state["newyear"]["at"] = time.time() + 30
+    en.fresh()
+    assert en.state["newyear"] is None                                             # during it: the new pick wins
+    en.state["newyear"] = {"at": time.time() + 10, "finale": "sky"}
+    en.quick = {"2": {"what": "flick", "until": now[0] + 300}}                     # somebody used the wall switch
+    en.off_ids = set()
+    assert en._newyear(dict(base))["2"] == base["2"]

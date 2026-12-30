@@ -1026,3 +1026,16 @@ def test_room_slider_covers_the_whole_room(start):
     assert max(en.frame()["b1"]) == pytest.approx(max(en.quick["b1"]["rgb"]))                 # emergency light: full
     en.state["room_level"] = {"bedroom": "x"}
     en.frame()                                                                                # a bad value is ignored
+
+
+def test_home_screen_icon_keeps_the_full_page(start):
+    """Added to a phone's or tablet's Home Screen from all controls, the icon must not jump to the box's simple page."""
+    s = start()
+
+    async def go():
+        app = s.web.Application()
+        app.router.add_get("/manifest.webmanifest", s.manifest)
+        async with TestServer(app) as srv, ClientSession() as c:
+            m = await (await c.get(srv.make_url("/manifest.webmanifest"))).json(content_type=None)
+            assert "all=1" in m["start_url"]
+    asyncio.run(go())

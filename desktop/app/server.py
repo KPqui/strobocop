@@ -413,7 +413,7 @@ async def manifest(request):
     if not allowed(request):
         return web.Response(status=403)
     return web.json_response({
-        "name": "STROBOCOP", "short_name": "STROBOCOP", "start_url": f"/?k={KEY}", "scope": "/",
+        "name": "STROBOCOP", "short_name": "STROBOCOP", "start_url": f"/?k={KEY}&all=1", "scope": "/",     # all=1: the icon opens this page, not the box's
         "display": "standalone", "background_color": "#07090B", "theme_color": "#07090B", "orientation": "any",
         "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
                   {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},

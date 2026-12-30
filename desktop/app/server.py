@@ -762,7 +762,9 @@ FOLLOW = follow.Follower()
 
 def follow_clock(c):
     """FOLLOW MODE (Crate Boy PLAY): load the set's map, keep the set's position on Crate Boy's clock, test look,
-    lights on/off. Only takes the lamps while Crate Boy is playing or testing; never asks anything."""
+    lights on/off. Only takes the lamps while Crate Boy is playing or testing with its light show ticked; never asks anything."""
+    if c and c.get("lights") is False and c.get("state") != "test":
+        c = dict(c, state="stopped")                       # light show not ticked: the music plays, the lamps stay as they are
     st = getattr(ENGINE, "set", None)
     mine = bool(st and st.get("follow"))
     if not c or c.get("state") not in ("playing", "paused", "test"):

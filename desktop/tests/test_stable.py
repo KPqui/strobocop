@@ -747,3 +747,19 @@ def test_flick_of_the_wall_switch(start, monkeypatch):
     en.state["mode"] = "rave"
     en.flick("c")
     assert not en.quick                                                                     # never into a show
+
+
+def test_crate_boy_without_its_light_show_leaves_the_lamps_alone(start, tmp_path, monkeypatch):
+    s = start({"mode": "mood", "sleep": {"auto": True}})
+    (tmp_path / "map.json").write_text("{}")
+    monkeypatch.setattr(s.choreo, "load", lambda p: {})
+    monkeypatch.setattr(s.choreo, "Choreo", lambda *a, **k: object())                    # the show itself is not the point here
+    monkeypatch.setattr(s.setshow, "Score", lambda *a, **k: object())
+    clock = lambda lights: {"v": 1, "state": "playing", "set": "x", "map": str(tmp_path / "map.json"), "pos_s": 10,
+                            "at_ms": time.time() * 1000, "rate": 1, "lights": lights, "lead_ms": 180, "seq": 1}
+    s.follow_clock(clock(False))
+    assert s.ENGINE.state["mode"] == "mood" and not getattr(s.FOLLOW, "took", False)
+    s.follow_clock(clock(True))                                                           # ticked during the set: the show takes over
+    assert s.ENGINE.state["mode"] == "rave" and s.FOLLOW.took
+    s.follow_clock(clock(False))                                                          # and unticked again: the lamps go back
+    assert s.ENGINE.state["mode"] == "mood" and not s.FOLLOW.took

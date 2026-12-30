@@ -228,7 +228,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
 #viewHome .sl span{width:84px;flex:none}#viewHome .sl input{flex:1;accent-color:#C89B5A}
 #viewHome .lbl2{font-size:12px;letter-spacing:1px;color:#8E8494;text-transform:uppercase;margin-top:4px}
 @media (max-width:900px){#viewHome .hGrid{display:flex;flex-direction:column}#viewHome .hGrid > .side{display:contents}
-  #viewHome #hRooms{order:1;width:100%}#viewHome .pMore{width:100%}#viewHome .pScenes{order:2}#viewHome .pTonight{order:3}#viewHome .pMore{order:4}}
+  #viewHome #hRooms{order:1;width:100%}#viewHome .pMore,#viewHome .pMove{width:100%}#viewHome .pScenes{order:2}#viewHome .pMove{order:3}#viewHome .pTonight{order:4}#viewHome .pMore{order:5}}
 @media (max-width:900px){#viewHome .hGrid{grid-template-columns:1fr}}
 @media (max-width:560px){#viewHome .hRooms{grid-template-columns:1fr}#viewHome .room.big{grid-row:auto}#viewHome .hTop h2{font-size:25px}}
 @media (max-width:560px){body.homeMode #views button[data-view="setup"]{display:none}body.homeMode #views button{padding-left:12px;padding-right:12px}}   /* SETUP sits inside ADVANCED on a phone */
@@ -294,6 +294,13 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
  <div class="hGrid" id="pgHome">
   <div class="side">
    <section class="hRooms" id="hRooms" aria-label="rooms"></section>
+   <section class="panel pMove">
+    <div><h3 class="serif">Movement</h3><p class="note" style="margin:4px 0 0">On top of the scene that is on</p></div>
+    <div class="scenes" id="hMoves"></div>
+    <div class="rHead" style="margin-top:4px"><span class="note" style="font-size:14px">Change colours by itself, every 4 minutes</span></div>
+    <div class="segH" id="hRot"><button data-g="">Off</button><button data-g="Party">Party</button><button data-g="String lights">String lights</button></div>
+    <p class="note hide" id="hMoveN" style="margin:0" role="status"></p>
+   </section>
   </div>
   <aside class="side">
    <section class="panel pTonight">
@@ -1290,6 +1297,14 @@ function renderDirect(){
 const HOME = {rgb: {}, open: new Set(JSON.parse(localStorage.getItem('sc_open') || '[]'))};
 const hScene = () => S.mode === 'direct' && !(S.vacation || {}).on ? S.home_scene || null : null;   // shared by PC and phone
 const hEsc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+// MOVEMENTS: laid over whichever scene is on, and kept when another scene is picked
+const HMOVES = [
+  {n:'As it is', d:"the scene's own movement", m:null},
+  {n:'Breathing', d:'all swell gently', m:{type:'BREATHE', period:12, depth:45, spread:70}},
+  {n:'Shifting focus', d:'some lamps sink while others rise', m:{type:'FOCUS', period:40, depth:85}},
+  {n:'Golden drift', d:'slow waves that never repeat', m:{type:'GOLDEN', period:17, depth:65}},
+  {n:'Candlelight', d:'a soft, restless shimmer', m:{type:'CANDLE', depth:40}},
+];
 const HSCENES = [
   {n:'Sundown', d:'the evening curve, our default', bg:'linear-gradient(135deg,#3A2A16,#1A1410)', bd:'#C89B5A', tx:'#F3D3A0', sundown: true},
   // every lamp the same colour (KP 2026-12-22: mixed colours per lamp looked like a mistake)
@@ -1344,6 +1359,8 @@ function hFree(){
   send({op:'cancel_fade'});
   if (S.blackout) set(['blackout'], false); if (S.power === false) set(['power'], true); }
 // 'auto' goes last: setting it is what lets SUNDOWN take over, otherwise the lamps keep the old scene or show
+const hMove = () => HMOVES.find(m => m.n === localStorage.getItem('sc_move')) || HMOVES[0];
+const sceneAssign = sc => Object.fromEntries(CFG.fixtures.map((f, i) => [f.id, sc.pal ? {type:'colour', colour: sc.pal[i % sc.pal.length], intensity: sc.level} : sc.lamp(i)]));
 function hSundown(){ set(['home_scene'], null); set(['mode'], 'mood'); set(['sleep', 'auto'], true); }
 
 // ROOM MOODS (KP 2026-12-20): one tap on a room's tile changes only that room, the rest of the flat keeps its mood.
@@ -1432,12 +1449,29 @@ function homeBuild(){
     hFree();
     if (((S.work || {}).ids || []).length) set(['work'], Object.assign({}, S.work, {ids: []}));   // WORK LIGHT lamps join the scene again
     if (sc.sundown) { hSundown(); return; }
-    CFG.fixtures.forEach((f, i) => assign[f.id] = sc.pal ? {type:'colour', colour: sc.pal[i % sc.pal.length], intensity: sc.level} : sc.lamp(i));
+    Object.assign(assign, sceneAssign(sc));
     if ((S.lamp_off || []).length) set(['lamp_off'], []);
     // a scene is exactly its own light: a movement left over from ADVANCED made Daylight drift to a cold blue-white
-    set(['mode'], 'direct'); set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, sc.motion || {type: 'STILL'})); set(['direct', 'assign'], assign);
+    set(['mode'], 'direct'); set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, hMove().m || sc.motion || {type: 'STILL'})); set(['direct', 'assign'], assign);
+    if ((S.direct || {}).rotation) set(['direct', 'rotation'], null);                  // a picked scene stays
     set(['home_scene'], sc.n); });
   $('hSceneOff').onclick = hSundown;
+  $('hMoves').innerHTML = HMOVES.map((m, k) => `<button class="scene" data-mv="${k}" style="background:#1D1C26;border-color:#4A4256;color:#EDE6DA">${m.n}<small>${m.d}</small></button>`).join('');
+  $('hMoves').querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
+    const m = HMOVES[+b.dataset.mv]; localStorage.setItem('sc_move', m.n);
+    if (S.mode !== 'direct' || (S.vacation || {}).on) { $('hMoveN').textContent = 'Saved. It starts with the next scene you pick (Sundown and music shows move by themselves).'; $('hMoveN').classList.remove('hide'); }
+    else set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, m.m || (HSCENES.find(s => s.n === S.home_scene) || {}).motion || {type: 'STILL'}));
+    homeRender(); });
+  $('hRot').querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
+    const list = HSCENES.filter(s => s.g === b.dataset.g);
+    const ro = (S.direct || {}).rotation;
+    if (!list.length) {                                                          // off: the colours of this moment stay
+      if (ro) { const k = Math.max(0, Math.floor((Date.now() / 1000 - ro.t0) / ro.every)) % ro.list.length;
+        set(['direct', 'assign'], ro.list[k]); set(['direct', 'rotation'], null); set(['home_scene'], null); }
+      homeRender(); return; }
+    $('hScenes').querySelector(`[data-hsc="${HSCENES.indexOf(list[0])}"]`).click();          // starts with the first one of the group
+    set(['direct', 'rotation'], {group: b.dataset.g, every: 240, t0: Date.now() / 1000, list: list.map(sceneAssign)});
+    set(['home_scene'], b.dataset.g + ', changing'); homeRender(); });
   $('hPower').onclick = powerToggle;
   $('hAdv').onclick = () => { VIEW = 'play'; localStorage.setItem('sc_view', VIEW); render(); };
   const MIX = [[80, 15, 5], [30, 55, 15], [10, 30, 60]];
@@ -1496,7 +1530,12 @@ function homeRender(){
   document.querySelectorAll('#hRooms [data-hlamp]').forEach(b => b.classList.toggle('off', !pw || (S.lamp_off || []).includes(b.dataset.hlamp)));
   $('hSunTog').classList.toggle('on', !!S.sleep.auto);
   document.querySelectorAll('#hScenes [data-hsc]').forEach(b => b.classList.toggle('on', (HSCENES[+b.dataset.hsc].sundown ? S.mode === 'mood' && !(S.vacation || {}).on : HSCENES[+b.dataset.hsc].n === hScene())));
-  { const no = S.mode !== 'direct' || !!(S.vacation || {}).on; $('hSceneOff').classList.toggle('hide', no); }
+  { const no = S.mode !== 'direct' || !!(S.vacation || {}).on; $('hSceneOff').classList.toggle('hide', no);
+    const now = no ? (hMove().m || {}).type : ((S.direct || {}).motion || {}).type || 'STILL', g = !no && ((S.direct || {}).rotation || {}).group || '';
+    const at = Math.max(0, HMOVES.findIndex(m => m.m && m.m.type === now));
+    document.querySelectorAll('#hMoves [data-mv]').forEach(b => b.classList.toggle('on', +b.dataset.mv === at));
+    document.querySelectorAll('#hRot [data-g]').forEach(b => b.classList.toggle('on', b.dataset.g === g));
+    if (!no) $('hMoveN').classList.add('hide'); }
   { const rave = S.mode === 'rave', ro = S.rave.rotate || {};
     $('hShow').textContent = rave ? 'Stop' : 'Start';
     $('hPartyNote').textContent = rave ? 'Playing · ' + (S.rave.preset || '') : 'They listen and change look by themselves';

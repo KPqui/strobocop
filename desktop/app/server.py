@@ -932,6 +932,8 @@ async def ws_handler(request):
                         or pth[:2] in (["rave", "palette"], ["rave", "preset"], ["rave", "layers"], ["rave", "show"])
                         or pth[:2] in (["rave", "auto"], ["rave", "rotate"]) and isinstance(val, dict) and val.get("on")):
                     ENGINE.fresh()
+                if pth == ["direct", "assign"] or pth == ["mode"] and val != "direct":
+                    ENGINE.state["direct"]["rotation"] = None               # a new colour or mode ends the rotation
                 if pth not in (["master"], ["boost"]):
                     ENGINE.vac_prev = None                                   # a choice ends a running VACATION preview
                 set_path(ENGINE.state, m["path"], m["value"])

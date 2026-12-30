@@ -45,6 +45,8 @@ Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shado
 - Voice for setting a scene by hand ("couch left 30, couch right 80", "more contrast"). Step 1: a text line on the phone page, spoken with the
   phone keyboard's own microphone, understood here by simple rules. Browsers give a page the microphone only over HTTPS. Step 2: a small
   microphone in the room and speech recognition on our own machine, no cloud.
+- HOME (0.63): a Movement box (breathing, shifting focus, golden drift, candlelight) over any scene, and colours that change by
+  themselves every 4 minutes. Ideas: candle and fireplace effects, as Hue does; a slow sunset walking through the rooms.
 - HOME scenes come in groups (0.63): calm, Party, String lights. Next: party and string-light scenes on the board page too.
   Never flashing, no bright colours side by side.
 - The board's Sundown keeps each lamp's usual maximum, so it is a little darker than the PC's early in the evening.

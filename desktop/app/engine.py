@@ -420,7 +420,7 @@ def euclid(hits, steps):
 BEAT_DIVS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]          # in beats: 1/16 note ... 16 bars
 BEAT_LABELS = ["1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS"]
 
-MOTIONS = ["STILL", "DRIFT", "BREATHE", "ROTATE", "FM", "EUCLID", "TWINKLE", "WANDER"]
+MOTIONS = ["STILL", "DRIFT", "BREATHE", "ROTATE", "FM", "EUCLID", "TWINKLE", "WANDER", "FOCUS", "GOLDEN", "CANDLE"]
 
 
 def lane_value(lane, h):
@@ -1544,10 +1544,26 @@ class Engine:
         mo = dr.get("motion") or {"type": "STILL"}
         n = len(self.fixtures)
         base, kel = [], []
-        for f in self.fixtures:
-            d = a.get(f["id"]) or {"type": "white", "kelvin": 3000, "intensity": 70}
+
+        def look(assign, fid):
+            d = assign.get(fid) or {"type": "white", "kelvin": 3000, "intensity": 70}
             rgb = kelvin_rgb(d.get("kelvin", 3000)) if d.get("type") == "white" else hex_rgb(d.get("colour", "#FFFFFF"))
-            base.append((rgb, d.get("intensity", 70) / 100))
+            return d, rgb, d.get("intensity", 70) / 100
+
+        ro, mix, old = dr.get("rotation") or {}, 1.0, a
+        if ro.get("list"):                                   # ROTATION of scenes: the next one melts in over 15 s
+            seq, every = ro["list"], max(30.0, float(ro.get("every", 240)))
+            gone = max(0.0, time.time() - float(ro.get("t0", 0)))
+            k = int(gone // every)
+            mix = min(1.0, (gone - k * every) / 15.0)
+            mix = mix * mix * (3 - 2 * mix)
+            old, a = seq[(k - 1) % len(seq)] if k else seq[0], seq[k % len(seq)]
+        for f in self.fixtures:
+            d, rgb, lvl = look(a, f["id"])
+            if mix < 1:
+                _, c0, l0 = look(old, f["id"])
+                rgb, lvl = tuple(x + (y - x) * mix for x, y in zip(c0, rgb)), l0 + (lvl - l0) * mix
+            base.append((rgb, lvl))
             kel.append(d.get("kelvin", 3000) if d.get("type") == "white" else None)
         typ = mo.get("type", "STILL")
         if mo.get("sync"):
@@ -1579,6 +1595,16 @@ class Engine:
             elif typ == "WANDER":                    # a glow wanders slowly from lamp to lamp
                 d = abs((t / per * n - i + n / 2) % n - n / 2)
                 lvl *= 1 - depth + depth * max(0.0, 1 - d / 2.0) ** 2
+            elif typ == "FOCUS":                     # attention moves: some lamps sink while others rise, slowly
+                v = math.sin(2 * math.pi * (t / per + (i * 0.618) % 1))
+                v = min(1.0, max(0.0, v * 1.7 + 0.5))
+                lvl *= 1 - depth * (1 - v * v * (3 - 2 * v))
+            elif typ == "GOLDEN":                    # two waves in the golden ratio: it never repeats
+                m = math.sin(2 * math.pi * t / per + i * 2.4) + math.sin(2 * math.pi * t / (per * 1.618) + i * 3.9)
+                lvl *= 1 - depth * 0.5 * (1 - m / 2)
+            elif typ == "CANDLE":                    # a small restless shimmer, every lamp its own
+                m = math.sin(t * 2.3 + i * 5.1) * math.sin(t * 3.7 + i * 1.7) + 0.5 * math.sin(t * 6.1 + i * 2.9)
+                lvl *= 1 - depth * 0.5 * (1 - m / 1.5)
             elif typ == "ROTATE":                    # the lamps' colours travel from lamp to lamp
                 pos = (t / per * n + i) % n
                 j, k = int(pos), pos - int(pos)

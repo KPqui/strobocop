@@ -960,3 +960,51 @@ def test_new_year_preview_and_the_last_pick(start, monkeypatch):
 def test_a_countdown_armed_for_the_wrong_night_moves_to_new_year(start):
     s = start({"newyear": {"at": time.time() + 3600 * 5 + 17, "finale": "sky"}})
     assert time.localtime(s.ENGINE.state["newyear"]["at"])[1:5] == (1, 1, 0, 0)
+
+
+def test_the_movements_stay_soft_and_move(start, monkeypatch):
+    s = start({"mode": "direct", "sleep": {"auto": False}})
+    en, now = s.ENGINE, [50.0]
+    en.fixtures[:] = [{"id": str(i), "room": "music"} for i in range(8)]
+    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    en.state["direct"]["assign"] = {f["id"]: {"type": "colour", "colour": "#FF9A30", "intensity": 80} for f in en.fixtures}
+    for motion, step in (({"type": "FOCUS", "period": 40, "depth": 85}, 3), ({"type": "GOLDEN", "period": 17, "depth": 65}, 3),
+                         ({"type": "CANDLE", "depth": 40}, 9)):
+        en.state["direct"]["motion"] = dict(en.state["direct"]["motion"], **motion)
+        runs = []
+        for k in range(20 * 80):
+            now[0] = 50.0 + k / 20
+            runs.append([max(en._direct()[f["id"]]) for f in en.fixtures])
+        for lamp in zip(*runs):
+            assert max(lamp) - min(lamp) > 40 and max(abs(a - b) for a, b in zip(lamp, lamp[1:])) <= step * 3, motion
+        assert min(max(r) for r in runs) > 100, motion                        # never all of them low at once
+    f = [sum(v > 150 for v in r) for r in runs[::100]]
+    assert en.state["direct"]["motion"]["type"] == "CANDLE" and f
+
+
+def test_colours_change_by_themselves_and_a_pick_ends_it(start, monkeypatch):
+    s = start({"mode": "direct", "sleep": {"auto": False}})
+    en, now = s.ENGINE, [1000.0]
+    en.fixtures[:] = [{"id": "a", "room": "music"}]
+    monkeypatch.setattr(s.E.time, "time", lambda: now[0])
+    red, blue = {"a": {"type": "colour", "colour": "#FF0000", "intensity": 100}}, {"a": {"type": "colour", "colour": "#0000FF", "intensity": 50}}
+    en.state["direct"].update(assign=red, motion={"type": "STILL"}, rotation={"t0": 1000.0, "every": 240, "list": [red, blue]})
+    seen = []
+    for k in range(0, 5000):
+        now[0] = 1000.0 + k / 10
+        seen.append(en._direct()["a"])
+    assert seen[100] == (255, 0, 0) and seen[2600] == (0, 0, 127) and seen[4999] == (255, 0, 0)
+    assert max(abs(x - y) for a, b in zip(seen, seen[1:]) for x, y in zip(a, b)) < 6           # melts, never jumps
+
+    async def script(server, send):
+        e = server.ENGINE
+        await send(op="set", path=["direct", "rotation"], value={"t0": 0, "every": 240, "list": [red, blue]})
+        assert e.state["direct"]["rotation"]
+        await send(op="set", path=["direct", "motion"], value={"type": "GOLDEN"})
+        assert e.state["direct"]["rotation"]                                  # a movement lies on top of it
+        await send(op="set", path=["direct", "assign"], value=red)
+        assert not e.state["direct"]["rotation"]                              # a picked colour ends it
+        await send(op="set", path=["direct", "rotation"], value={"t0": 0, "every": 240, "list": [red]})
+        await send(op="set", path=["mode"], value="mood")
+        assert not e.state["direct"]["rotation"]
+    _drive(start, {"mode": "direct"}, script)

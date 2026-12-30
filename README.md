@@ -104,6 +104,17 @@ over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
   white for an hour. WiZ lamps only, with the PC or the board; not during a show.
 - VACATION has no TV flicker, so the bulbs get few commands. Uses MicroPython and aioble (both MIT).
 
+## If the phone page does not open
+
+1. The phone must be on the home Wi-Fi, with any VPN off (Proton VPN: turn on "Allow LAN connections").
+2. The address starts with `http://`, not `https://` (in Brave: turn off "Always use secure connections" for it).
+3. Try `http://strobocop.local` on a phone that opened it under that name once.
+4. Otherwise the router handed out new numbers: in the router's app, find "strobocop" and use its number, or scan the QR code in
+   SETUP > TESTS & PHONE again.
+5. For good: in the router, give "strobocop" and the PC a fixed address. Then no link ever changes.
+
+Light without any page: switch the lamp off at the wall, wait 2 to 5 seconds, switch it on.
+
 ## Who can get in
 
 - Nothing is reachable from the internet: no cloud, no open router port. Do not forward ports to the PC or the board.

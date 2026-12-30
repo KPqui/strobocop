@@ -708,8 +708,26 @@ def test_flick_of_the_wall_switch(start, monkeypatch):
     assert d.flipped == []
     answers(5, "k2", "c")
     answers(1, "k1", "k2", "c")
+    assert d.flipped == []                                                                  # 5 s: the board waits about 7 s too
+    answers(7, "k2", "c")
+    answers(1, "k1", "k2", "c")
     assert d.flipped == ["k1"]
     d.flipped.clear()
+    d.bulbs["c"].sent_p = {"state": False}                                                  # told off ...
+    answers(3, "k1", "k2")
+    answers(1, "k1", "k2", "c")
+    assert d.flipped == ["c"]                                                               # ... and back lit after 3 s: switched at the wall
+    d.flipped.clear()
+    d.bulbs["c"].sent_p = {"state": False}
+
+    def dark_again(secs):
+        for _ in range(round(secs * 10)):
+            now[0] += 0.1
+            for f in fx:
+                d.on_reply({"method": "getPilot", "result": {"mac": f["mac"], "state": f["id"] != "c"}}, "1.1.1." + f["mac"][-1])
+    answers(3, "k1", "k2")
+    dark_again(1)
+    assert d.flipped == []                                                                  # back dark: only the Wi-Fi was gone
     answers(20)                                                                             # router off, then all come back one by one
     answers(10, "c")
     answers(10, "c", "k1")

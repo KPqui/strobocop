@@ -560,7 +560,7 @@ class Player:
             lamps = [dict(self.shown(i, want[i]), id=i, name=l["name"]) for i, l in enumerate(self.lamps) if l.get("room") == r]
             rooms.append(dict(lamps[0], name=r, lamps=lamps, miss=sum([x["miss"] for x in lamps]), wait=sum([x["wait"] for x in lamps])))
         return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms, "bed": self.off_at(self.hw.now()),
-                "next": self.next_light(), "clock": self.clock != "saved"}
+                "next": self.next_light(), "clock": self.clock != "saved", "pcip": getattr(self.hw, "pc_ip", None)}
 
     def next_light(self):
         """VACATION: 1 = lamps are on now, else when the next one goes on, None = no evenings left."""
@@ -602,7 +602,8 @@ class Player:
                 return await self.update(path, dict([x.split("=", 1) for x in q.split("&")]), head.split(b"\r\n\r\n", 1)[1], r, w)
             a = dict([x.split("=", 1) for x in q.split("&") if "=" in x])
             code, kind, body = "200 OK", "application/json", None
-            if not self.conf.get("key") or a.get("k") != self.conf["key"]:
+            key = self.conf.get("key")
+            if not key or a.get("k") != key and ("sc_b=" + key).encode() not in head:      # the link, or a phone that had it
                 code, kind, body = "403 Forbidden", "text/plain", "Open the link that the setup showed."
             elif method == "GET" and path == "/":
                 kind = "text/html; charset=utf-8"
@@ -615,7 +616,8 @@ class Player:
                 body = json.dumps(self.state())
             else:
                 code, kind, body = "404 Not Found", "text/plain", "Not here."
-            w.write(("HTTP/1.0 %s\r\nContent-Type: %s\r\nCache-Control: no-store\r\n\r\n" % (code, kind)).encode())
+            more = "Set-Cookie: sc_b=%s; Max-Age=31536000; Path=/; SameSite=Strict\r\n" % key if code[0] == "2" and a.get("k") else ""
+            w.write(("HTTP/1.0 %s\r\nContent-Type: %s\r\nCache-Control: no-store\r\n%s\r\n" % (code, kind, more)).encode())
             if body is None:
                 with open("page.html", "rb") as f:
                     while True:
@@ -863,6 +865,17 @@ class Player:
         return bad
 
 
+def crashed(now):
+    """The third crash within an hour: the version before comes back. main.py only does that in a new version's first minute."""
+    t = [int(x) for x in (read("crashes.txt", "") or "").split() if x.lstrip("-").isdigit() and abs(now - int(x)) < 3600] + [int(now)]
+    old = [n for n in os.listdir() if n.endswith(".old")]
+    if len(t) >= 3 and old:
+        for n in old:
+            os.rename(n, n[:-4])
+        t = []
+    write("crashes.txt", " ".join([str(x) for x in t]))
+
+
 def main():
     from hardware import Hardware
     hw = None
@@ -877,6 +890,7 @@ def main():
         import machine
         sys.print_exception(ex)
         write("error.txt", "%s: %s" % (type(ex).__name__, ex))
+        crashed(time.time())
         time.sleep(10)
         machine.reset()
 

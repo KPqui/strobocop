@@ -292,6 +292,15 @@ def test_phone_page(tmp_path):
             except OSError:
                 time.sleep(0.1)
         assert ask("POST", "/do?set=off")[0] == 403 and ask("GET", "/conf.json?k=KEY")[0] == 404
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=8)                          # a phone that had the link once
+        c.request("GET", "/?k=KEY")
+        r = c.getresponse()
+        cookie, _ = r.getheader("Set-Cookie"), r.read()
+        assert cookie.startswith("sc_b=KEY;") and "SameSite=Strict" in cookie
+        for head, want in (({"Cookie": "sc_b=KEY"}, 200), ({"Cookie": "sc_b=WRONG"}, 403), ({}, 403)):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+            c.request("GET", "/state", headers=head)
+            assert c.getresponse().status == want, head
         for junk in (b"x" * 20000, b"GET /?k=KEY", b"\xff\xfe\r\n\r\n"):                          # gets nothing, and it lives on
             with socket.create_connection(("127.0.0.1", port), 8) as so:
                 try:
@@ -828,3 +837,18 @@ def test_the_wall_switch_at_home_is_warm(tmp_path, monkeypatch):
         p.flipped(1)
         assert p.wanted(t)[1] == want and p.wanted(t + 599)[1] == want
         assert p.wanted(t + 601)[1] == p.wanted(t + 601)[0]                                       # and back, the other room never changed
+
+
+def test_a_version_that_crashes_later_is_taken_back(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for n, x in (("player.py", "new"), ("player.py.old", "old"), ("page.html", "new"), ("page.html.old", "old")):
+        (tmp_path / n).write_text(x)
+    player.crashed(1000)
+    player.crashed(10000)                                                                   # long ago: forgotten
+    player.crashed(9000)                                                                    # the clock went back after the power cut
+    assert (tmp_path / "player.py").read_text() == "new"                                    # two within an hour: not yet
+    player.crashed(10500)
+    assert (tmp_path / "player.py").read_text() == "old" == (tmp_path / "page.html").read_text() and not list(tmp_path.glob("*.old"))
+    for t in range(5):
+        player.crashed(20000 + t)                                                           # nothing left to go back to: no harm
+    assert (tmp_path / "crashes.txt").read_text().split() == [str(20000 + t) for t in range(5)]

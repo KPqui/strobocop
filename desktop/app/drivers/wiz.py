@@ -175,7 +175,8 @@ def norm_mac(m):
     return "".join(ch for ch in str(m or "").lower() if ch in "0123456789abcdef")
 
 
-OFF_S = 3.0          # a bulb silent this long, while others answered, had its power cut (they are asked 25 times a second)
+OFF_S = 6.0          # a bulb silent this long, while others answered, had its power cut (they are asked 25 times a second);
+LIT_S = 2.0          # this long is enough if it comes back lit although it was told off (WiZ bulbs light up when power returns)
 BOOT_WAIT = 3.0     # s after start: a bulb isn't told anything before its own state was read (or this passed)
 
 
@@ -324,7 +325,8 @@ class WizDriver:
                 if now - self.heard > 1.5:
                     self.blind = now
                 self.heard = now
-                if now - self.t0 > 60 and now - b.last_reply > OFF_S and now - self.blind > 180:
+                gap, lit = now - b.last_reply, res.get("state") is True and (b.sent_p or {}).get("state") is False
+                if now - self.t0 > 60 and (gap > OFF_S or gap > LIT_S and lit) and now - self.blind > 180:
                     self.flipped.append(b.fx["id"])
                     b.sent_p = None                      # it shows its own light now: say ours again
                 b.last_reply = now

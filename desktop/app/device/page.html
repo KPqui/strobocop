@@ -59,13 +59,13 @@ details>div{display:grid;gap:10px}
 <section class="card" id="bed" hidden><h3>Tonight</h3><svg id="cv" viewBox="0 0 360 112" role="img" aria-label="Tonight's light from the first lamp to lights out" style="width:100%;height:auto"></svg>
 <div class="bed"><span class="n">Lights out</span><div class="row" style="gap:8px"><button class="rnd" data-b="-30" aria-label="30 minutes earlier tonight">−</button><span id="bedT" role="status"></span><button class="rnd" data-b="30" aria-label="30 minutes later tonight">+</button></div></div><button class="lk" id="bedR" data-b="0" hidden></button></section>
 <section class="card"><div class="hd"><div><h3>Away</h3><p>Vacation: lamps act like someone is home</p></div><button class="tog" id="away" aria-label="Vacation lights"></button></div><p id="vac" role="status" style="color:var(--brl)" hidden></p></section>
-<button class="sb gold" id="pc" hidden>Give the lights back to the PC</button><a id="all" class="lk" hidden>All controls (the PC must be on)</a></div></div></main>
+<button class="sb gold" id="pc" hidden>Give the lights back to the PC</button><a id="all" class="lk" hidden>All controls (the PC must be on)</a><a id="name" class="lk" hidden>Open this page under its name, then add it to your Home Screen again: it keeps working when the router gives out new numbers.</a></div></div></main>
 <script>
 const $=i=>document.getElementById(i),all=(q,f)=>document.querySelectorAll(q).forEach(f),k=new URLSearchParams(location.search).get('k')||'';let rooms=[],lamps=[],mode='',S=null,busy=false,next=null,hold=0;
 // one request at a time, always the newest: a dragged slider never piles up
 async function get(path,q='',m='GET'){const c=new AbortController();setTimeout(()=>c.abort(),8000);const r=await fetch(`${path}?k=${encodeURIComponent(k)}${q}`,{method:m,signal:c.signal});if(!r.ok)throw 0;return r.json()}
 async function ask(path,q='',m='GET'){if(busy){if(m=='POST')next=[path,q,m];return}busy=true;
-try{S=await get(path,q,m);draw()}catch(e){$('say').textContent='No answer from the light box. Is this phone in the home Wi-Fi?'}
+try{S=await get(path,q,m);draw()}catch(e){$('say').textContent='No answer from the light box. Is this phone on the home Wi-Fi, with any VPN off?'}
 busy=false;if(next){const n=next;next=null;ask(...n)}else if(q.includes('&bed='))curve()}
 const where=()=>lamps.length?`&lamp=${lamps}`:`&room=${rooms}`,send=(q,w=where())=>ask('/do',q+w,'POST');
 const set=v=>{hold=Date.now()+1500;send(`&set=${v}`)};
@@ -108,6 +108,8 @@ $('away').onclick=()=>S&&S.away&&!confirm('Turn vacation lights off?')||send(`&a
 // the way to STROBOCOP on the PC comes with the link and is remembered on this phone
 const H=new URLSearchParams(location.hash.slice(1)),bk=H.get('back')||'';if(/^https:\/\//.test(bk)){$('back').href=bk;$('back').hidden=false}
 let pc=H.get('pc');try{if(pc)localStorage.pc=pc;else pc=localStorage.pc}catch(e){}
-if(/^http:\/\/[\d.]+:\d+\/\?k=/.test(pc||'')){$('all').href=pc;$('all').hidden=false}
+const pcl=()=>{if(/^http:\/\/[\d.]+:\d+\/\?k=/.test(pc||'')){$('all').href=S&&S.pcip?pc.replace(/^http:\/\/[\d.]+/,'http://'+S.pcip):pc;$('all').hidden=false}};pcl();setInterval(pcl,3000);   // the PC's address of today, from the box
+// opened by number: does this phone also find the box by name? A name stays when the router hands out new numbers
+if(/^[\d.]+$/.test(location.hostname)&&k){const c=new AbortController();setTimeout(()=>c.abort(),4000);fetch('http://strobocop.local/state?k='+encodeURIComponent(k),{mode:'no-cors',signal:c.signal}).then(()=>{$('name').href='http://strobocop.local/?k='+encodeURIComponent(k)+location.hash;$('name').hidden=false},()=>{})}
 ask('/state').then(curve);setInterval(()=>document.hidden||busy||ask('/state'),3000);setInterval(()=>document.hidden||curve(),300000);
 </script></html>

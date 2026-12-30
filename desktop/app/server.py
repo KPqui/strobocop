@@ -1517,7 +1517,7 @@ async def show_loop(app):
                 loop_error("lamps", ex)
             n += 1
             if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
-                await broadcast({"type": "frame", "board": BOARD["has"], "board_url": board_url() if n % 40 == 0 else None,
+                await broadcast({"type": "frame", "board": BOARD["has"], "board_url": board_url() if n % 40 == 0 else None, "phone_url": phone_link() if n % 40 == 0 else None,
                                  "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
                                  "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                                  "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,

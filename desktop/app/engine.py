@@ -1776,6 +1776,14 @@ class Engine:
         self.auto_g = g
         return g * g * (3 - 2 * g)                        # smoothstep: soft start and soft landing
 
+    def fresh(self):
+        """Somebody picked something new: nothing left on from before keeps hold of the lamps (a sync check, FREEZE, a held
+        STROBE or BUILD, a lamp test, the pause light). Whatever was picked last wins."""
+        self.sync_on, self.sync_back = False, None
+        self.frozen, self.drop_at, self.test_until = None, None, 0
+        self.exec.clear()
+        self.go()
+
     def go(self):
         """GO: leave INTERMISSION; the show fades back in over 4 bars from the next kick on."""
         if getattr(self, "intermission", False):

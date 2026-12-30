@@ -825,10 +825,26 @@ def get_delay():
     return int(rv.get("latency_set", 120)) if getattr(ENGINE, "set", None) else int(rv.get("latency", 60))
 
 
+SYNC_S = 180          # a sync check nobody answers ends by itself
+
+
+def end_sync(why):
+    """A sync check is over: it only borrowed the lamps, so they go back to what they did before."""
+    if not getattr(ENGINE, "sync_on", False):
+        return
+    ENGINE.sync_on = False
+    back, ENGINE.sync_back = getattr(ENGINE, "sync_back", None), None
+    if back and ENGINE.state.get("mode") == "rave" and not ENGINE.set_playing():
+        hand_back(back[0], why)
+        ENGINE.direct_pick = back[1]                  # a picked colour stays picked
+
+
 def fallback_check():
     """KP (2026-12-20): the lights must keep working without anyone fixing them. A RAVE left running (or waiting)
     with no set playing and no music heard for 10 minutes goes back to SUNDOWN. DIRECT / scenes are a choice: kept."""
     cook_expire()
+    if getattr(ENGINE, "sync_on", False) and time.monotonic() > getattr(ENGINE, "sync_until", 0):
+        end_sync("sync check left open")
     if (ENGINE.state.get("vacation") or {}).get("on") and not ENGINE.lightable():
         FB["dark"] = FB["dark"] or time.monotonic()
         if time.monotonic() - FB["dark"] > VAC_DARK_S:
@@ -905,6 +921,13 @@ async def ws_handler(request):
                 elif pth[:2] == ["rave", "arrange"] and isinstance(val, dict) and val.get("on"):
                     ENGINE.arm("rave")
                     park_set()
+                elif pth[:2] in (["rave", "palette"], ["rave", "preset"], ["rave", "layers"]):
+                    ENGINE.arm("rave")                                       # a tapped colour or look is a choice too
+                    park_set()
+                if (pth[0] in ("mode", "direct", "home_scene")
+                        or pth[:2] in (["rave", "palette"], ["rave", "preset"], ["rave", "layers"], ["rave", "show"])
+                        or pth[:2] in (["rave", "auto"], ["rave", "rotate"]) and isinstance(val, dict) and val.get("on")):
+                    ENGINE.fresh()
                 if pth not in (["master"], ["boost"]):
                     ENGINE.vac_prev = None                                   # a choice ends a running VACATION preview
                 set_path(ENGINE.state, m["path"], m["value"])
@@ -931,6 +954,8 @@ async def ws_handler(request):
             elif op == "follow_me":                   # PLAY page: light follows me (experiment)
                 await (FOLLOW_ME.start(CFG["fixtures"]) if m.get("on") else FOLLOW_ME.stop())
             elif op == "house":                       # PLAY page: la-ola, spin crescendo, cosy roulette
+                end_sync("house trick")
+                ENGINE.frozen = None
                 ENGINE.house_start(str(m.get("kind")))
             elif op == "cook":                        # ROOM MOOD "Cook" on HOME
                 cook_toggle(quick_ids(m.get("room"), None), m.get("on"))
@@ -988,7 +1013,13 @@ async def ws_handler(request):
                 sec = AUDIO.save_recent(DATA / "last30s.wav")
                 await ws.send_json({"type": "rec_saved", "seconds": round(sec, 1), "path": str(DATA / "last30s.wav")})
             elif op == "sync":                        # SYNC TOOL on / off
-                ENGINE.sync_on = bool(m.get("on"))
+                if not m.get("on"):
+                    end_sync("sync check done")
+                    continue
+                if not getattr(ENGINE, "sync_on", False):
+                    mode = ENGINE.state.get("mode")
+                    ENGINE.sync_back = (mode, ENGINE.direct_pick) if mode != "rave" else None
+                ENGINE.sync_on, ENGINE.sync_until = True, time.monotonic() + SYNC_S
                 ENGINE.sync_div = 4.0                     # a sync check always starts on the 1 of each bar
                 if ENGINE.sync_on and not ENGINE.set_playing():
                     park_set()                            # a paused set held the lamps: the check runs live
@@ -1133,6 +1164,7 @@ async def ws_handler(request):
                 ENGINE.sync_div = float(m.get("div", 1)) if float(m.get("div", 1)) in (0.5, 1, 2, 4) else 1.0
             elif op == "sync_answer":                 # early / late: move the delay, halve the step when the answer flips
                 d = {"early": -1, "late": 1}.get(m.get("ans"), 0)
+                ENGINE.sync_until = time.monotonic() + SYNC_S
                 if d:
                     st = getattr(ENGINE, "sync_step", 40)
                     if getattr(ENGINE, "sync_dir", 0) and d != ENGINE.sync_dir:
@@ -1143,7 +1175,7 @@ async def ws_handler(request):
                     set_delay(120)
                     ENGINE.sync_step, ENGINE.sync_dir = 40, 0
                 else:
-                    ENGINE.sync_on = False
+                    end_sync("sync check done")
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "arr_go":                      # ARRANGE: jump to the next section now
@@ -1154,7 +1186,9 @@ async def ws_handler(request):
                 ENGINE.arm("rave")
                 ENGINE.rot_go = True
             elif op == "preset":
+                ENGINE.fresh()
                 ENGINE.arm("rave")
+                ENGINE.state["rave"].setdefault("arrange", {})["on"] = False    # the sequencer would take it straight back
                 park_set()
                 ENGINE.state["rave"]["show"] = None           # picking a look ends a SHOW
                 pr = FXE.PRESETS[int(m["index"]) % len(FXE.PRESETS)]

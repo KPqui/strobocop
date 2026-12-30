@@ -23,6 +23,8 @@ Shared notes for anyone working on StroboCop. Decisions with reasons live in dec
 - New ideas go into an existing page, never a new tab.
 - Daily light must be dependable; shows may stay a hobby tool.
 - Fades are smooth, never a visible jump.
+- Whatever was picked last wins: a new scene, look, colour or Start clears anything left on (sync check, freeze, held strobe,
+  pause light). A new switch that takes over the lamps goes into Engine.fresh() and into test_the_last_choice_wins.
 - Taste: grown-up and atmospheric, psychedelic is welcome, cheap party lights are not. Few colours that belong together, from a chosen
   palette, never the whole rainbow.
 
@@ -37,6 +39,8 @@ BASIC should feel like an easy-mode lighting director: lots happening, few simpl
 Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shadow world".
 
 ## Later
+- Sound input: the kick threshold already follows the music (mean + spread of the last second, near the loudest recent bass), and the
+  tempo does not depend on it. Only the "too quiet" floor is fixed (GAIN moves it): it could set itself from the input.
 - Voice for setting a scene by hand ("couch left 30, couch right 80", "more contrast"). Step 1: a text line on the phone page, spoken with the
   phone keyboard's own microphone, understood here by simple rules. Browsers give a page the microphone only over HTTPS. Step 2: a small
   microphone in the room and speech recognition on our own machine, no cloud.

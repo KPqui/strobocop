@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 
 import pytest
+from aiohttp import ClientSession
+from aiohttp.test_utils import TestServer
 
 APP = Path(__file__).resolve().parents[1] / "app"
 FX = [{"id": i, "room": r} for i, r in (("m1", "music"), ("m2", "music"), ("m3", "music"), ("m4", "music"),
@@ -813,6 +815,78 @@ def test_the_one_finder_keeps_what_it_heard_on_a_small_tempo_change(start):
     assert not p.beats
 
 
-def test_a_sync_check_starts_on_the_one(start):
-    src = (Path(__file__).resolve().parents[1] / "app" / "server.py").read_text(encoding="utf-8")
-    assert 'ENGINE.sync_div = 4.0' in src
+def _drive(start, state, script):
+    """The real server, driven over its websocket like a page. script(server, send) is a coroutine."""
+    server = start(state)
+
+    async def run():
+        app = server.web.Application()
+        app.router.add_get("/ws", server.ws_handler)
+        async with TestServer(app) as ts, ClientSession() as cs, cs.ws_connect(ts.make_url("/ws")) as ws:
+            await ws.receive_json()
+
+            async def send(**m):
+                await ws.send_json(m)
+                await asyncio.sleep(0.05)
+            await script(server, send)
+    asyncio.run(run())
+    return server
+
+
+LEFTOVERS = {"sync check": [{"op": "sync", "on": True}], "freeze": [{"op": "hit", "name": "FREEZE"}],
+             "strobe held": [{"op": "hit", "name": "STROBE"}], "build held": [{"op": "hit", "name": "BUILD"}],
+             "lamp test": [{"op": "hit", "name": "TEST HIT"}], "pause light": []}
+CHOICES = {"MUSIC Start": [{"op": "set", "path": ["mode"], "value": "rave"}], "a scene": [{"op": "set", "path": ["mode"], "value": "direct"}],
+           "Sundown": [{"op": "set", "path": ["mode"], "value": "mood"}], "a look tile": [{"op": "preset", "index": 1}],
+           "a colour tile": [{"op": "set", "path": ["rave", "palette"], "value": 2}]}
+
+
+def test_the_last_choice_wins_over_everything_left_on(start):
+    async def script(server, send):
+        en = server.ENGINE
+        for old, before in LEFTOVERS.items():
+            for new, after in CHOICES.items():
+                await send(op="set", path=["mode"], value="rave")
+                for m in before:
+                    await send(**m)
+                if old == "pause light":
+                    en.intermission = True
+                for m in after:
+                    await send(**m)
+                left = (getattr(en, "sync_on", False), en.frozen, en.exec, en.testing(), getattr(en, "intermission", False))
+                assert not any(left), (old, "then", new, left)
+    _drive(start, {"mode": "rave"}, script)
+
+
+def test_a_sync_check_ends_by_itself_and_puts_the_lights_back(start):
+    async def script(server, send):
+        en = server.ENGINE
+        await send(op="set", path=["mode"], value="direct")
+        await send(op="set", path=["direct", "assign"], value={"a": {"type": "white", "kelvin": 2200, "intensity": 55}})
+        await send(op="sync", on=True)
+        assert en.sync_on and en.state["mode"] == "rave" and en.sync_div == 4.0
+        server.fallback_check()
+        assert en.sync_on                                                  # three minutes, not right away
+        en.sync_until = 0
+        server.fallback_check()
+        assert not en.sync_on and en.state["mode"] == "direct" and en.direct_pick
+        await send(op="sync", on=True)
+        await send(op="sync_answer", ans="ok")
+        assert not en.sync_on and en.state["mode"] == "direct"              # SPOT ON puts them back too
+        await send(op="set", path=["mode"], value="rave")
+        await send(op="sync", on=True)
+        await send(op="sync", on=False)
+        assert en.state["mode"] == "rave"                                   # it was a show before: it stays one
+    _drive(start, {"mode": "direct"}, script)
+
+
+def test_a_tapped_colour_starts_a_waiting_rave_tab(start):
+    async def script(server, send):
+        en = server.ENGINE
+        await send(op="set", path=["mode"], value="direct")
+        en.frame()
+        await send(op="set", path=["mode"], value="rave")
+        assert en.waiting                                                   # a new tab keeps the lights as they are
+        await send(op="set", path=["rave", "palette"], value=2)
+        assert not en.waiting
+    _drive(start, {"mode": "direct"}, script)

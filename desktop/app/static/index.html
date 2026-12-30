@@ -1420,6 +1420,7 @@ function homeBuild(){
   $('hAdv').onclick = () => { VIEW = 'play'; localStorage.setItem('sc_view', VIEW); render(); };
   const MIX = [[80, 15, 5], [30, 55, 15], [10, 30, 60]];
   $('hShow').onclick = () => {
+    if (S.mode === 'rave' && HOME.paused) { send({op:'go'}); return; }                      // the pause light: go on
     if (S.mode === 'rave' && !(S.vacation || {}).on) { hSundown(); return; }               // stop = back to Sundown
     hStart(); };
   musicBuild();
@@ -1432,7 +1433,10 @@ function homeBuild(){
     if (!(ro.looks || []).length) ro.looks = mStarter();
     if (!(ro.palettes || []).length) ro.palettes = (S.rave.palettes || []).map((_, i) => i).slice(0, 8);
     ro.on = true; if (!ro.mix) ro.mix = MIX[1];
-    set(['mode'], 'rave'); set(['rave', 'auto'], Object.assign({}, S.rave.auto, {on: true})); set(['rave', 'rotate'], ro); };
+    set(['mode'], 'rave');
+    if (S.rave.show) set(['rave', 'show'], null);                          // Start is this page's rotation:
+    if ((S.rave.arrange || {}).on) set(['rave', 'arrange'], Object.assign({}, S.rave.arrange, {on: false}));   // nothing from ADVANCED in its way
+    set(['rave', 'auto'], Object.assign({}, S.rave.auto, {on: true})); set(['rave', 'rotate'], ro); };
   $('hTap').onclick = () => send({op:'tap'});
   $('hSrc').querySelectorAll('button').forEach(b => b.onclick = () => send({op:'source', value: AUDIO.source === b.dataset.src ? null : b.dataset.src}));
   $('hOne').onclick = () => send({op:'one'});
@@ -1551,6 +1555,7 @@ function musicFrame(m){
   if (m.level != null) $('mLvl').style.width = Math.round(Math.min(1, m.level) * 100) + '%';
   if (m.kicks !== undefined && m.kicks !== HOME.kicks) { HOME.kicks = m.kicks; $('mKick').classList.add('on'); clearTimeout(HOME.kT); HOME.kT = setTimeout(() => $('mKick').classList.remove('on'), 110); }
   if (m.bpm) $('mBpm').textContent = Math.round(m.bpm);
+  if (m.auto !== undefined) { HOME.paused = m.auto.startsWith('INTERMISSION'); $('hShow').textContent = HOME.paused ? 'Go' : S.mode === 'rave' ? 'Stop' : 'Start'; }
   { const ro = S.rave.rotate || {}, span = 4 * (ro.bars || 16), left = m.rot_left;
     const on = S.mode === 'rave' && left != null && left <= span * 1.05;
     $('mBarArc').setAttribute('stroke-dasharray', on ? (94.2 * Math.max(0, Math.min(1, 1 - left / span))).toFixed(1) + ' 95' : '0 95');

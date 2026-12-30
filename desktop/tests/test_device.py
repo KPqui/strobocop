@@ -552,7 +552,8 @@ def test_sleep_timer_fades_one_room_and_stays_off():
 
 def test_scenes_look_as_in_strobocop_and_breathe_softly():
     for name, want in (("cosy", [c * 0.55 for c in E.kelvin_rgb(2200)]), ("daylight", E.kelvin_rgb(4500)),
-                       ("moonlight", [c * 0.28 for c in (0x3D, 0x5B, 0xFF)]), ("velvet", [c * 0.35 for c in (0xB0, 0x10, 0x3A)])):
+                       ("moonlight", [c * 0.28 for c in (0x3D, 0x5B, 0xFF)]), ("velvet", [c * 0.35 for c in (0xB0, 0x10, 0x3A)]),
+                       ("rouge", [c * 0.40 for c in (0xFF, 0x08, 0x00)])):
         level, rgb = player.SCENES[name]
         assert [c * level / 100 for c in rgb] == pytest.approx(want, abs=3), name
     p = logic()

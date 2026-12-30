@@ -989,6 +989,7 @@ async def ws_handler(request):
                 await ws.send_json({"type": "rec_saved", "seconds": round(sec, 1), "path": str(DATA / "last30s.wav")})
             elif op == "sync":                        # SYNC TOOL on / off
                 ENGINE.sync_on = bool(m.get("on"))
+                ENGINE.sync_div = 4.0                     # a sync check always starts on the 1 of each bar
                 if ENGINE.sync_on and not ENGINE.set_playing():
                     park_set()                            # a paused set held the lamps: the check runs live
                     if ENGINE.state.get("mode") != "rave":
@@ -1389,9 +1390,7 @@ async def show_loop(app):
                 PHRASE.shift(ENGINE.realigned)
                 ENGINE.realigned = 0.0
             if DET.bpm and AUDIO.source and ENGINE.state["rave"].get("auto_one", True) and n % 5 == 0 and not ENGINE.set_playing():
-                if DET.bpm != PHRASE.bpm:                          # new tempo: start listening again
-                    PHRASE.reset()
-                    PHRASE.bpm = DET.bpm
+                PHRASE.tempo(DET.bpm)
                 now = time.monotonic()
                 bpm = ENGINE.state["rave"]["bpm"]
                 b0 = ENGINE.beat_now(now)

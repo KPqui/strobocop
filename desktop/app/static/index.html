@@ -327,6 +327,10 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
      <button class="fxB" data-house="WAVE"><b>La-ola</b><small>a warm wave runs round the flat</small></button>
      <button class="fxB" data-house="SPIN"><b>Spin</b><small>one light races round, faster and faster</small></button>
      <button class="fxB rose" data-house="ROULETTE"><b>Cosy roulette</b><small>the light spins and picks a spot for two · only that spot stays lit, in red</small></button>
+     <button class="fxB" data-house="COUNTDOWN"><b>Midnight countdown</b><small>tap 10 seconds before: ten ticks, then gold rain</small></button>
+     <button class="fxB rose" data-house="HEART"><b>Heartbeat</b><small>the whole flat beats in deep red</small></button>
+     <button class="fxB" data-house="CHAMPAGNE"><b>Champagne</b><small>golden bubbles everywhere</small></button>
+     <button class="fxB" data-house="RAID"><b>Police raid</b><small>a slow beacon goes round · hide the snacks</small></button>
     </div>
     <p class="note" id="fxNote" style="margin:0"></p>
     <div class="rHead"><div><b>Light follows me</b> <span class="note">experiment</span><p class="note" style="margin:4px 0 0">Rooms you leave go dark, the room you walk into lights up. Works with whatever is on.</p></div>
@@ -387,7 +391,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <div class="segH" id="hTogether"><button data-m="COPY">Each room its own</button><button data-m="FLAT">One show, whole flat</button></div>
     <button class="linkb" id="hSync">Lights off the beat? Sync check</button>
     <div class="hide" id="hSyncBox" style="display:flex;flex-direction:column;gap:8px">
-     <p class="note" style="margin:0">Play a track with a clear kick. One lamp flashes on every beat. Is the flash before or after the kick? Tap until it sits.</p>
+     <p class="note" style="margin:0">Play a track with a clear kick. The quick lamps flash once a bar, on the 1. Is the flash before or after that kick? Tap until it sits.</p>
      <div class="segH"><button data-hs="early">Flash early</button><button data-hs="ok" class="on">Spot on</button><button data-hs="late">Flash late</button></div>
      <p class="note" id="hSyncMs" style="margin:0" role="status"></p>
      <button class="linkb" data-hs="again">Start over</button>
@@ -1291,6 +1295,12 @@ const HSCENES = [
    lamp: () => ({type:'colour', colour:'#3D5BFF', intensity:28})},
   {n:'Velvet', d:'deep rose, low', bg:'linear-gradient(135deg,#3A1424,#1A1218)', bd:'#5A2A3A', tx:'#F5BFD0',
    lamp: () => ({type:'colour', colour:'#B0103A', intensity:35})},
+  {n:'Rouge', d:'deep red, after midnight', bg:'linear-gradient(135deg,#4A0A08,#1E0A0A)', bd:'#7A1A12', tx:'#FFC0B0',
+   lamp: () => ({type:'colour', colour:'#FF0800', intensity:40})},
+  {n:'Fairy lights', d:'warm, softly twinkling', bg:'linear-gradient(135deg,#3A2A10,#1A1410)', bd:'#7A5A28', tx:'#FFE0A0',
+   lamp: () => ({type:'white', kelvin:2200, intensity:60}), motion: {type:'TWINKLE', period:9, depth:75}},
+  {n:'Wandering glow', d:'gold moves through the flat', bg:'linear-gradient(135deg,#33220C,#15100C)', bd:'#6A4A1C', tx:'#F5D090',
+   lamp: () => ({type:'colour', colour:'#FF8A20', intensity:60}), motion: {type:'WANDER', period:30, depth:80}},
 ];
 const hRooms = () => [...new Set(CFG.fixtures.map(f => f.room || 'music'))];
 const hIds = r => CFG.fixtures.filter(f => (f.room || 'music') === r).map(f => f.id);
@@ -1403,7 +1413,7 @@ function homeBuild(){
     CFG.fixtures.forEach((f, i) => assign[f.id] = sc.lamp(i));
     if ((S.lamp_off || []).length) set(['lamp_off'], []);
     // a scene is exactly its own light: a movement left over from ADVANCED made Daylight drift to a cold blue-white
-    set(['mode'], 'direct'); set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, {type: 'STILL'})); set(['direct', 'assign'], assign);
+    set(['mode'], 'direct'); set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, sc.motion || {type: 'STILL'})); set(['direct', 'assign'], assign);
     set(['home_scene'], sc.n); });
   $('hSceneOff').onclick = hSundown;
   $('hPower').onclick = powerToggle;

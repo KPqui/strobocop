@@ -351,6 +351,14 @@ def flick_colour(r, g, b):
     return (255, max(g, 120), max(b, 34)) if r else (255, 150, 62)
 
 
+def sparkle(i, t, rate):
+    """0..1 for lamp i at time t: a new random glow `rate` times a second, melting into the next (never a hard flash)."""
+    k = int(t * rate)
+    x = t * rate - k
+    a, b = (random.Random(i * 7919 + j).random() for j in (k, k + 1))
+    return a + (b - a) * x * x * (3 - 2 * x)
+
+
 def sundown_lift(inten):
     """SUNDOWN at the comfort spot of MASTER: how much of BOOST (0..1) is in it. The early evening is bright (all the lamps give
     in this colour, a touch of white), towards bedtime less and less, and nothing when the lights are low: it stays dark late."""
@@ -411,7 +419,7 @@ def euclid(hits, steps):
 BEAT_DIVS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]          # in beats: 1/16 note ... 16 bars
 BEAT_LABELS = ["1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS"]
 
-MOTIONS = ["STILL", "DRIFT", "BREATHE", "ROTATE", "FM", "EUCLID"]
+MOTIONS = ["STILL", "DRIFT", "BREATHE", "ROTATE", "FM", "EUCLID", "TWINKLE", "WANDER"]
 
 
 def lane_value(lane, h):
@@ -742,7 +750,7 @@ class Engine:
         target = math.ceil(k / 64 - 1e-6) * 64
         self.beat += target - k
         self.realigned += target - k
-        self.one_hold = self.beat + 128 * 4                   # phrase finder: hands off (until a tempo change)
+        self.one_hold = self.beat_now(when) + 32 * 4           # phrase finder: hands off (32 bars, or until a tempo change)
         self.one_hold_spb = spb
         rv = self.state["rave"]
         if getattr(self, "rot_next", None) is not None:
@@ -818,7 +826,7 @@ class Engine:
 
     def auto_one(self, d):
         """Phrase finder heard a section start off our grid: move the 1 there (whole beats).
-        After a "1" press the person's 1 wins until the tempo changes (or 128 bars)."""
+        After a "1" press the person's 1 wins for 32 bars (or until the tempo changes), then it checks again."""
         hs = getattr(self, "one_hold_spb", None)
         spb = 60 / max(30.0, float(self.state["rave"]["bpm"]))
         if hs and abs(hs - spb) > hs * 0.02:
@@ -1202,7 +1210,7 @@ class Engine:
     # HOUSE EFFECTS (PLAY page, for fun): short moments over the whole flat, then everything goes back.
     # Lamps run in flat order (rooms as listed, lamps left to right). WiZ colours glide, so they move in light, not hits.
     COSY_RED = (230, 24, 30)
-    HOUSE = {"WAVE": 10.0, "SPIN": 14.0, "ROULETTE": 13.0}
+    HOUSE = {"WAVE": 10.0, "SPIN": 14.0, "ROULETTE": 13.0, "COUNTDOWN": 22.0, "HEART": 15.0, "CHAMPAGNE": 20.0, "RAID": 14.0}
 
     def house_start(self, kind):
         if kind not in self.HOUSE:
@@ -1265,6 +1273,25 @@ class Engine:
                 else:
                     k = max(0.0, 1 - (t - (ln - 1.5)) / 1.5)
                     c = tuple(w * k for w in white)
+            elif h["kind"] == "COUNTDOWN":                # ten soft ticks that grow, a breath of dark, then gold rain
+                if t < 9.5:
+                    k = (0.15 + 0.6 * t / 10) * (0.45 + 0.55 * math.exp(-(t % 1.0) * 4))
+                    c = tuple(w * k for w in (255, 150, 45))
+                elif t < 10.0:
+                    c = (0, 0, 0)
+                elif t < 11.0:
+                    c = (255, 215, 160)
+                else:
+                    c = tuple(w * sparkle(i, t, 3.0) for w in (255, 185, 80))
+            elif h["kind"] == "HEART":                    # a slow double beat in deep red
+                ph = t % 1.3
+                k = 0.1 + 0.9 * math.exp(-((ph - 0.12) / 0.09) ** 2) + 0.6 * math.exp(-((ph - 0.45) / 0.1) ** 2)
+                c = tuple(w * min(1.0, k) for w in (255, 12, 2))
+            elif h["kind"] == "CHAMPAGNE":                # golden bubbles
+                c = tuple(w * (0.2 + 0.8 * sparkle(i, t, 2.0) ** 2) for w in (255, 165, 55))
+            elif h["kind"] == "RAID":                     # a slow police beacon goes round: red on one side, blue on the other
+                x = math.cos(2 * math.pi * (t * 0.7 - i / n))
+                c = tuple(w * (0.08 + 0.92 * x * x) for w in ((255, 0, 20) if x > 0 else (0, 40, 255)))
             else:                                         # ROULETTE: a light hops lamp to lamp, slows down, stops on a room
                 win = h["winner"][0]
                 stop = ln - 4.0
@@ -1511,6 +1538,12 @@ class Engine:
                     rgb = hsv_rgb((h + 60 * depth * math.sin(w - ph)) % 360, s_, v)
             elif typ == "BREATHE":                   # brightness swells slowly
                 lvl *= 1 - depth * 0.5 * (1 - math.sin(w - ph))
+            elif typ == "TWINKLE":                   # string lights: every lamp goes softly up and down in its own time
+                own = 0.7 + 0.6 * ((i * 0.618) % 1)
+                lvl *= 1 - depth * (0.5 - 0.5 * math.sin(2 * math.pi * t / (per * own) + i * 2.4))
+            elif typ == "WANDER":                    # a glow wanders slowly from lamp to lamp
+                d = abs((t / per * n - i + n / 2) % n - n / 2)
+                lvl *= 1 - depth + depth * max(0.0, 1 - d / 2.0) ** 2
             elif typ == "ROTATE":                    # the lamps' colours travel from lamp to lamp
                 pos = (t / per * n + i) % n
                 j, k = int(pos), pos - int(pos)

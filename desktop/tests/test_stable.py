@@ -751,3 +751,68 @@ def test_rooms_outside_the_show_are_really_off(start):
     en.state["mode"], en.hold, en.hold_mode = "rave", None, None          # a show was picked (a start always lands in SUNDOWN)
     en.frame()
     assert en.really_off() >= {"b"} and "m" not in en.really_off()
+
+
+def test_party_tricks_move_softly_and_end(start, monkeypatch):
+    s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "sleep": {"auto": False}})
+    en, now = s.ENGINE, [100.0]
+    en.fixtures[:] = [{"id": str(i), "room": r} for i, r in enumerate(["music"] * 4 + ["kitchen"] * 3)]
+    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    base = {f["id"]: (10.0, 10.0, 10.0) for f in en.fixtures}
+    for kind in ("COUNTDOWN", "HEART", "CHAMPAGNE", "RAID"):
+        now[0] = 100.0
+        en.house_start(kind)
+        frames = []
+        for k in range(int(en.HOUSE[kind] * 40)):
+            now[0] = 100.0 + k / 40
+            en.off_ids = set()
+            frames.append(en._house(dict(base)))
+        assert all(0 <= c <= 255 for f in frames for v in f.values() for c in v), kind
+        step = max(abs(a[i][j] - b[i][j]) for a, b in zip(frames, frames[1:]) for i in base for j in range(3) if kind in ("CHAMPAGNE", "RAID"))  if kind in ("CHAMPAGNE", "RAID") else 0
+        assert step < 60, (kind, step)                                                  # melting, never strobing
+        assert max(max(v) for f in frames for v in f.values()) > 200, kind
+        now[0] = 100.0 + en.HOUSE[kind] + 4
+        assert en._house(dict(base)) == base and en.house is None, kind                  # and everything comes back
+
+
+def test_string_lights_stay_soft(start, monkeypatch):
+    s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "sleep": {"auto": False}})
+    en, now = s.ENGINE, [50.0]
+    en.fixtures[:] = [{"id": str(i), "room": "music"} for i in range(8)]
+    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    en.state["direct"]["assign"] = {f["id"]: {"type": "white", "kelvin": 2200, "intensity": 60} for f in en.fixtures}
+    for motion in ({"type": "TWINKLE", "period": 9, "depth": 75}, {"type": "WANDER", "period": 30, "depth": 80}):
+        en.state["direct"]["motion"] = dict(en.state["direct"]["motion"], **motion)
+        runs = []
+        for k in range(40 * 30):
+            now[0] = 50.0 + k / 40
+            runs.append([max(en._direct()[f["id"]]) for f in en.fixtures])
+        lamp = [r[0] for r in runs]
+        assert max(lamp) - min(lamp) > 60 and max(abs(a - b) for a, b in zip(lamp, lamp[1:])) < 8, motion    # moves, gently
+        assert len({tuple(r) for r in runs[::200]}) > 3 and min(min(r) for r in runs) > 10                     # never all dark
+
+
+def test_a_persons_one_holds_for_32_bars(start):
+    s = start({"mode": "rave"})
+    en = s.ENGINE
+    en.state["rave"]["bpm"] = 120.0
+    en.mark_one(time.monotonic())
+    assert en.auto_one(4) is False                                                      # just pressed: the person wins
+    en.beat += 32 * 4 + 1
+    assert en.auto_one(4) is not False
+
+
+def test_the_one_finder_keeps_what_it_heard_on_a_small_tempo_change(start):
+    s = start({"mode": "rave"})
+    p = s.phrase.PhraseFinder()
+    p.tempo(128.0)
+    p.beats = {1: [1, 1, 1, 1]}
+    p.tempo(128.5)
+    assert p.beats
+    p.tempo(140.0)
+    assert not p.beats
+
+
+def test_a_sync_check_starts_on_the_one(start):
+    src = (Path(__file__).resolve().parents[1] / "app" / "server.py").read_text(encoding="utf-8")
+    assert 'ENGINE.sync_div = 4.0' in src

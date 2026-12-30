@@ -36,7 +36,7 @@ TV = (1, 1, 1)            # a lamp with this colour plays TV: a new picture ever
 SHOTS = ((30, (150, 175, 255)), (14, (120, 150, 255)), (48, (190, 205, 255)), (24, (255, 190, 130)), (40, (150, 175, 255)),
          (18, (255, 120, 80)), (34, (140, 220, 170)))
 SCENES = {"cosy": (55, (255, 146, 39)), "daylight": (100, (255, 219, 186)), "moonlight": (28, (61, 91, 255)),
-          "velvet": (24, (255, 23, 84))}                               # as on HOME in STROBOCOP (a test compares them)
+          "velvet": (24, (255, 23, 84)), "rouge": (40, (255, 8, 0))}                               # as on HOME in STROBOCOP (a test compares them)
 STEP = 30                 # s: in an effect every lamp moves on to the next colour this often
 EFFECTS = {"embers": ((255, 60, 0), (255, 110, 20), (200, 16, 0)), "sea": ((0, 60, 255), (0, 200, 180), (0, 20, 200)),
            "night": ((122, 0, 255), (255, 0, 96), (0, 60, 255))}

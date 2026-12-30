@@ -20,6 +20,12 @@ class PhraseFinder:
         self.moves = []           # (time, beats moved) for the page
         self.log = []             # (time, beat, dB) of every section start heard
 
+    def tempo(self, bpm):
+        """A new tempo (more than 2 %) is a new track: start listening again. Small corrections keep what was heard."""
+        if self.bpm is None or abs(bpm - self.bpm) > self.bpm * 0.02:
+            self.reset()
+            self.bpm = bpm
+
     def reset(self):
         self.beats = {}           # beat index -> [sum bass, sum mid, sum high, n]
         self.done = -10 ** 9      # last beat index whose fingerprint is final

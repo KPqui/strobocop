@@ -343,7 +343,7 @@ def sundown_level(sl, lt):
     return rgb, inten, phase
 
 
-FLICK_S = 600                   # s: light after a flick of the wall switch
+FLICK_S = 300                   # s: light after a flick of the wall switch
 
 
 def flick_colour(r, g, b):
@@ -986,7 +986,7 @@ class Engine:
         except (TypeError, ValueError):
             m = 100.0
         st = getattr(self, "set", None) or {}
-        if (self.state.get("vacation") or {}).get("on") or self.vac_prev or getattr(self, "sync_on", False) or st.get("follow_test"):
+        if (self.state.get("vacation") or {}).get("on") or self.vac_prev or getattr(self, "sync_on", False):
             m = max(m, self.MASTER_FLOOR)
         return m / 100
 
@@ -1151,10 +1151,11 @@ class Engine:
 
     def flick(self, fid):
         """Switched off and on at the wall: the lamp's room gets light for a while, whatever is on. In the look of SUNDOWN
-        right now, but never darker or redder than one can see by; on VACATION an hour of full white (for visitors)."""
+        right now, but never darker or redder than one can see by; on VACATION an hour of full white (for visitors).
+        The emergency light: it works during shows too."""
         s = self.state
         room = next(((f.get("room") or "music") for f in self.fixtures if f["id"] == fid), None)
-        if room is None or s.get("mode") == "rave" or self.testing():
+        if room is None or self.testing():
             return
         ids = [f["id"] for f in self.fixtures if (f.get("room") or "music") == room]
         if (s.get("vacation") or {}).get("on"):
@@ -1385,12 +1386,17 @@ class Engine:
         kicks = int(math.floor(b)) if self.set_playing() else self.kicks
         return self.psy.apply(out, cfg, b, self.lamp_angles(), kicks, dt)
 
+    def really_off(self):
+        """Lamps that are off when their colour is black, also during a show: switched off, or in a room outside the show
+        (the lamps in the show glow as faintly as they can instead, so a hit comes at once)."""
+        return set(getattr(self, "off_ids", ())) | set(getattr(self, "rest_out", None) or ())
+
     def _keep_on(self, out):
-        """KEEP ON (per lamp, e.g. the lamp over the DJ mixer): the lamp never goes below its MIN level, in its
+        """KEEP ON (per lamp, e.g. the lamp over the DJ mixer), during shows and sets only: the lamp never goes below its MIN level, in its
         current or last colour; whatever the program does above that (hits, chases) stays. KP 2026-12-18: the
         earlier "only after 1 s of total darkness" gave no usable light at the mixer.
-        Not while SUNDOWN has taken over (bedtime off stays off)."""
-        if self.sundown_w >= 0.5:
+        Never in everyday light (there "off" means off) and not while SUNDOWN has taken over."""
+        if self.state.get("mode") != "rave" or self.sundown_w >= 0.5:
             return out
         mem = self.keep_col = getattr(self, "keep_col", {})
         for f in self.fixtures:
@@ -1848,7 +1854,7 @@ class Engine:
         """SET MODE: the recorded set plays in the page; the night's choreography sets the clock, the looks,
         colours, range and cues. Returns (beat to render at, overall level)."""
         st, rv, ch = self.set, self.state["rave"], self.set["choreo"]
-        lat = st["lead_s"] if "lead_s" in st else rv.get("latency_set", 120) / 1000   # Crate Boy's lead when following
+        lat = rv.get("latency_set", 120) / 1000
         t = self.set_pos(now)
         bt, bpm, last = ch.beat_at(t)
         self.beat, self.beat_t = bt, now                      # the clock IS the recording's beat grid
@@ -2030,23 +2036,13 @@ class Engine:
                 lvl = 0.13 + 0.03 * math.sin(2 * math.pi * (now / 11.0 + 0.27 * place))   # KP: half or less of 0.30
                 l0, c0 = res.get(fid, (0.0, col))
                 res[fid] = (l0 + (lvl - l0) * k, tuple(int(a + (c - a) * k) for a, c in zip(c0, col)))
-        if st.get("follow_test") and st.get("playing"):
-            # Crate Boy's SYNC TEST: every lamp flashes white on every beat, and in colour on every downbeat
-            fr = b - math.floor(b)
-            down = int(math.floor(b)) % 4 == 0
-            cols = [(255, 0, 0), (0, 160, 255), (0, 255, 80), (255, 0, 200)]
-            col = cols[int(math.floor(b / 4)) % 4] if down else (255, 255, 255)
-            res = {fid: ((1.0 if fr < 0.25 else 0.0), col) for fid, fast, _ in lamps}
-            ag = 1.0
-        elif getattr(self, "sync_on", False) and st.get("playing"):   # SYNC CHECK: quick lamps flash white on the recorded beats
+        if getattr(self, "sync_on", False) and st.get("playing"):   # SYNC CHECK: quick lamps flash white on the recorded beats
             dv = float(getattr(self, "sync_div", 1.0))
             fr = b / dv - math.floor(b / dv)
             on_len = 0.4 / dv if dv > 1 else 0.4
             res = {fid: ((1.0 if fast and fr < on_len else 0.0), (255, 255, 255)) for fid, fast, _ in lamps}
             ag = 1.0                                           # the check always flashes at full: dips don't apply
         self.step = int(math.floor(b * 4)) % 16
-        if st.get("follow_dark"):
-            ag = 0.0                                       # Crate Boy's LIGHTS switch is off
         out = {}
         for fid, (lvl, rgb) in res.items():
             lvl *= ag

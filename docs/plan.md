@@ -14,7 +14,7 @@ Shared notes for anyone working on StroboCop. Decisions with reasons live in dec
   picked colours right, "edit selection" dialog (= rotation lists, rotate.picked), live buttons: Build-up (hit
   BUILD TO NEXT, drops on the 1 of the next rotation change), Strobe, Trippy (psy WHEEL), Blackout. "More" holds
   the mood triangle, punch, rooms taking part, sync check and the link to recorded sets.
-- Safety nets: no music for 10 min in RAVE -> Sundown; Crate Boy stop / pause hands the lamps back; errors fall back.
+- Safety nets: no music for 10 min in RAVE -> Sundown; errors fall back. Lights are StroboCop's alone: Crate Boy has no part in them (sets play in SET).
 - Rooms come from each lamp's "room" in DATA/fixtures.json; a new room shows up everywhere by itself. New lamps
   of a known model take that model's colour balance (server.same_model).
 

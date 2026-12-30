@@ -70,7 +70,6 @@ import engine as E  # noqa: E402
 import phrase  # noqa: E402
 import choreo
 import setshow  # noqa: E402
-import follow  # noqa: E402
 from audio import AudioInput, BeatDetector, list_inputs  # noqa: E402
 from drivers import make_driver  # noqa: E402
 
@@ -757,96 +756,13 @@ def groove_now():
     return {"kind": k, "half": bool(f.get("half"))}
 
 
-FOLLOW = follow.Follower()
-
-
-def follow_clock(c):
-    """FOLLOW MODE (Crate Boy PLAY): load the set's map, keep the set's position on Crate Boy's clock, test look,
-    lights on/off. Only takes the lamps while Crate Boy is playing or testing with its light show ticked; never asks anything."""
-    if c and c.get("lights") is False and c.get("state") != "test":
-        c = dict(c, state="stopped")                       # light show not ticked: the music plays, the lamps stay as they are
-    st = getattr(ENGINE, "set", None)
-    mine = bool(st and st.get("follow"))
-    if not c or c.get("state") not in ("playing", "paused", "test"):
-        FOLLOW.status = "idle"
-        FOLLOW.miss = getattr(FOLLOW, "miss", 0) + 1 if not c else 0
-        if getattr(FOLLOW, "took", False) and ((c and c.get("state") == "stopped") or FOLLOW.miss >= 3):
-            FOLLOW.took = False                            # Crate Boy stopped or closed: give the lamps back
-            prev = getattr(FOLLOW, "prev", None)
-            hand_back(prev if prev and prev != "rave" else "mood", "Crate Boy stopped")
-        if mine and st.get("playing"):
-            st["t"], st["t_at"], st["playing"] = FOLLOW.pos(c) if c else ENGINE.set_pos(time.monotonic()), time.monotonic(), False
-        if mine and (not c or c.get("state") == "stopped"):
-            st["follow_test"] = False
-            park_set()                                     # set over: the lamps go back to what they did before
-        return
-    if not c.get("map"):
-        FOLLOW.status = "no map"
-        return
-    mp = Path(c["map"])
-    try:
-        key = (str(mp), mp.stat().st_mtime)
-    except OSError:
-        FOLLOW.status = "no map"
-        return
-    if not mine or FOLLOW.map_key != key:
-        ch = choreo.Choreo(choreo.load(mp), story=ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
-        name = str(c.get("set") or mp.parent.name)
-        night = {"id": "follow:" + name, "name": name, "map": str(mp), "audio": None}
-        ENGINE.set = st = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night,
-                           "show": setshow.Score(ch, ENGINE.state["rave"].get("palettes", [])), "follow": True}
-        FOLLOW.map_key, FOLLOW.seq = key, None
-        logt(f"FOLLOW: Crate Boy plays a set, map loaded ({len(ch.tracks) if hasattr(ch, 'tracks') else '?'} tracks)")
-    playing = c.get("state") in ("playing", "test")
-    now = time.monotonic()
-    if playing:
-        FOLLOW.paused_at = None
-    elif getattr(FOLLOW, "took", False):          # paused in Crate Boy: after 20 s the lamps go back (play takes them again)
-        FOLLOW.paused_at = getattr(FOLLOW, "paused_at", None) or now
-        if now - FOLLOW.paused_at > 20:
-            FOLLOW.took, FOLLOW.paused_at = False, None
-            prev = getattr(FOLLOW, "prev", None)
-            hand_back(prev if prev and prev != "rave" else "mood", "Crate Boy paused")
-    t = FOLLOW.pos(c)
-    if c.get("seq") != FOLLOW.seq or not playing or not st.get("playing"):
-        FOLLOW.seq = c.get("seq")                          # seek / play / pause / new set: jump, no smoothing
-    else:
-        exp = ENGINE.set_pos(now)
-        if abs(t - exp) < 0.08:
-            t = exp + 0.2 * (t - exp)                      # poll jitter: glide
-    st["t"], st["t_at"], st["playing"] = t, now, playing
-    st["lead_s"] = max(-0.1, min(0.4, float(c.get("lead_ms", 180)) / 1000))
-    st["follow_test"] = c.get("state") == "test"
-    st["follow_dark"] = c.get("lights") is False
-    if playing:
-        if not getattr(FOLLOW, "took", False):
-            FOLLOW.took, FOLLOW.prev = True, ENGINE.state.get("mode")   # remembered, to hand back when it stops
-        FOLLOW.miss = 0
-        if ENGINE.state.get("mode") != "rave":
-            ENGINE.state["mode"] = "rave"
-        ENGINE.arm("rave")
-        st["parked"] = False
-    FOLLOW.status = "test" if st["follow_test"] else ("following" if playing else "idle")
-
-
-def follow_hello():
-    stt = DRIVER.status if hasattr(DRIVER, "status") else {}
-    conn = sum(1 for v in stt.values() if str(v).startswith("online")) if CFG.get("driver") != "sim" else len(ENGINE.fixtures)
-    st = getattr(ENGINE, "set", None)
-    status = FOLLOW.status
-    if status in ("following", "test") and conn < len(ENGINE.fixtures):
-        status = "bulbs missing"
-    return {"v": 1, "app": "strobocop", "version": VERSION, "bulbs": len(ENGINE.fixtures), "connected": conn,
-            "map_ok": bool(st and st.get("follow")), "status": status}
-
-
 FALLBACK_S = 600          # a RAVE show with no music this long hands the lamps back to SUNDOWN
 FB = {"since": None, "dark": None}
 VAC_DARK_S = 3600         # VACATION on but everything switched off (ALL OFF on the way out): undone after this long
 
 
 def hand_back(mode, why):
-    """Safety net: the lamps go back to SUNDOWN (or the mode from before Crate Boy took them), by themselves."""
+    """Safety net: the lamps go back to SUNDOWN by themselves."""
     st = getattr(ENGINE, "set", None)
     if st and not st.get("playing"):
         st["parked"] = True
@@ -1512,7 +1428,8 @@ async def show_loop(app):
                 else:
                     await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
                                       keep_on=test or (rave and dark != "OFF"), unlimited=test,
-                                      off=getattr(ENGINE, "off_ids", ()), white=ENGINE.boost()[1],
+                                      off=ENGINE.really_off(),
+                                      white=ENGINE.boost()[1],
                                       work=(getattr(ENGINE, "work_full", set()) - set(getattr(ENGINE, "off_ids", ()))),
                                       work_white=(lambda w: dict(w, level=float(w.get("level", 100)) * ENGINE.level()))(ENGINE.state.get("work") or {}))
             except Exception as ex:
@@ -1770,12 +1687,10 @@ async def on_start(app):
     app["loop"] = asyncio.create_task(show_loop(app))
     if DRIVER.name != "sim":
         app["device"] = asyncio.create_task(device_hello())
-    app["follow"] = asyncio.create_task(FOLLOW.run(follow_clock, follow_hello))
 
 
 async def on_stop(app):
     app["loop"].cancel()
-    app["follow"].cancel()
     AUDIO.stop()
     await DRIVER.stop()
 

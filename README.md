@@ -100,8 +100,8 @@ over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
 - Hold the button half a second: on / off. Green = working, orange = a lamp doesn't answer, blue = time not confirmed, dark = off.
 - Both pages must also run on Safari 15.6 (old tablets).
 - Lamp addresses and the Wi-Fi password are only on the PC and, readable, on the board. The page is plain HTTP inside the home Wi-Fi.
-- Wall switch: off, wait two to five seconds, on = that room has light for 10 minutes in the look of SUNDOWN, whatever else is on. On VACATION: full
-  white for an hour. WiZ lamps only, with the PC or the board; not during a show.
+- Wall switch: off, wait two to five seconds, on = that room has light for 5 minutes in the look of SUNDOWN, whatever else is on. On VACATION: full
+  white for an hour. WiZ lamps only, with the PC or the board, during shows too.
 - VACATION has no TV flicker, so the bulbs get few commands. Uses MicroPython and aioble (both MIT).
 
 ## If the phone page does not open

@@ -23,7 +23,7 @@ REFRESH = 1800            # s: every lamp is told its light again this often (a 
 RETRY = (60, 120, 300, 600)   # s until a lamp that didn't answer is tried again
 EPOCH = 946684800 if time.gmtime(0)[0] == 2000 else 0      # ESP32 counts from 2000, the plan from 1970
 HOLD = 12 * 3600          # s: a room set by hand goes back to SUNDOWN after this
-FLIP, FLICK = 3600, 600   # s: switched off and on at the wall, the lamp's room has light this long: on VACATION full white, else as SUNDOWN
+FLIP, FLICK = 3600, 300   # s: switched off and on at the wall, the lamp's room has light this long: on VACATION full white, else as SUNDOWN
 SILENT = 6                # questions in a row a lamp left open (one every 1-2 s): its power was off
 PC_GONE = 45              # s without a sign of STROBOCOP on the PC (it sends one every 10 s) until the lamps are ours again
 OFF = (0, (0, 0, 0))      # a light is (level 0-100, (r, g, b) at full strength)

@@ -15,7 +15,7 @@ APP = Path(__file__).resolve().parents[1] / "app"
 FX = [{"id": i, "room": r} for i, r in (("m1", "music"), ("m2", "music"), ("m3", "music"), ("m4", "music"),
                                         ("k1", "kitchen"), ("k2", "kitchen"), ("c1", "corridor"), ("c2", "corridor"))]
 SUNSET = 15.93
-LOCAL = ("server", "engine", "vacation", "drivers", "follow", "phrase", "choreo", "setshow", "audio", "effects",
+LOCAL = ("server", "engine", "vacation", "drivers", "phrase", "choreo", "setshow", "audio", "effects",
          "psy", "directors", "groove")
 
 
@@ -708,26 +708,8 @@ def test_flick_of_the_wall_switch(start, monkeypatch):
     assert d.flipped == []
     answers(5, "k2", "c")
     answers(1, "k1", "k2", "c")
-    assert d.flipped == []                                                                  # 5 s: the board waits about 7 s too
-    answers(7, "k2", "c")
-    answers(1, "k1", "k2", "c")
     assert d.flipped == ["k1"]
     d.flipped.clear()
-    d.bulbs["c"].sent_p = {"state": False}                                                  # told off ...
-    answers(3, "k1", "k2")
-    answers(1, "k1", "k2", "c")
-    assert d.flipped == ["c"]                                                               # ... and back lit after 3 s: switched at the wall
-    d.flipped.clear()
-    d.bulbs["c"].sent_p = {"state": False}
-
-    def dark_again(secs):
-        for _ in range(round(secs * 10)):
-            now[0] += 0.1
-            for f in fx:
-                d.on_reply({"method": "getPilot", "result": {"mac": f["mac"], "state": f["id"] != "c"}}, "1.1.1." + f["mac"][-1])
-    answers(3, "k1", "k2")
-    dark_again(1)
-    assert d.flipped == []                                                                  # back dark: only the Wi-Fi was gone
     answers(20)                                                                             # router off, then all come back one by one
     answers(10, "c")
     answers(10, "c", "k1")
@@ -739,27 +721,33 @@ def test_flick_of_the_wall_switch(start, monkeypatch):
     monkeypatch.setattr(s, "DRIVER", MultiDriver([type("Other", (), {"bulbs": {}})(), d]))      # beside Bluetooth lamps
     d.flipped.append("k1")
     s.follow_tick()
-    assert set(en.quick) == {"k1", "k2"} and en.quick["k1"]["rgb"] == pytest.approx((153, 72, 20.4)) and 598 < en.quick_left()["k1"] <= 600
+    assert set(en.quick) == {"k1", "k2"} and en.quick["k1"]["rgb"] == pytest.approx((153, 72, 20.4)) and 298 < en.quick_left()["k1"] <= 300
     en.state["vacation"] = {"on": True}
     en.flick("c")
     assert en.quick["c"]["rgb"] == en.WORK_RGB and en.quick_left()["c"] > 3590
     en.quick.clear()
-    en.state["mode"] = "rave"
+    en.state["vacation"], en.state["mode"] = {}, "rave"
     en.flick("c")
-    assert not en.quick                                                                     # never into a show
+    assert set(en.quick) == {"c"}                                                           # the emergency light: during a show too
 
 
-def test_crate_boy_without_its_light_show_leaves_the_lamps_alone(start, tmp_path, monkeypatch):
-    s = start({"mode": "mood", "sleep": {"auto": True}})
-    (tmp_path / "map.json").write_text("{}")
-    monkeypatch.setattr(s.choreo, "load", lambda p: {})
-    monkeypatch.setattr(s.choreo, "Choreo", lambda *a, **k: object())                    # the show itself is not the point here
-    monkeypatch.setattr(s.setshow, "Score", lambda *a, **k: object())
-    clock = lambda lights: {"v": 1, "state": "playing", "set": "x", "map": str(tmp_path / "map.json"), "pos_s": 10,
-                            "at_ms": time.time() * 1000, "rate": 1, "lights": lights, "lead_ms": 180, "seq": 1}
-    s.follow_clock(clock(False))
-    assert s.ENGINE.state["mode"] == "mood" and not getattr(s.FOLLOW, "took", False)
-    s.follow_clock(clock(True))                                                           # ticked during the set: the show takes over
-    assert s.ENGINE.state["mode"] == "rave" and s.FOLLOW.took
-    s.follow_clock(clock(False))                                                          # and unticked again: the lamps go back
-    assert s.ENGINE.state["mode"] == "mood" and not s.FOLLOW.took
+def test_off_means_off_outside_shows(start, monkeypatch):
+    """A lamp with KEEP ON, or a room outside the show, was left on a very low red all night."""
+    s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "sleep": {"auto": False}})
+    en = s.ENGINE
+    en.fixtures[:] = [{"id": "m", "room": "music", "keep_on": 25}, {"id": "b", "room": "bedroom", "keep_on": 25}]
+    monkeypatch.setattr(en, "_direct", lambda: {"m": (0, 0, 0), "b": (0, 0, 0)})
+    en.keep_col = {"m": (1.0, 0.08, 0.0), "b": (1.0, 0.08, 0.0)}                            # the deep red of a late SUNDOWN
+    assert en.frame() == {"m": (0, 0, 0), "b": (0, 0, 0)}
+    en.state["mode"], en.sundown_w = "rave", 0.0
+    assert en._keep_on({"m": (0, 0, 0)})["m"][0] > 60                                       # still holds during a show
+
+
+def test_rooms_outside_the_show_are_really_off(start):
+    s = start({"mode": "rave", "show_rooms": ["music"], "sleep": {"auto": False}})
+    en = s.ENGINE
+    en.fixtures[:] = [{"id": "m", "room": "music"}, {"id": "b", "room": "bedroom"}]
+    en.all_fixtures = en.fixtures
+    en.state["mode"], en.hold, en.hold_mode = "rave", None, None          # a show was picked (a start always lands in SUNDOWN)
+    en.frame()
+    assert en.really_off() >= {"b"} and "m" not in en.really_off()

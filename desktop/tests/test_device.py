@@ -835,8 +835,8 @@ def test_the_wall_switch_at_home_is_warm(tmp_path, monkeypatch):
     for t, want in ((1000, (80, (255, 176, 99))), (2500, (60, (255, 120, 34))), (90000, (60, (255, 150, 62)))):
         hw.t = t
         p.flipped(1)
-        assert p.wanted(t)[1] == want and p.wanted(t + 599)[1] == want
-        assert p.wanted(t + 601)[1] == p.wanted(t + 601)[0]                                       # and back, the other room never changed
+        assert p.wanted(t)[1] == want and p.wanted(t + 299)[1] == want
+        assert p.wanted(t + 301)[1] == p.wanted(t + 301)[0]                                       # and back, the other room never changed
 
 
 def test_a_version_that_crashes_later_is_taken_back(tmp_path, monkeypatch):

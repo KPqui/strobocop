@@ -74,6 +74,7 @@ def default_state():
         "blackout": False,
         "power": True,            # ON/OFF on PLAY: all lamps (fade out, then the bulbs are switched off)
         "lamp_off": [],
+        "room_level": {},         # per room, %: the slider on a room card, on every lamp of the room, lit or not (Engine._rooms)
         "work": {"ids": [], "level": 100, "kelvin": 3600},   # WORK LIGHT lamps: bright cooler white, out of every show
         "show_rooms": ["music"],
         "rooms_mode": "COPY",     # COPY: every room gets the main room's show by place; FLAT: one show over all of them  # rooms the RAVE / SET shows play in (others copy the main room); lamps elsewhere keep DIRECT / SUNDOWN light           # ids of single lamps switched off on the PLAY stage
@@ -970,6 +971,7 @@ class Engine:
         if up:                                            # first every lit lamp to its full level ...
             out = {k: tuple(c * (1 + up * (255 / max(v) - 1)) for c in v) if max(v) > 0 and k not in self.off_ids else v
                    for k, v in out.items()}
+        out = self._rooms(out)
         out = self._house(out)
         out = self._newyear(out)
         # LEVEL (trim) and COLOUR BALANCE (gain, % per red/green/blue): a lamp without a shade, or with a
@@ -987,6 +989,26 @@ class Engine:
             return out
         return {k: (tuple(x * g[k][0] for x in balance(v, g[k][1])) if k in g else v) for k, v in out.items()}
 
+    def _rooms(self, out):
+        """The room sliders: one factor for every lamp of a room, so a lamp switched on later comes on like the others.
+        Not for the wall switch (the emergency light) nor WORK LIGHT (asked for as full light)."""
+        lv = self.state.get("room_level") or {}
+        if not lv:
+            return out
+        now, q = time.monotonic(), getattr(self, "quick", {})
+        floor = self.MASTER_FLOOR if self.floored() else 1
+        out = dict(out)
+        for f in self.fixtures:
+            i, e = f["id"], q.get(f["id"])
+            if i not in out or i in self.work_full or (e and e["what"] == "flick" and e["until"] > now):
+                continue
+            try:
+                k = max(floor, min(100.0, float(lv.get(f.get("room") or "music", 100)))) / 100
+            except (TypeError, ValueError):
+                continue
+            out[i] = tuple(c * k for c in out[i])
+        return out
+
     MASTER_FLOOR = 40           # %: a forgotten low MASTER must not make VACATION or the fallback look dark
 
     def level(self):
@@ -995,10 +1017,13 @@ class Engine:
             m = max(1.0, min(100.0, float(self.state.get("master", 100))))
         except (TypeError, ValueError):
             m = 100.0
-        st = getattr(self, "set", None) or {}
-        if (self.state.get("vacation") or {}).get("on") or self.vac_prev or getattr(self, "sync_on", False):
+        if self.floored():
             m = max(m, self.MASTER_FLOOR)
         return m / 100
+
+    def floored(self):
+        """VACATION and the sync checks: no brightness setting goes under MASTER_FLOOR."""
+        return bool((self.state.get("vacation") or {}).get("on") or self.vac_prev or getattr(self, "sync_on", False))
 
     def sundown_now(self):
         """SUNDOWN's intensity (0-100) while it runs, 0 in everything else."""
@@ -1145,6 +1170,7 @@ class Engine:
         "dinner": (150, 70, 22),        # ROOM MOODS on HOME: warm and low, for eating
         "movie": (40, 17, 5),           # just enough to find the remote
         "read": (255, 175, 105),        # warm reading light
+        "tv": (77, 42, 18),             # ROOM SETUP TV: one soft lamp, about 30 %
         "dark": (0, 0, 0),              # ROOM SETUPS: the lamps of the room that stay out (e.g. kitchen main for cosy)
     }
 

@@ -1008,3 +1008,21 @@ def test_colours_change_by_themselves_and_a_pick_ends_it(start, monkeypatch):
         await send(op="set", path=["mode"], value="mood")
         assert not e.state["direct"]["rotation"]
     _drive(start, {"mode": "direct"}, script)
+
+
+def test_room_slider_covers_the_whole_room(start):
+    """The slider on a room card dims every lamp of the room, also one switched on later; not the wall switch."""
+    s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "sleep": {"auto": False},
+               "room_level": {"bedroom": 40}, "lamp_off": ["b2"]})
+    en = s.ENGINE
+    en.fixtures[:] = [{"id": "m", "room": "music"}, {"id": "b1", "room": "bedroom"}, {"id": "b2", "room": "bedroom"}]
+    en.quick_on(["m", "b1", "b2"], "light", 60)
+    en.quick = {i: dict(e, t0=e["t0"] - 1) for i, e in en.quick.items()}
+    out = en.frame()
+    assert out["b1"] == pytest.approx(tuple(c * 0.4 for c in en.QUICK["light"])) and out["b2"] == pytest.approx(out["b1"])
+    assert out["m"] == pytest.approx(en.QUICK["light"])                                       # other rooms stay
+    en.flick("b1")
+    en.quick = {i: dict(e, t0=e["t0"] - 1) for i, e in en.quick.items()}
+    assert max(en.frame()["b1"]) == pytest.approx(max(en.quick["b1"]["rgb"]))                 # emergency light: full
+    en.state["room_level"] = {"bedroom": "x"}
+    en.frame()                                                                                # a bad value is ignored

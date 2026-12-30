@@ -226,6 +226,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
 #viewHome .segH button.on{background:#3A2A1E;border-color:var(--br);color:var(--brl)}
 #viewHome .sl{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--soft)}
 #viewHome .sl span{width:84px;flex:none}#viewHome .sl input{flex:1;accent-color:#C89B5A}
+#viewHome .rSl{position:relative;margin:0}#viewHome .rSl input{min-width:0;height:36px}#viewHome .rSl b{width:42px;flex:none;text-align:right;font-size:13px;color:#F3D3A0}
 #viewHome .lbl2{font-size:12px;letter-spacing:1px;color:#8E8494;text-transform:uppercase;margin-top:4px}
 @media (max-width:900px){#viewHome .hGrid{display:flex;flex-direction:column}#viewHome .hGrid > .side{display:contents}
   #viewHome #hRooms{order:1;width:100%}#viewHome .pMore,#viewHome .pMove{width:100%}#viewHome .pScenes{order:2}#viewHome .pMove{order:3}#viewHome .pTonight{order:4}#viewHome .pMore{order:5}}
@@ -1381,7 +1382,8 @@ function hMoods(r){
 // ROOM SETUPS (KP 2026-12-22): light for a purpose, by which lamps of the room are on. Found by words in the lamp
 // names (the room's own name taken out, so "bedroom bed" counts as "bed"); a setup only shows when its lamps exist.
 const SETUPS = {
-  bedroom: [{n:'Couch reading', on:/couch|sofa/, what:'read'}, {n:'Bed reading', on:/\bbed\b/, what:'read'}],
+  bedroom: [{n:'Couch reading', on:/couch|sofa/, what:'read'}, {n:'Bed reading', on:/\bbed\b/, what:'read'},
+            {n:'TV', on:/(couch|sofa).*left|left.*(couch|sofa)/, what:'tv', s:14400}],
   kitchen: [{n:'Reading', on:/./, what:'read'}, {n:'Cosy', on:/^(?!.*\bmain\b)/, what:'dim'}],
   music: [{n:'Couch reading', on:/couch|sofa/, what:'read'}],
 };
@@ -1401,6 +1403,7 @@ function homeBuild(){
       <h3 class="serif">${hEsc(hName(r))}</h3><span class="dots">${hIds(r).map(i => `<i id="hd_${hEsc(i)}"></i>`).join('')}</span><span class="chev" aria-hidden="true">▾</span></button>
      <span style="display:flex;align-items:center;gap:10px"><span class="rState hide"></span>
      <button class="tog" data-htog="${hEsc(r)}" aria-label="${hEsc(hName(r))} on or off"><i></i></button></span></div>
+    <div class="sl rSl"><input type="range" min="5" max="100" step="1" data-hlv="${hEsc(r)}" aria-label="${hEsc(hName(r))} brightness, all its lamps"><b></b></div>
     <div class="lamps">${CFG.fixtures.filter(f => (f.room || 'music') === r).map(f =>
       `<button class="lamp" data-hlamp="${hEsc(f.id)}" aria-label="${hEsc(f.name || f.id)} on or off"><b id="hl_${hEsc(f.id)}"></b>${hEsc(f.name || f.id)}</button>`).join('')}</div>
     <div class="rBtns">
@@ -1408,7 +1411,7 @@ function homeBuild(){
      <button class="sb" data-hq="${r === 'corridor' ? 'bright' : 'light'}" data-s="600">${r === 'corridor' ? 'Bright' : 'Light'} · 10 min</button>
      <button class="sb gold hide" data-hq="off">Back to normal</button>
     </div>
-    ${hSetups(r).length ? `<div class="rBtns moods">${hSetups(r).map((su, k) => `<button class="sb mood" data-setup="${k}" title="${hEsc(su.n)}: ${su.on.length} lamp${su.on.length > 1 ? 's' : ''} on for 2 h, the rest of the room out · tap again to end">${hEsc(su.n)}</button>`).join('')}</div>` : ''}
+    ${hSetups(r).length ? `<div class="rBtns moods">${hSetups(r).map((su, k) => `<button class="sb mood" data-setup="${k}" title="${hEsc(su.n)}: ${su.on.length} lamp${su.on.length > 1 ? 's' : ''} on for ${(su.s || 7200) / 3600} h, the rest of the room out · tap again to end">${hEsc(su.n)}</button>`).join('')}</div>` : ''}
     <details class="usualBox" data-usr="${hEsc(r)}" ${USUAL[r] ? 'open' : ''}><summary class="note" style="cursor:pointer;min-height:32px">Usual brightness of each lamp</summary>${CFG.fixtures.filter(f => (f.room || 'music') === r).map(f =>
       `<div class="usual"><span>${hEsc(f.name || f.id)}</span><button data-us="${hEsc(f.id)}" data-d="-10" aria-label="${hEsc(f.name || f.id)} usually darker">&minus;</button><b id="us_${hEsc(f.id)}">${f.trim ?? 100}%</b><button data-us="${hEsc(f.id)}" data-d="10" aria-label="${hEsc(f.name || f.id)} usually brighter">+</button></div>`).join('')}</details>
     <div class="rBtns moods">${hMoods(r).filter(m => !(r === 'kitchen' && m.k === 'read')).map(m => `<button class="sb mood" data-mood="${m.k}" data-s="${m.s || 0}" title="${hEsc(m.t)}">${hEsc(m.n)}</button>`).join('')}</div>
@@ -1426,9 +1429,13 @@ function homeBuild(){
     const room = b.closest('[data-hroom]').dataset.hroom, su = hSetups(room)[+b.dataset.setup];
     if (b.classList.contains('on')) { send({op:'quick', ids: su.on.concat(su.dark), off: true}); return; }
     if ((S.lamp_off || []).some(i => su.on.includes(i))) set(['lamp_off'], (S.lamp_off || []).filter(i => !su.on.includes(i)));
-    send({op:'quick', ids: su.on, what: su.what, s: 7200});
-    if (su.dark.length) send({op:'quick', ids: su.dark, what: 'dark', s: 7200}); });
+    if (((S.room_level || {})[room] ?? 100) < 100) set(['room_level'], Object.assign({}, S.room_level, {[room]: 100}));   // a setup looks as named
+    send({op:'quick', ids: su.on, what: su.what, s: su.s || 7200});
+    if (su.dark.length) send({op:'quick', ids: su.dark, what: 'dark', s: su.s || 7200}); });
   $('hRooms').querySelectorAll('[data-htog]').forEach(b => b.onclick = () => hToggleRoom(b.dataset.htog));
+  $('hRooms').querySelectorAll('[data-hlv]').forEach(x => x.oninput = () => { const r = x.dataset.hlv, work = (S.work || {}).ids || [], mine = hIds(r);
+    if (work.some(i => mine.includes(i))) set(['work', 'ids'], work.filter(i => !mine.includes(i)));   // Full light would hide the slider
+    set(['room_level'], Object.assign({}, S.room_level, {[r]: +x.value})); });
   $('hRooms').querySelectorAll('[data-hopen]').forEach(b => b.onclick = () => {   // rooms fold open for lamps, quick lights, moods
     const r = b.dataset.hopen, el = b.closest('[data-hroom]');
     HOME.open.has(r) ? HOME.open.delete(r) : HOME.open.add(r);
@@ -1526,7 +1533,8 @@ function homeRender(){
   const pw = anyLit();
   $('hPower').textContent = pw ? 'All off' : 'All on'; $('hPower').classList.toggle('red', !pw);
   document.querySelectorAll('#hRooms [data-hroom]').forEach(el => { const r = el.dataset.hroom, on = pw && hRoomOn(r);
-    el.classList.toggle('off', !on); el.querySelector('.tog').classList.toggle('on', on); });
+    el.classList.toggle('off', !on); el.querySelector('.tog').classList.toggle('on', on);
+    const v = (S.room_level || {})[r] ?? 100, x = el.querySelector('[data-hlv]'); x.value = v; x.nextElementSibling.textContent = v + '%'; });
   document.querySelectorAll('#hRooms [data-hlamp]').forEach(b => b.classList.toggle('off', !pw || (S.lamp_off || []).includes(b.dataset.hlamp)));
   $('hSunTog').classList.toggle('on', !!S.sleep.auto);
   document.querySelectorAll('#hScenes [data-hsc]').forEach(b => b.classList.toggle('on', (HSCENES[+b.dataset.hsc].sundown ? S.mode === 'mood' && !(S.vacation || {}).on : HSCENES[+b.dataset.hsc].n === hScene())));

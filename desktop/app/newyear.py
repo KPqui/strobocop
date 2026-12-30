@@ -1,4 +1,4 @@
-"""NEW YEAR (PLAY): a one-minute build-up to midnight by this PC's clock, then either darkness to watch the sky or our
+"""NEW YEAR (PLAY): a one-minute build-up to the New Year by this PC's clock, then either darkness to watch the sky or our
 own fireworks. Pure light maths: x = seconds from midnight (negative before), one colour per lamp, None = really off."""
 import datetime
 import math
@@ -12,9 +12,10 @@ ROCKETS = (GOLD, CHAMPAGNE, (255, 20, 10), (80, 170, 255), (150, 60, 255))
 NIGHT = (0, 6, 30)                                       # the sky between two rockets
 
 
-def next_midnight(now=None):
-    day = datetime.datetime.fromtimestamp(time.time() if now is None else now).date()
-    return datetime.datetime.combine(day + datetime.timedelta(days=1), datetime.time()).timestamp()
+def next_new_year(now=None):
+    """The coming 1 January, 0:00 by this PC's clock."""
+    year = datetime.datetime.fromtimestamp(time.time() if now is None else now).year
+    return datetime.datetime(year + 1, 1, 1).timestamp()
 
 
 def preview_x(e, finale):

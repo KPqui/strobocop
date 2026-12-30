@@ -45,7 +45,7 @@ Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shado
 - Voice for setting a scene by hand ("couch left 30, couch right 80", "more contrast"). Step 1: a text line on the phone page, spoken with the
   phone keyboard's own microphone, understood here by simple rules. Browsers give a page the microphone only over HTTPS. Step 2: a small
   microphone in the room and speech recognition on our own machine, no cloud.
-- String lights (0.61): two scenes on HOME, Fairy lights and Wandering glow. Next: a few chosen palettes, and the same on the board page.
+- HOME scenes come in groups (0.63): calm, Party, String lights. Next: party and string-light scenes on the board page too.
   Never flashing, no bright colours side by side.
 - The board's Sundown keeps each lamp's usual maximum, so it is a little darker than the PC's early in the evening.
 - Bug: until 6 h before sunset "later tonight" on the PC still means last night (sundown_times: early). In winter that is 7:30 to 10:00, and

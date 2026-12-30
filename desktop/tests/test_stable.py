@@ -897,8 +897,10 @@ def test_new_year_by_the_clock(start, monkeypatch):
     en, NY = s.ENGINE, s.E.newyear
     en.fixtures[:] = [{"id": str(i), "room": "music"} for i in range(8)]
     en.all_fixtures = en.fixtures
-    midnight = NY.next_midnight()
-    assert 0 < midnight - time.time() <= 86400 + 3600 and time.localtime(midnight)[3:5] == (0, 0)
+    midnight = NY.next_new_year()
+    assert midnight > time.time() and time.localtime(midnight)[1:5] == (1, 1, 0, 0)
+    eve = time.mktime((2027, 12, 30, 17, 0, 0, 0, 0, -1))
+    assert time.localtime(NY.next_new_year(eve))[:5] == (2028, 1, 1, 0, 0)          # not tonight's midnight
     now = [midnight - 3600]
     monkeypatch.setattr(s.E.time, "time", lambda: now[0])
     base = {f["id"]: (7.0, 7.0, 7.0) for f in en.fixtures}
@@ -953,3 +955,8 @@ def test_new_year_preview_and_the_last_pick(start, monkeypatch):
     en.quick = {"2": {"what": "flick", "until": now[0] + 300}}                     # somebody used the wall switch
     en.off_ids = set()
     assert en._newyear(dict(base))["2"] == base["2"]
+
+
+def test_a_countdown_armed_for_the_wrong_night_moves_to_new_year(start):
+    s = start({"newyear": {"at": time.time() + 3600 * 5 + 17, "finale": "sky"}})
+    assert time.localtime(s.ENGINE.state["newyear"]["at"])[1:5] == (1, 1, 0, 0)

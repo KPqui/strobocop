@@ -198,6 +198,9 @@ def load_state():
             for k, v in drv.items():
                 rv.setdefault(k, v)
             base.setdefault("audio", {"device": None, "channel": None, "sensitivity": 50})
+            ny = base.get("newyear")
+            if ny and time.localtime(ny.get("at", 0))[1:3] != (1, 1):      # 0.62 armed it for the next midnight
+                ny["at"] = newyear.next_new_year()
             if not rv.get("dark_checked"):          # film test: colour black is the darkest that works -> new default
                 rv["dark"], rv["dark_checked"] = "BLACK", True
             have = {pp.get("name") for pp in rv.get("palettes", [])}
@@ -1105,7 +1108,7 @@ async def ws_handler(request):
                 if m.get("preview"):
                     ENGINE.ny_preview = {"t0": time.monotonic(), "finale": finale}
                 elif m.get("on"):
-                    ENGINE.state["newyear"] = {"at": newyear.next_midnight(), "finale": finale}
+                    ENGINE.state["newyear"] = {"at": newyear.next_new_year(), "finale": finale}
                 else:
                     ENGINE.ny_preview, ENGINE.state["newyear"] = None, None
                     E.vacation.keep_awake(bool((ENGINE.state.get("vacation") or {}).get("on")))

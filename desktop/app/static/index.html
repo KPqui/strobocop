@@ -338,7 +338,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <a class="linkb" href="/walk">Experiment: do the lamps notice me?</a>
    </section>
    <section class="panel" id="pNY">
-    <div class="rHead"><div><h3 class="serif">New Year</h3><p class="note" style="margin:4px 0 0">The last minute builds up to midnight by this PC's clock, then:</p></div>
+    <div class="rHead"><div><h3 class="serif">New Year</h3><p class="note" style="margin:4px 0 0">On 31 December the last minute before midnight builds up by this PC's clock, then:</p></div>
      <button class="tog" id="hNyTog" aria-label="Countdown ready for midnight on or off"><i></i></button></div>
     <div class="segH" id="hNyEnd"><button data-f="sky">Dark: watch the sky</button><button data-f="fireworks">Our own fireworks</button></div>
     <button class="linkb" id="hNyPrev">Preview (30 seconds)</button>
@@ -1303,10 +1303,26 @@ const HSCENES = [
    lamp: () => ({type:'colour', colour:'#B0103A', intensity:35})},
   {n:'Rouge', d:'deep red, after midnight', bg:'linear-gradient(135deg,#4A0A08,#1E0A0A)', bd:'#7A1A12', tx:'#FFC0B0',
    lamp: () => ({type:'colour', colour:'#FF0800', intensity:40})},
-  {n:'Fairy lights', d:'warm, softly twinkling', bg:'linear-gradient(135deg,#3A2A10,#1A1410)', bd:'#7A5A28', tx:'#FFE0A0',
-   lamp: () => ({type:'white', kelvin:2200, intensity:60}), motion: {type:'TWINKLE', period:9, depth:75}},
-  {n:'Wandering glow', d:'gold moves through the flat', bg:'linear-gradient(135deg,#33220C,#15100C)', bd:'#6A4A1C', tx:'#F5D090',
-   lamp: () => ({type:'colour', colour:'#FF8A20', intensity:60}), motion: {type:'WANDER', period:30, depth:80}},
+  // PARTY: bright enough to talk and pour drinks by, one colour family, moving so slowly you only notice after a while
+  {g:'Party', n:'Golden hour', d:'amber and honey, gliding', bg:'linear-gradient(135deg,#5A3A10,#24180C)', bd:'#A87A28', tx:'#FFE4A8',
+   pal: ['#FF9A30', '#FFB45A', '#FF7A20'], level: 85, motion: {type:'ROTATE', period:90}},
+  {g:'Party', n:'Aperitivo', d:'peach and coral', bg:'linear-gradient(135deg,#5A2418,#241210)', bd:'#A8503C', tx:'#FFD0BC',
+   pal: ['#FF5A28', '#FFA060', '#FF6A48'], level: 80, motion: {type:'ROTATE', period:75}},
+  {g:'Party', n:'Cocktail lounge', d:'rouge, rose and candle', bg:'linear-gradient(135deg,#4A1020,#1E0C12)', bd:'#8A2A40', tx:'#FFC0CC',
+   pal: ['#FF2A18', '#FF8A28', '#FF3A48'], level: 70, motion: {type:'ROTATE', period:60}},
+  {g:'Party', n:'Blue hour', d:'deep blue against warm gold', bg:'linear-gradient(135deg,#12244A,#2A1C10)', bd:'#3A5A9A', tx:'#CFE0FF',
+   pal: ['#1850FF', '#FF9A30'], level: 75, motion: {type:'BREATHE', period:24, depth:30}},
+  // STRING LIGHTS (Lichterkette): each lamp goes softly up and down, or a glow wanders
+  {g:'String lights', n:'Fairy lights', d:'warm, softly twinkling', bg:'linear-gradient(135deg,#3A2A10,#1A1410)', bd:'#7A5A28', tx:'#FFE0A0',
+   lamp: () => ({type:'white', kelvin:2200, intensity:75}), motion: {type:'TWINKLE', period:9, depth:70}},
+  {g:'String lights', n:'Champagne fizz', d:'brighter, quicker twinkle', bg:'linear-gradient(135deg,#4A3C20,#1E180E)', bd:'#B09850', tx:'#FFF0C0',
+   lamp: () => ({type:'white', kelvin:3000, intensity:90}), motion: {type:'TWINKLE', period:4, depth:60}},
+  {g:'String lights', n:'Candle and rouge', d:'gold and deep red twinkle', bg:'linear-gradient(135deg,#4A1A0C,#1E0E0A)', bd:'#8A3A1A', tx:'#FFC8A0',
+   pal: ['#FF9A28', '#FF1A08'], level: 75, motion: {type:'TWINKLE', period:8, depth:65}},
+  {g:'String lights', n:'Winter night', d:'midnight blue and gold twinkle', bg:'linear-gradient(135deg,#0E1A3A,#1A140E)', bd:'#2E4A8A', tx:'#C8D8FF',
+   pal: ['#2040FF', '#FFA030'], level: 75, motion: {type:'TWINKLE', period:10, depth:65}},
+  {g:'String lights', n:'Wandering glow', d:'gold moves through the flat', bg:'linear-gradient(135deg,#33220C,#15100C)', bd:'#6A4A1C', tx:'#F5D090',
+   lamp: () => ({type:'colour', colour:'#FF8A20', intensity:75}), motion: {type:'WANDER', period:30, depth:75}},
 ];
 const hRooms = () => [...new Set(CFG.fixtures.map(f => f.room || 'music'))];
 const hIds = r => CFG.fixtures.filter(f => (f.room || 'music') === r).map(f => f.id);
@@ -1409,14 +1425,14 @@ function homeBuild(){
     const room = b.closest('[data-hroom]').dataset.hroom;
     if (b.dataset.hq === 'off') send({op:'quick', room, off: true});
     else send({op:'quick', room, what: b.dataset.hq, s: +b.dataset.s}); });
-  $('hScenes').innerHTML = HSCENES.map((s, k) =>
+  $('hScenes').innerHTML = HSCENES.map((s, k) => (s.g && s.g !== (HSCENES[k - 1] || {}).g ? `<div class="mGrp" style="grid-column:1/-1">${s.g}</div>` : '') +
     `<button class="scene" data-hsc="${k}" style="background:${s.bg};border-color:${s.bd};color:${s.tx}">${s.n}<small>${s.d}</small></button>`).join('');
   $('hScenes').querySelectorAll('[data-hsc]').forEach(b => b.onclick = () => {
     const sc = HSCENES[+b.dataset.hsc], assign = {};
     hFree();
     if (((S.work || {}).ids || []).length) set(['work'], Object.assign({}, S.work, {ids: []}));   // WORK LIGHT lamps join the scene again
     if (sc.sundown) { hSundown(); return; }
-    CFG.fixtures.forEach((f, i) => assign[f.id] = sc.lamp(i));
+    CFG.fixtures.forEach((f, i) => assign[f.id] = sc.pal ? {type:'colour', colour: sc.pal[i % sc.pal.length], intensity: sc.level} : sc.lamp(i));
     if ((S.lamp_off || []).length) set(['lamp_off'], []);
     // a scene is exactly its own light: a movement left over from ADVANCED made Daylight drift to a cold blue-white
     set(['mode'], 'direct'); set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, sc.motion || {type: 'STILL'})); set(['direct', 'assign'], assign);
@@ -1612,7 +1628,7 @@ function homeFrame(m){
   musicFrame(m);
   if (m.ny) { const y = S.newyear, l = m.ny.left, fin = (y || {}).finale || HOME.nyFin || 'sky';
     $('hNyTog').classList.toggle('on', !!y); $('hNyEnd').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.f === fin));
-    const t = m.ny.preview ? 'Preview playing' : !y ? 'Off · PC clock ' + m.ny.clock : l > 60 ? `Ready. PC clock ${m.ny.clock} · starts at 23:59, in ${l >= 3600 ? Math.floor(l / 3600) + ' h ' : ''}${Math.floor(l % 3600 / 60)} min` : l > 0 ? `Counting: ${l}` : 'Happy New Year! Pick a scene to end it.';
+    const t = m.ny.preview ? 'Preview playing' : !y ? 'Off · PC clock ' + m.ny.clock : l > 60 ? `Ready for New Year: starts 31 December at 23:59, in ${l >= 86400 ? Math.floor(l / 86400) + ' d ' : ''}${l >= 3600 ? Math.floor(l % 86400 / 3600) + ' h ' : ''}${Math.floor(l % 3600 / 60)} min. PC clock ${m.ny.clock}` : l > 0 ? `Counting: ${l}` : 'Happy New Year! Pick a scene to end it.';
     if ($('hNyN').textContent !== t) $('hNyN').textContent = t; }
   { const f = m.follow_me || {}, w = {waiting:'no news yet, normal light', moving:'you', quiet:'quiet, lit', empty:'dark'}; FOLLOWS = !!f.on; $('hFollow').classList.toggle('on', FOLLOWS);
     const t = f.on ? Object.entries(f.rooms).map(([r, x]) => r[0].toUpperCase() + r.slice(1) + ': ' + w[x]).join(' · ') : f.error || ''; if ($('hFollowN').textContent !== t) $('hFollowN').textContent = t; }

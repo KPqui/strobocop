@@ -117,6 +117,9 @@ def main():
             one(sock, ip, {"method": "setPilot", "params": {"state": True, "temp": 2700, "dimming": 60}})
         if not name:
             continue
+        if any(x.get("name", "").lower() == name.lower() and x.get("mac") for x in cfg["fixtures"]):
+            print(f"  A lamp is already called '{name}'. Nothing changed: run this again and give it another name.")
+            continue
         n = name.lower()
         guess = "kitchen" if any(w in n for w in ("kitchen", "küche", "kueche")) else \
             "corridor" if any(w in n for w in ("corridor", "hall", "flur")) else "music"

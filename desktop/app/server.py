@@ -1242,6 +1242,8 @@ async def ws_handler(request):
                     patch["delay_ms"] = max(0, min(400, int(m["delay_ms"])))
                 if "name" in m and str(m["name"]).strip():
                     patch["name"] = str(m["name"]).strip()[:40]
+                    if any(f["id"] != m["id"] and str(f.get("name", "")).lower() == patch["name"].lower() for f in CFG["fixtures"]):
+                        del patch["name"]                  # two lamps with one name can't be told apart
                 if "room" in m:
                     patch["room"] = str(m["room"] or "music").strip().lower()[:24] or "music"
                 if "max_hz" in m:

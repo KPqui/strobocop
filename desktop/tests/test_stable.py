@@ -880,6 +880,18 @@ def test_a_lamp_moved_to_another_room_takes_its_place(start):
     assert cfg["groups"]["A"]["fixtures"] == [] and "sph" in cfg["groups"]["D"]["fixtures"]
 
 
+def test_two_lamps_cannot_get_one_name(start):
+    def script(server, send):
+        async def go():
+            a, b = server.CFG["fixtures"][:2]
+            was = b["name"]
+            await send(op="fixture", id=b["id"], name=a["name"].upper())
+            await send(op="fixture", id=b["id"], trim=90)
+            assert b["name"] == was and b["trim"] == 90
+        return go()
+    _drive(start, {"mode": "direct"}, script)
+
+
 def test_a_persons_one_holds_for_32_bars(start):
     s = start({"mode": "rave"})
     en = s.ENGINE

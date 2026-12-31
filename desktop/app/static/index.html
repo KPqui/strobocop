@@ -791,7 +791,10 @@ let VIEW = new URLSearchParams(location.search).get('view') || 'home', SEC = loc
 const COLV = {cy:'#35E0FF'};
 
 function send(o){ if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
-function set(path, value){ if (String(path) === 'direct,assign') S.room_hold = {}; let o = S; for (const p of path.slice(0,-1)) o = o[p]; o[path[path.length-1]] = value; send({op:'set', path, value}); render(); }
+function set(path, value){ if (String(path) === 'direct,assign') S.room_hold = {}; 
+  if (String(path) === 'mode' && value === 'rave' && (S.room_hold || {}).music){     // starting a show: the music room joins it
+    const o = Object.assign({}, S.room_hold); delete o.music; set(['room_hold'], o); }
+  let o = S; for (const p of path.slice(0,-1)) o = o[p]; o[path[path.length-1]] = value; send({op:'set', path, value}); render(); }
 
 function buttons(el, names, current, onPick, accent){
   el.innerHTML = '';

@@ -51,7 +51,8 @@ Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shado
   Never flashing, no bright colours side by side; the exception, asked for: Jewel box, Peacock and Flashbulbs (0.64).
 - Grey days (idea, not built): a soft fill of daylight in the common rooms when it is dark outside in daytime. Never the bedroom, and
   only after the first tap or wall switch of the day, so it wakes nobody. Knowing how dark it is needs a weather service (it would
-  learn the internet address and a rounded position: ask first) or a button "Grey day". Could carry a slow movement.
+  learn the internet address and a rounded position: ask first), a button "Grey day", or better a light sensor
+  on the board (nothing leaves home, no PC). Could carry a slow movement.
 - The board's Sundown keeps each lamp's usual maximum, so it is a little darker than the PC's early in the evening.
 - Bug: until 6 h before sunset "later tonight" on the PC still means last night (sundown_times: early). In winter that is 7:30 to 10:00, and
   test_taking_turns_with_the_m5stack fails in that time. From about 4 h after lights out it should mean the coming evening, as on the board.
@@ -62,6 +63,17 @@ Look: BASIC = warm brass "light world", ADVANCED = its pixel retro-future "shado
 - Motion light (lab): device/motion.py works out the whole flat from the lamps' own sensing, tests/motion_lab.py compares ways on
   simulated people. See Light follows me.
 - Lamp map (SETUP, PC): where each lamp hangs in each room, listening spots with a facing direction, and which rooms play together.
+
+## Wall switch as the simple remote (plan, waiting for a yes)
+Goal: from the wall switches alone, always get a normal warm light, and give the lamps back to StroboCop. Board and PC alike.
+- Switched on once: that room has normal light, until something else is picked (replaces the 5 minutes of 0.60).
+- Twice: the room goes back to StroboCop (Sundown or the scene), fading in slowly. On the corridor switch: the whole flat.
+- Three times on the corridor switch: normal light in the whole flat.
+- A pick on any page ends it too. The pages say "wall switch" on the room. On VACATION it still ends after an hour.
+- Normal light: one warm white, set in SETUP. Each switched lamp also comes on warm by its own setting, so the switch
+  still works with Wi-Fi, router or board gone.
+- Can fail: a lamp needs a few seconds to report back, so flips must not be too quick; a power cut must not count.
+- First step: measure on one lamp how fast it reports, then fix the timing.
 
 ## ESP32 board: the everyday light without the PC (desktop/app/device)
 Goal: everyday light from a phone never goes through the PC: Sundown, vacation, rooms and colours live on the board. The PC stays

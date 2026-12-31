@@ -147,13 +147,27 @@ def same_model(cfg):
     return cfg
 
 
+def move_in_groups(cfg, fid, room):
+    """A lamp moved to another room leaves that room's group and joins the new one."""
+    name = lambda r: "MUSIC ROOM" if r == "music" else r.upper()
+    old = next((f.get("room") or "music" for f in cfg.get("fixtures", []) if f["id"] == fid), None)
+    if old is None or old == room:
+        return
+    for g in cfg.get("groups", {}).values():
+        ids = g.setdefault("fixtures", [])
+        if g.get("name") == name(old) and fid in ids:
+            ids.remove(fid)
+        elif g.get("name") == name(room) and fid not in ids:
+            ids.append(fid)
+
+
 def order_by_place(cfg):
     """Lamps named left / middle / right are shown and chased in that order, whatever order they were added in.
     A group that still lists the lamps in the order they were added gets the same order."""
     def place(f):
         n = (f.get("name", "") + " " + f.get("id", "")).lower()
         if any(w in n for w in ("behind", "back", "rear", "hinten", "wall", "wand", "corridor", "hall", "flur")):
-            return 3                                     # behind the listener: chases go round the room
+            return 3 if "right" in n else 3.2 if "left" in n else 3.1   # behind: round the room, right side first
         return 0 if "left" in n else 2 if "right" in n else 1 if any(w in n for w in ("middle", "centre", "center", "mid", "main")) else None
     fx = cfg.get("fixtures", [])
     room = lambda f: (f.get("room") or "music")
@@ -1246,9 +1260,14 @@ async def ws_handler(request):
                         patch["keep_level"] = patch["keep_on"]   # what the PLAY toggle turns it back on to
                 fpath = DATA / "fixtures.json"
                 disk = json.loads(fpath.read_text(encoding="utf-8"))
+                if "room" in patch:
+                    for cfg in (CFG, disk):
+                        move_in_groups(cfg, m["id"], patch["room"])
                 for f in CFG["fixtures"] + disk["fixtures"]:
                     if f["id"] == m["id"]:
                         f.update(patch)
+                if "room" in patch or "name" in patch:
+                    order_by_place(CFG)                  # chases and movements follow the new place at once
                 write_safe(fpath, disk)
                 await broadcast({"type": "config", "config": CFG})
             elif op == "inputs":

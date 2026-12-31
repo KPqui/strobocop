@@ -841,6 +841,45 @@ def test_a_room_with_its_own_light_keeps_it(start, monkeypatch):
     assert not en.held                                                                # VACATION runs the whole flat
 
 
+def test_each_room_runs_the_look_on_its_own_lamps(start, monkeypatch):
+    """Music, kitchen and corridor on: every room gets the whole pattern by its own lamps, on one beat."""
+    s = start({"mode": "rave", "show_rooms": ["music", "kitchen", "corridor"], "sleep": {"auto": False}})
+    en, now = s.ENGINE, [100.0]
+    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    names = ["wall left", "window left", "window middle", "window right", "wall right", "corridor",
+             "kitchen couch left", "kitchen main", "kitchen couch right"]
+    en.fixtures[:] = [{"id": str(i), "name": n, "room": n.split()[0] if i > 4 else "music"} for i, n in enumerate(names)]
+    en.state["rave"].update(bpm=120, auto={"on": False}, latency=0, preset="SPIN",
+                            layers=[dict(x) for x in next(p for p in s.E.FXE.PRESETS if p["name"] == "SPIN")["layers"]])
+    en.beat, en.beat_t = 0.0, now[0]
+    seen = []
+    for k in range(400):
+        now[0] = 100.0 + k / 40
+        out = en._show_only(en._rave, None)
+        seen.append({names[int(i)]: max(v) > 60 for i, v in out.items()})
+    kitchen = [n for n in names if n.startswith("kitchen")]
+    assert all(any(f[n] for f in seen) and not all(f[n] for f in seen) for n in names if n != "corridor")
+    assert max(sum(f[n] for n in kitchen) for f in seen) == 1 and sum(any(f[n] for n in kitchen) for f in seen) > 200   # a chase
+    assert sum(f["corridor"] for f in seen) > 200                                            # one lamp: every beat
+    assert not getattr(en, "per_room", False)
+    angles = en.lamp_angles()
+    assert angles["0"] == -140 and angles["4"] == 140                                  # the two walls sit apart
+    en.state["rave"]["show"] = next(iter(s.E.DIR.DIRECTORS))                           # live SHOWS still copy
+    en._show_only(en._rave, None)
+
+
+def test_a_lamp_moved_to_another_room_takes_its_place(start):
+    s = start()
+    cfg = {"fixtures": [{"id": "sph", "name": "sphere", "room": "bedroom"}, {"id": "wr", "name": "window right", "room": "music"},
+                        {"id": "wall", "name": "wall right", "room": "music"}, {"id": "wl", "name": "window left", "room": "music"}],
+           "groups": {"A": {"name": "BEDROOM", "fixtures": ["sph"]}, "D": {"name": "MUSIC ROOM", "fixtures": ["wl", "wr", "wall"]}}}
+    s.move_in_groups(cfg, "sph", "music")
+    cfg["fixtures"][0].update(name="wall left", room="music")
+    s.order_by_place(cfg)
+    assert [f["id"] for f in cfg["fixtures"]] == ["wl", "wr", "wall", "sph"]           # round the room, left wall last
+    assert cfg["groups"]["A"]["fixtures"] == [] and "sph" in cfg["groups"]["D"]["fixtures"]
+
+
 def test_a_persons_one_holds_for_32_bars(start):
     s = start({"mode": "rave"})
     en = s.ENGINE

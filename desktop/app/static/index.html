@@ -1121,7 +1121,7 @@ function renderRooms(){
   const key = rooms.join() + '|' + on.join() + '|' + flat;
   if (box.dataset.k === key) return; box.dataset.k = key;
   box.innerHTML = `<span class="lbl">SHOW IN</span>` + rooms.map(r => `<button class="b" style="${r === main || on.includes(r) ? 'background:var(--am);color:#050607;border-color:var(--am)' : ''}" data-room="${r}" ${r === main ? 'disabled title="the show is designed for this room"' : 'title="play the show in this room too"'}>${r.toUpperCase()}</button>`).join('')
-    + `<button class="b" id="roomsMode" title="COPY: every room plays the music room's show by place (you can only be in one room). WHOLE FLAT: one show runs through all rooms that are on, e.g. chases around the flat">${flat ? 'WHOLE FLAT' : 'COPY PER ROOM'}</button>`;
+    + `<button class="b" id="roomsMode" title="COPY: every room runs the look on its own lamps, all on the same beat (live SHOWS and sets copy the music room by place). WHOLE FLAT: one show runs through all rooms that are on, e.g. chases around the flat">${flat ? 'WHOLE FLAT' : 'COPY PER ROOM'}</button>`;
   box.querySelectorAll('[data-room]').forEach(b => b.onclick = () => { const r = b.dataset.room, a = (S.show_rooms || ['music']).slice(), i = a.indexOf(r);
     if (i >= 0) a.splice(i, 1); else a.push(r); set(['show_rooms'], a); });
   $('roomsMode').onclick = () => set(['rooms_mode'], flat ? 'COPY' : 'FLAT');

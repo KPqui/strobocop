@@ -863,19 +863,35 @@ class Engine:
             ly["colour_slot"] = int(ly.get("colour_slot", 0)) + 1
 
     def group_ids(self, key):
-        ids = None
-        if key in self.groups:
-            ids = list(self.groups[key].get("fixtures", []))
-        else:
-            for g in self.groups.values():
-                if g.get("name", "").upper() == "ALL":
-                    ids = list(g["fixtures"])
-                    break
-        if ids is None:
+        if key not in self.groups:                     # ALL: every lamp of the show, in the order of their places
             return [f["id"] for f in self.fixtures]
+        ids = list(self.groups[key].get("fixtures", []))
         if self.show_set is not None:                  # a show only plays in its rooms
             ids = [i for i in ids if i in self.show_set] or [f["id"] for f in self.fixtures]
         return ids
+
+    def _by_room(self, ids, angles, space=None):
+        """[(lamps, angles)] a look is drawn for. EACH ROOM ITS OWN draws it room by room; a room with one lamp gets no
+        angles, so it follows the look's front (a side swing would hold such a lamp still)."""
+        if not getattr(self, "per_room", False):
+            return [(ids, angles)]
+        room = {f["id"]: f.get("room") or self.MAIN_ROOM for f in self.fixtures}
+        parts = {}
+        for i in ids:
+            parts.setdefault(room.get(i), []).append(i)
+        out = []
+        for p in parts.values():
+            if len(p) < 2:
+                out.append((p, None))
+                continue
+            a = angles
+            if space == "FRONT/BACK" and angles and all(abs(angles.get(i, 0)) <= 90 for i in p):
+                # no lamp behind in this room: its middle / main lamp answers as the back, or half the look is missing
+                mid = [f["id"] for f in self.fixtures if f["id"] in p and
+                       any(w in (f.get("name", "") + " " + f["id"]).lower() for w in ("middle", "centre", "center", "mid", "main"))]
+                a = dict(angles, **{i: 180.0 for i in mid})
+            out.append((p, a))
+        return out
 
     MAIN_ROOM = "music"
 
@@ -894,23 +910,31 @@ class Engine:
             "middle" if any(w in n for w in ("middle", "centre", "center", "mid", "main")) else None
 
     def _show_only(self, fn, now_clock):
-        """The show is designed for the main room. You can only be in one room, so other rooms that are switched
-        on for shows get a COPY of it, lamp by lamp by place (left from left, right from right, middle/main from
-        middle, corridor/behind from behind; a lamp without a place gets the room's average). Rooms that are off
-        keep their DIRECT colour, or the SUNDOWN light while that runs."""
+        """EACH ROOM ITS OWN: every room switched on for shows runs the look on its own lamps, all on the same beat.
+        The live SHOWS and SET MODE are choreographed for the main room; there the other rooms COPY it, lamp by
+        lamp by place (left from left, right from right, middle/main from middle, corridor/behind from behind; a lamp
+        without a place gets the room's average). Rooms that are off keep their DIRECT colour or the SUNDOWN light."""
         self.rest_out = None
         ids = self.show_ids()
         allf = self.all_fixtures
         on_rooms = set(self.state.get("show_rooms") or []) | {(f.get("room") or self.MAIN_ROOM) for f in allf if f["id"] in ids}
-        if self.state.get("rooms_mode") == "FLAT":     # WHOLE FLAT: one show over every lamp of the rooms that are on
+        flat = self.state.get("rooms_mode") == "FLAT"  # WHOLE FLAT: one show over every lamp of the rooms that are on
+        st = getattr(self, "set", None)
+        choreo = self.state["rave"].get("show") in DIR.DIRECTORS or self.set_playing() or bool(
+            st and st.get("show") and not st.get("parked"))
+        if flat or not choreo:
             ids = {f["id"] for f in allf if (f.get("room") or self.MAIN_ROOM) in on_rooms}
+        self.per_room = not flat and not choreo
         if len(ids) == len(allf):
-            return fn()
+            try:
+                return fn()
+            finally:
+                self.per_room = False
         self.fixtures, self.show_set = [f for f in allf if f["id"] in ids] or allf, ids
         try:
             out = fn()
         finally:
-            self.fixtures, self.show_set = allf, None
+            self.fixtures, self.show_set, self.per_room = allf, None, False
         src = {}
         for f in allf:
             if f["id"] in ids:
@@ -923,7 +947,8 @@ class Engine:
                 continue
             if (f.get("room") or self.MAIN_ROOM) in on_rooms:
                 sl = f.get("copy") or self._slot(f)
-                out[f["id"]] = avg(src.get(sl) or (src.get("middle") if sl == "back" else None) or every)
+                same = src.get(sl) or (src.get("middle") if sl == "back" else None)
+                out[f["id"]] = max(same, key=sum) if same else avg(every)     # the brightest of that place: no half light
             else:
                 rest.append(f["id"])
         if not rest:
@@ -2072,23 +2097,34 @@ class Engine:
         st["cue_t"] = tl
         return b, ch.level_at(tl)
 
-    def set_lamps(self):
+    def set_lamps(self, fixtures=None):
         """[(id, fast, place)] for the light score: place -1 left, 0 middle, 1 right, DIR.BACK = behind the listener."""
-        n, rv = len(self.fixtures), self.state["rave"]
+        fixtures = self.fixtures if fixtures is None else fixtures
+        n, rv = len(fixtures), self.state["rave"]
         lamps = []
-        for i, f in enumerate(self.fixtures):
+        for i, f in enumerate(fixtures):
             nm = (f.get("name", "") + " " + f.get("id", "")).lower()
-            front = [g for g in self.fixtures if not DIR.is_back(g.get("name", "") + " " + g.get("id", ""))]
+            front = [g for g in fixtures if not DIR.is_back(g.get("name", "") + " " + g.get("id", ""))]
             k = front.index(f) if f in front else 0
             nf = len(front)
             place = DIR.BACK if DIR.is_back(nm) else -1 if "left" in nm else 1 if "right" in nm \
-                else 0 if any(w in nm for w in ("middle", "centre", "center", "mid")) else (2 * k / (nf - 1) - 1 if nf > 1 else 0)
+                else 0 if any(w in nm for w in ("middle", "centre", "center", "mid", "main")) else (2 * k / (nf - 1) - 1 if nf > 1 else 0)
             lamps.append((f["id"], self.lamp_grid(f, rv["bpm"]) <= 0.25, place))
         return lamps
 
     def lamp_angles(self):
-        """{id: degrees around the listener}: 0 = front middle, left window -40, right window +40, behind 180."""
-        return {fid: (180.0 if place == DIR.BACK else 40.0 * place) for fid, _, place in self.set_lamps()}
+        """{id: degrees around the listener}: 0 = front middle, left window -40, right window +40, behind 180
+        (behind on the right +140, behind on the left -140). EACH ROOM ITS OWN: every room has its own circle."""
+        rooms = {}
+        for f in self.fixtures:
+            rooms.setdefault((f.get("room") or self.MAIN_ROOM) if getattr(self, "per_room", False) else None, []).append(f)
+        out = {}
+        for fx in rooms.values():
+            names = {f["id"]: (f.get("name", "") + " " + f.get("id", "")).lower() for f in fx}
+            for fid, _, place in self.set_lamps(fx):
+                nm = names[fid]
+                out[fid] = 40.0 * place if place != DIR.BACK else -140.0 if "left" in nm else 140.0 if "right" in nm else 180.0
+        return out
 
     def _live_show(self, b, now, pal, best):
         """Live RAVE with one of the five SET MODE directors: sections from AUTO DJ (no beat = break,
@@ -2275,14 +2311,15 @@ class Engine:
                         m *= 2
                     if m > 1:
                         ly = dict(ly, rate=cyc * m)
-                vals = FXE.layer_values(ly, ids, b if smooth else bg, pal, kick, angles)
-                for fid, (lvl, rgb) in vals.items():
-                    if fid in best and grid[fid] == g and lvl >= best[fid][0]:   # HTP: highest level wins
-                        if not smooth and ly.get("colour_mode") != "FADE":
-                            # colour only switches on the lamp's (slow) colour grid; hits keep the colour they have
-                            cg = cgrid[fid]
-                            rgb = FXE.layer_values(ly, [fid] if len(ids) == 1 else ids, math.floor(b / cg + 1e-6) * cg, pal, 0, angles)[fid][1]
-                        best[fid] = (lvl, rgb)
+                for part, ang in self._by_room(ids, angles, ly.get("space")):
+                    vals = FXE.layer_values(ly, part, b if smooth else bg, pal, kick, ang)
+                    for fid, (lvl, rgb) in vals.items():
+                        if fid in best and grid[fid] == g and lvl >= best[fid][0]:   # HTP: highest level wins
+                            if not smooth and ly.get("colour_mode") != "FADE":
+                                # colour only switches on the lamp's (slow) colour grid; hits keep the colour they have
+                                cg = cgrid[fid]
+                                rgb = FXE.layer_values(ly, part, math.floor(b / cg + 1e-6) * cg, pal, 0, ang)[fid][1]
+                            best[fid] = (lvl, rgb)
         all_ids = [f["id"] for f in self.fixtures]
         # executors on top
         if getattr(self, "drop_at", None) is not None and b >= self.drop_at:

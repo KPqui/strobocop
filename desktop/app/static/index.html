@@ -1339,6 +1339,12 @@ const HSCENES = [
    pal: ['#2040FF', '#FFA030'], level: 75, motion: {type:'TWINKLE', period:10, depth:65}},
   {g:'String lights', n:'Wandering glow', d:'gold moves through the flat', bg:'linear-gradient(135deg,#33220C,#15100C)', bd:'#6A4A1C', tx:'#F5D090',
    lamp: () => ({type:'colour', colour:'#FF8A20', intensity:75}), motion: {type:'WANDER', period:30, depth:75}},
+  {g:'String lights', n:'Jewel box', d:'ruby, emerald, sapphire, amber', bg:'linear-gradient(135deg,#3A0C1A,#0C2418 50%,#101A3A)', bd:'#7A4A8A', tx:'#F5E0FF',
+   pal: ['#FF1030', '#10C060', '#1848FF', '#FFA018', '#9018E0'], level: 80, motion: {type:'TWINKLE', period:7, depth:70}},
+  {g:'String lights', n:'Peacock', d:'teal and violet, travelling', bg:'linear-gradient(135deg,#06302C,#1A0C34)', bd:'#2A7A70', tx:'#BFF0E8',
+   pal: ['#00C0A0', '#1838E0', '#8010C8', '#D01070'], level: 80, motion: {type:'ROTATE', period:24}},
+  {g:'String lights', n:'Flashbulbs', d:'low gold, a sparkle now and then', bg:'linear-gradient(135deg,#2A1E10,#141010)', bd:'#C8B070', tx:'#FFF4D0', solo: true,
+   lamp: () => ({type:'colour', colour:'#FF8A20', intensity:40}), motion: {type:'SPARKLE', period:2, depth:100}},
 ];
 const hRooms = () => [...new Set(CFG.fixtures.map(f => f.room || 'music'))];
 const hIds = r => CFG.fixtures.filter(f => (f.room || 'music') === r).map(f => f.id);
@@ -1470,7 +1476,7 @@ function homeBuild(){
     else set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, m.m || (HSCENES.find(s => s.n === S.home_scene) || {}).motion || {type: 'STILL'}));
     homeRender(); });
   $('hRot').querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
-    const list = HSCENES.filter(s => s.g === b.dataset.g);
+    const list = HSCENES.filter(s => s.g === b.dataset.g && !s.solo);     // solo: nothing without its movement
     const ro = (S.direct || {}).rotation;
     if (!list.length) {                                                          // off: the colours of this moment stay
       if (ro) { const k = Math.max(0, Math.floor((Date.now() / 1000 - ro.t0) / ro.every)) % ro.list.length;

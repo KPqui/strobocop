@@ -794,6 +794,24 @@ def test_string_lights_stay_soft(start, monkeypatch):
         assert len({tuple(r) for r in runs[::200]}) > 3 and min(min(r) for r in runs) > 10                     # never all dark
 
 
+def test_sparkle_is_one_lamp_at_a_time(start, monkeypatch):
+    s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "sleep": {"auto": False}})
+    en, now = s.ENGINE, [50.0]
+    en.fixtures[:] = [{"id": str(i), "room": "music"} for i in range(12)]
+    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    en.t0 = 50.0
+    en.state["direct"]["assign"] = {f["id"]: {"type": "colour", "colour": "#FF8A20", "intensity": 40} for f in en.fixtures}
+    en.state["direct"]["motion"] = dict(en.state["direct"]["motion"], type="SPARKLE", period=2, depth=100)
+    flared = []
+    for k in range(40 * 40):
+        now[0] = 50.0 + k / 40
+        up = [i for i, v in en._direct().items() if v[2] > 40]
+        assert len(up) <= 1
+        if up and (not flared or flared[-1] != up[0]):
+            flared.append(up[0])
+    assert len(flared) >= 18 and len(set(flared)) >= 8                  # it moves around the flat
+
+
 def test_a_persons_one_holds_for_32_bars(start):
     s = start({"mode": "rave"})
     en = s.ENGINE

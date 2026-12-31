@@ -421,7 +421,7 @@ def euclid(hits, steps):
 BEAT_DIVS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]          # in beats: 1/16 note ... 16 bars
 BEAT_LABELS = ["1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS"]
 
-MOTIONS = ["STILL", "DRIFT", "BREATHE", "ROTATE", "FM", "EUCLID", "TWINKLE", "WANDER", "FOCUS", "GOLDEN", "CANDLE"]
+MOTIONS = ["STILL", "DRIFT", "BREATHE", "ROTATE", "FM", "EUCLID", "TWINKLE", "WANDER", "FOCUS", "GOLDEN", "CANDLE", "SPARKLE"]
 
 
 def lane_value(lane, h):
@@ -1631,6 +1631,12 @@ class Engine:
             elif typ == "CANDLE":                    # a small restless shimmer, every lamp its own
                 m = math.sin(t * 2.3 + i * 5.1) * math.sin(t * 3.7 + i * 1.7) + 0.5 * math.sin(t * 6.1 + i * 2.9)
                 lvl *= 1 - depth * 0.5 * (1 - m / 1.5)
+            elif typ == "SPARKLE":                   # now and then one lamp flares up warm white and sinks back
+                k, x = divmod(t, per)
+                if i == int(k * 0.618034 % 1 * n):   # golden steps: never the same lamp twice in a row
+                    e = depth * (x / 0.25 if x < 0.25 else math.exp((0.25 - x) / 0.4))
+                    rgb = tuple(c + (w_ - c) * e for c, w_ in zip(rgb, (255, 215, 160)))
+                    lvl += (1 - lvl) * e
             elif typ == "ROTATE":                    # the lamps' colours travel from lamp to lamp
                 pos = (t / per * n + i) % n
                 j, k = int(pos), pos - int(pos)

@@ -1070,7 +1070,7 @@ function renderDelays(){
         sl.onchange = () => { f.tint = +sl.value; send({op:'fixture', id:f.id, tint:f.tint}); };
         gb.appendChild(w); } }
     r.querySelector('[data-namein]').onchange = e => { const v = e.target.value.trim();
-      if (CFG.fixtures.some(x => x.id !== f.id && String(x.name || '').toLowerCase() === v.toLowerCase())) { alert('Another lamp is already called "' + v + '". Rename that one first, or pick another name.'); e.target.value = f.name; return; }
+      if (CFG.fixtures.some(x => x.id !== f.id && (x.room || 'music') === (f.room || 'music') && String(x.name || '').toLowerCase() === v.toLowerCase())) { alert('Another lamp in this room is already called "' + v + '". Rename that one first, or pick another name.'); e.target.value = f.name; return; }
       if (v) { f.name = v; send({op:'fixture', id:f.id, name:v}); } };
     r.querySelector('[data-roomin]').onchange = e => { f.room = e.target.value.trim().toLowerCase() || 'music'; send({op:'fixture', id:f.id, room:f.room}); };
     r.querySelector('[data-delayin]').onchange = e => { f.delay_ms = Math.max(0, Math.min(400, +e.target.value || 0)); send({op:'fixture', id:f.id, delay_ms:f.delay_ms}); };
@@ -1710,11 +1710,11 @@ function homeWarn(status){
   document.querySelectorAll('#hRooms [data-hlamp]').forEach(b => b.classList.toggle('lost', lost.includes(b.dataset.hlamp)));
   $('viewHome').classList.toggle('gone', GONE);
   const names = lost.map(id => (CFG.fixtures.find(f => f.id === id) || {}).name || id), all = names.length === Object.keys(status || {}).length;
-  const seen = CFG.fixtures.map(f => String(f.name || f.id).toLowerCase()), twice = seen.find((n, i) => seen.indexOf(n) !== i);
+  const seen = CFG.fixtures.map(f => (f.room || 'music') + ': ' + String(f.name || f.id).toLowerCase()), twice = seen.find((n, i) => seen.indexOf(n) !== i);
   const text = GONE ? 'StroboCop is not answering, so nothing here works right now. Check that the PC is on, logged in and running StroboCop'
       + (!/localhost$|^127\./.test(location.hostname) ? ', and that this phone is on the home Wi-Fi with any VPN off. The M5Stack page works without the PC.' : '.')
     : lost.length ? "Can't reach " + (all ? 'any lamp' : names.join(', ')) + '. Is ' + (lost.length > 1 ? 'the power on at the wall switches?' : 'its power on at the wall switch?')
-    : twice ? 'Two lamps are called "' + twice + '". Give one another name in SETUP > LAMPS & GROUPS.' : '';
+    : twice ? 'Two lamps have the same name (' + twice + '). Give one another name in SETUP > LAMPS & GROUPS.' : '';
   if ($('hWarn').textContent !== text) $('hWarn').textContent = text;
   $('hWarn').classList.toggle('hide', !text); }
 function gone(){ GONE = true; homeWarn(); $('hLine').textContent = 'No connection';

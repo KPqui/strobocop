@@ -884,7 +884,8 @@ def test_two_lamps_cannot_get_one_name(start):
     def script(server, send):
         async def go():
             a, b = server.CFG["fixtures"][:2]
-            was = b["name"]
+            b["room"], was = a.get("room", "music"), b["name"]
+            a.setdefault("room", "music")
             await send(op="fixture", id=b["id"], name=a["name"].upper())
             await send(op="fixture", id=b["id"], trim=90)
             assert b["name"] == was and b["trim"] == 90

@@ -117,14 +117,14 @@ def main():
             one(sock, ip, {"method": "setPilot", "params": {"state": True, "temp": 2700, "dimming": 60}})
         if not name:
             continue
-        if any(x.get("name", "").lower() == name.lower() and x.get("mac") for x in cfg["fixtures"]):
-            print(f"  A lamp is already called '{name}'. Nothing changed: run this again and give it another name.")
-            continue
         n = name.lower()
         guess = "kitchen" if any(w in n for w in ("kitchen", "küche", "kueche")) else \
             "corridor" if any(w in n for w in ("corridor", "hall", "flur")) else "music"
         rooms = sorted({x.get("room") or "music" for x in cfg["fixtures"]} | {"music", "corridor", "kitchen", "bedroom"})
         room = input(f"  Room ({' / '.join(rooms)}; Enter = {guess}): ").strip().lower() or guess
+        if any(x.get("name", "").lower() == name.lower() and (x.get("room") or "music") == room and x.get("mac") for x in cfg["fixtures"]):
+            print(f"  A lamp in {room} is already called '{name}'. Not added: run this again and give it another name.")
+            continue
         old = next((x for x in cfg["fixtures"] if x.get("name", "").lower() == name.lower() and not x.get("mac")), None)
         new = {"driver": "wiz", "model": "WIZ", "mac": mac, "ip": ip, "module": module, "room": room}
         if old:

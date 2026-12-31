@@ -74,6 +74,8 @@ def default_state():
         "blackout": False,
         "power": True,            # ON/OFF on PLAY: all lamps (fade out, then the bulbs are switched off)
         "lamp_off": [],
+        "room_hold": {},          # rooms with their own light, picked on HOME: {room: {n, assign, motion, rotation} or {n, sundown}}
+        "pin": "",                # password for ADVANCED and SETUP on phones and tablets ("" = none; the PC never asks)
         "room_level": {},         # per room, %: the slider on a room card, on every lamp of the room, lit or not (Engine._rooms)
         "work": {"ids": [], "level": 100, "kelvin": 3600},   # WORK LIGHT lamps: bright cooler white, out of every show
         "show_rooms": ["music"],
@@ -958,12 +960,13 @@ class Engine:
         out = self._frame(now_clock)
         if self.testing():
             return out
+        out = self._holds(out, now_clock)
         out = self._work(out)
         out = self._power(out)
         inten = self.sundown_now()
         base = min(1.0, 2 * sundown_lift(inten))
         if base:                                          # by a factor, so a fade stays a fade
-            out = {k: tuple(min(255.0, c * lifted(inten) / inten) for c in v) for k, v in out.items()}
+            out = {k: v if k in self.held else tuple(min(255.0, c * lifted(inten) / inten) for c in v) for k, v in out.items()}
         m = self.level()
         out = {k: tuple(min(255.0, c * m) for c in v) for k, v in out.items()}   # fractions kept for fine dimming
         out = self._quick(out)
@@ -988,6 +991,31 @@ class Engine:
         if not g:
             return out
         return {k: (tuple(x * g[k][0] for x in balance(v, g[k][1])) if k in g else v) for k, v in out.items()}
+
+    def _holds(self, out, now_clock):
+        """A room given its own light on HOME keeps it whatever the rest of the flat does: also through shows, sync
+        flashes, party tricks, New Year and LIGHT FOLLOWS ME. Not over VACATION, BLACKOUT or a running fade-out."""
+        self.held = set()
+        holds = self.state.get("room_hold") or {}
+        if not holds or self.fade or self.state["blackout"] or (self.state.get("vacation") or {}).get("on") or self.vac_prev:
+            return out
+        out = dict(out)
+        for room, h in holds.items():
+            ids = [f["id"] for f in self.fixtures if (f.get("room") or self.MAIN_ROOM) == room and f["id"] in out]
+            if not ids:
+                continue
+            try:
+                if h.get("sundown"):
+                    w, sd = self._sleep(now_clock)
+                    new = {i: tuple(c * w for c in sd[i]) for i in ids}
+                else:
+                    d = self._direct(h)
+                    new = {i: d[i] for i in ids}
+            except (AttributeError, KeyError, TypeError, ValueError, ZeroDivisionError, IndexError):
+                continue                          # a damaged entry: the room just follows the flat
+            out.update(new)
+            self.held.update(ids)
+        return out
 
     def _rooms(self, out):
         """The room sliders: one factor for every lamp of a room, so a lamp switched on later comes on like the others.
@@ -1098,7 +1126,7 @@ class Engine:
             if e <= 0.0:
                 self.off_ids.add(fid)
             res[fid] = v if e >= 1.0 else tuple(x * e * e for x in v)
-        dark = getattr(self, "follow_dark", ())              # LIGHT FOLLOWS ME: rooms nobody is in, 3 s out, 2 s in
+        dark = set(getattr(self, "follow_dark", ())) - getattr(self, "held", set())     # LIGHT FOLLOWS ME: rooms nobody is in, 3 s out, 2 s in
         env = self.fw_env = getattr(self, "fw_env", {})
         if dark or env:
             for f in self.fixtures:
@@ -1248,8 +1276,10 @@ class Engine:
             r = f.get("room") or "music"
             if r not in rooms:
                 rooms.append(r)
+        spots = self.cosy_spots() if rooms else []
+        spots = [x for x in spots if not set(x[0]) & getattr(self, "held", set())] or spots     # not the room left in peace
         self.house = {"kind": kind, "t0": time.monotonic(), "len": self.HOUSE[kind],
-                      "winner": random.choice(self.cosy_spots()) if rooms else None, "done": False}
+                      "winner": random.choice(spots) if spots else None, "done": False}
 
     # COSY SPOTS: (room, words in the lamp's name, what the page says). A spot counts when one of its lamps exists.
     COSY = (("bedroom", r"\bbed\b", "the bed"), ("bedroom", r"couch|sofa", "the bedroom couch"),
@@ -1296,6 +1326,7 @@ class Engine:
             return out
         x, finale = now
         flick = {i for i, e in getattr(self, "quick", {}).items() if e["what"] == "flick" and e["until"] > time.monotonic()}
+        flick |= getattr(self, "held", set())              # a room with its own light stays calm
         ids = [f["id"] for f in self.fixtures if f["id"] in out and f["id"] not in flick]     # a wall switch still works
         if getattr(self, "ny_preview", None):
             k = 1.0
@@ -1318,7 +1349,7 @@ class Engine:
             return out
         now = time.monotonic()
         t, ln = now - h["t0"], h["len"]
-        ids = [f["id"] for f in self.fixtures if f["id"] in out]
+        ids = [f["id"] for f in self.fixtures if f["id"] in out and f["id"] not in getattr(self, "held", ())]
         n = len(ids)
         if h["kind"] == "ROULETTE" and t >= ln and not h["done"]:
             h["done"] = True
@@ -1396,6 +1427,7 @@ class Engine:
             if u >= 1:
                 self.fade = None
                 s["sleep"]["asleep"] = True       # stays off until the next day, then the program resumes
+                s["room_hold"] = {}               # FADE OUT means everything: no room keeps its own light
                 return {f["id"]: (0, 0, 0) for f in self.fixtures}
             red = hex_rgb(s["sleep"]["stops"][-1]["colour"]) if s["sleep"]["stops"] else (255, 34, 0)
             k = ease(u, "SMOOTH")
@@ -1564,8 +1596,8 @@ class Engine:
             res[fid] = (min(255.0, r * k), max(0.0, g * k * (1 - warm)), max(0.0, b * k * (1 - 2 * warm)))
         return res
 
-    def _direct(self):
-        dr = self.state.get("direct", {})
+    def _direct(self, dr=None):
+        dr = self.state.get("direct", {}) if dr is None else dr
         a = dr.get("assign", {})
         mo = dr.get("motion") or {"type": "STILL"}
         n = len(self.fixtures)

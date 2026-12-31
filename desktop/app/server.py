@@ -790,7 +790,7 @@ def house_result():
         return
     (ids, r), ENGINE.house_result = ENGINE.house_result, None
     st = ENGINE.state
-    st["lamp_off"] = [f["id"] for f in ENGINE.fixtures if f["id"] not in ids]
+    st["lamp_off"] = [f["id"] for f in ENGINE.fixtures if f["id"] not in ids and f["id"] not in getattr(ENGINE, "held", ())]
     st["power"], st["blackout"] = True, False
     st["mode"], st["home_scene"] = "direct", "Cosy spot"
     ENGINE.hold, ENGINE.hold_mode = None, None
@@ -934,6 +934,8 @@ async def ws_handler(request):
                     ENGINE.fresh()
                 if pth == ["direct", "assign"] or pth == ["mode"] and val != "direct":
                     ENGINE.state["direct"]["rotation"] = None               # a new colour or mode ends the rotation
+                if pth == ["direct", "assign"]:
+                    ENGINE.state["room_hold"] = {}                           # light picked for the flat: no room stays apart
                 if pth not in (["master"], ["boost"]):
                     ENGINE.vac_prev = None                                   # a choice ends a running VACATION preview
                 set_path(ENGINE.state, m["path"], m["value"])
@@ -941,7 +943,7 @@ async def ws_handler(request):
                     ENGINE.state["boost_until"] = time.time() + COOK_S
                 if pth[0] == "vacation":
                     E.vacation.keep_awake(bool(ENGINE.state["vacation"].get("on")))
-                if m["path"][0] not in ("sleep", "master", "boost"):
+                if m["path"][0] not in ("sleep", "master", "boost", "pin"):
                     ENGINE.state["sleep"]["asleep"] = False    # touching the lights after bedtime wakes them
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state}, skip=ws)
@@ -1702,7 +1704,7 @@ async def board_back():
 
 LIGHT_OPS = {"quick", "cook", "house", "hit", "follow_me", "go", "rot_go", "arr_go", "bed_now", "bed_shift", "preset", "sync", "vacation", "vac_preview", "set_cmd", "board_back", "newyear"}
 LIGHT_PATHS = {"mode", "direct", "rave", "mood", "sleep", "power", "lamp_off", "blackout", "vacation", "master", "boost", "home_scene", "work",
-               "room_level"}
+               "room_level", "room_hold"}
 
 
 async def device_hello():

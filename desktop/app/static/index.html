@@ -227,6 +227,8 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
 #viewHome .sl{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--soft)}
 #viewHome .sl span{width:84px;flex:none}#viewHome .sl input{flex:1;accent-color:#C89B5A}
 #viewHome .rSl{position:relative;margin:0}#viewHome .rSl input{min-width:0;height:36px}#viewHome .rSl b{width:42px;flex:none;text-align:right;font-size:13px;color:#F3D3A0}
+#viewHome #hWho{display:grid;grid-template-columns:repeat(3,1fr)}#viewHome #hWho button{min-width:0;padding:0 4px}
+#viewHome .rOwn{position:relative;align-self:flex-start;min-height:36px;margin:-4px 0}
 #viewHome .lbl2{font-size:12px;letter-spacing:1px;color:#8E8494;text-transform:uppercase;margin-top:4px}
 @media (max-width:900px){#viewHome .hGrid{display:flex;flex-direction:column}#viewHome .hGrid > .side{display:contents}
   #viewHome #hRooms{order:1;width:100%}#viewHome .pMore,#viewHome .pMove{width:100%}#viewHome .pScenes{order:2}#viewHome .pMove{order:3}#viewHome .pTonight{order:4}#viewHome .pMore{order:5}}
@@ -318,7 +320,9 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <label class="sl"><span>Warmth</span><input type="range" id="hSunW" min="-100" max="100" step="10" aria-label="Sundown warmth, cooler to warmer"></label>
    </section>
    <section class="panel pScenes">
-    <h3 class="serif">Scenes for the flat</h3>
+    <h3 class="serif">Scenes</h3>
+    <div class="lbl2" style="margin:0">For</div>
+    <div class="segH" id="hWho" role="group" aria-label="which rooms the next scene goes to"></div>
     <div class="scenes" id="hScenes"></div>
     <button class="linkb hide" id="hSceneOff">Back to Sundown</button>
    </section>
@@ -753,6 +757,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <span class="help">Today's plan (from 14:00 to 10:00 next morning). Warm = room light, blue = TV, dim = TV evening, small = a short light at night or in the morning. Tomorrow gets a new one.</span>
    </div>
    <div class="card" data-sec="TESTS">
+    <div class="row"><span>Password for ADVANCED and SETUP, for guests' phones and tablets</span><button class="b" id="pinSet" style="min-width:120px">NONE</button></div>
     <span class="lbl">LAMP TEST · 1 → 8 CHANGES A SECOND, 4 S EACH (TAP AGAIN TO STOP)</span>
     <div class="grid" style="grid-template-columns:1fr 1fr 1fr"><button class="b" id="testCol">RED / BLUE</button><button class="b" id="testHit">WHITE / BLACK</button><button class="b" id="testDip" title="red / blue with a short black moment before every change: does the colour pop in clean?">RED / BLUE + DIP</button></div>
     <div class="ro" id="testNow" style="text-align:center;min-height:22px;font-size:14px"></div>
@@ -786,7 +791,7 @@ let VIEW = new URLSearchParams(location.search).get('view') || 'home', SEC = loc
 const COLV = {cy:'#35E0FF'};
 
 function send(o){ if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
-function set(path, value){ let o = S; for (const p of path.slice(0,-1)) o = o[p]; o[path[path.length-1]] = value; send({op:'set', path, value}); render(); }
+function set(path, value){ if (String(path) === 'direct,assign') S.room_hold = {}; let o = S; for (const p of path.slice(0,-1)) o = o[p]; o[path[path.length-1]] = value; send({op:'set', path, value}); render(); }
 
 function buttons(el, names, current, onPick, accent){
   el.innerHTML = '';
@@ -797,8 +802,16 @@ function buttons(el, names, current, onPick, accent){
   });
 }
 
+// ADVANCED and SETUP ask for a password on phones and tablets (to keep guests out, not a safe): never on the PC itself
+const GATED = ['play', 'setup', 'set'];
+const locked = v => GATED.includes(v) && !!(S && S.pin) && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && sessionStorage.getItem('sc_pin') !== S.pin;
+function unlocked(v){ if (!locked(v)) return true;
+  const a = prompt('Password for ADVANCED'); if (a === null) return false;
+  if (a.trim() !== S.pin) { alert('That is not the password. On the PC, no password is asked.'); return false; }
+  sessionStorage.setItem('sc_pin', S.pin); return true; }
 function render(){
   if (!S) return;
+  if (locked(VIEW)) VIEW = 'home';
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
   const rave = S.mode === 'rave';
   document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === VIEW));
@@ -817,6 +830,7 @@ function render(){
   $('pgFun').classList.toggle('hide', VIEW !== 'fun'); $('pgMusic').classList.toggle('hide', VIEW !== 'music');
   if (basic) homeRender();
   if (VIEW === 'set' && !SETUI.listed) { SETUI.listed = true; send({op:'set_list'}); }
+  $('pinSet').textContent = S.pin ? 'SET · CHANGE' : 'NONE · SET';
   $('setLat').textContent = (S.rave.latency_set ?? 120) + ' MS';
   $('playRave').classList.toggle('hide', !rave); $('playShows').classList.toggle('hide', !rave || !(S.rave && S.rave.show)); $('phraseCard').classList.toggle('hide', !rave);
   $('playMood').classList.toggle('hide', S.mode !== 'mood');
@@ -1295,7 +1309,7 @@ function renderDirect(){
 }
 
 // ================= HOME (BASIC face): rooms, quick lights, tonight, scenes =================
-const HOME = {rgb: {}, open: new Set(JSON.parse(localStorage.getItem('sc_open') || '[]'))};
+const HOME = {rgb: {}, sel: new Set(), open: new Set(JSON.parse(localStorage.getItem('sc_open') || '[]'))};
 const hScene = () => S.mode === 'direct' && !(S.vacation || {}).on ? S.home_scene || null : null;   // shared by PC and phone
 const hEsc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 // MOVEMENTS: laid over whichever scene is on, and kept when another scene is picked
@@ -1369,6 +1383,14 @@ function hFree(){
 const hMove = () => HMOVES.find(m => m.n === localStorage.getItem('sc_move')) || HMOVES[0];
 const sceneAssign = sc => Object.fromEntries(CFG.fixtures.map((f, i) => [f.id, sc.pal ? {type:'colour', colour: sc.pal[i % sc.pal.length], intensity: sc.level} : sc.lamp(i)]));
 function hSundown(){ set(['home_scene'], null); set(['mode'], 'mood'); set(['sleep', 'auto'], true); }
+// WHICH ROOMS the next pick goes to: All, or the ticked ones. A ticked room keeps its own light (room_hold, Engine._holds)
+const hPicked = () => { const all = hRooms(), p = all.filter(r => HOME.sel.has(r)); return p.length < all.length ? p : []; };   // [] = all
+const hMotion = sc => Object.assign({}, S.direct.motion || {}, hMove().m || (sc || {}).motion || {type: 'STILL'});
+function hHold(rooms, h){ const o = Object.assign({}, S.room_hold); rooms.forEach(r => o[r] = h); set(['room_hold'], o); }
+function hOwn(rooms){ const ids = rooms.flatMap(hIds), work = (S.work || {}).ids || [];     // nothing older hides the new pick
+  hFree(); send({op:'quick', ids, off: true});
+  if (work.some(i => ids.includes(i))) set(['work', 'ids'], work.filter(i => !ids.includes(i)));
+  if ((S.lamp_off || []).some(i => ids.includes(i))) set(['lamp_off'], S.lamp_off.filter(i => !ids.includes(i))); }
 
 // ROOM MOODS (KP 2026-12-20): one tap on a room's tile changes only that room, the rest of the flat keeps its mood.
 // Cook = WORK LIGHT (ends after 3 h), the others are long QUICK LIGHTs that fade back by themselves.
@@ -1410,6 +1432,7 @@ function homeBuild(){
      <span style="display:flex;align-items:center;gap:10px"><span class="rState hide"></span>
      <button class="tog" data-htog="${hEsc(r)}" aria-label="${hEsc(hName(r))} on or off"><i></i></button></span></div>
     <div class="sl rSl"><input type="range" min="5" max="100" step="1" data-hlv="${hEsc(r)}" aria-label="${hEsc(hName(r))} brightness, all its lamps"><b></b></div>
+    <button class="linkb rOwn hide" data-unhold="${hEsc(r)}" title="this room goes with the rest of the flat again"></button>
     <div class="lamps">${CFG.fixtures.filter(f => (f.room || 'music') === r).map(f =>
       `<button class="lamp" data-hlamp="${hEsc(f.id)}" aria-label="${hEsc(f.name || f.id)} on or off"><b id="hl_${hEsc(f.id)}"></b>${hEsc(f.name || f.id)}</button>`).join('')}</div>
     <div class="rBtns">
@@ -1439,6 +1462,7 @@ function homeBuild(){
     send({op:'quick', ids: su.on, what: su.what, s: su.s || 7200});
     if (su.dark.length) send({op:'quick', ids: su.dark, what: 'dark', s: su.s || 7200}); });
   $('hRooms').querySelectorAll('[data-htog]').forEach(b => b.onclick = () => hToggleRoom(b.dataset.htog));
+  $('hRooms').querySelectorAll('[data-unhold]').forEach(x => x.onclick = () => { const o = Object.assign({}, S.room_hold); delete o[x.dataset.unhold]; set(['room_hold'], o); });
   $('hRooms').querySelectorAll('[data-hlv]').forEach(x => x.oninput = () => { const r = x.dataset.hlv, work = (S.work || {}).ids || [], mine = hIds(r);
     if (work.some(i => mine.includes(i))) set(['work', 'ids'], work.filter(i => !mine.includes(i)));   // Full light would hide the slider
     set(['room_level'], Object.assign({}, S.room_level, {[r]: +x.value})); });
@@ -1458,8 +1482,12 @@ function homeBuild(){
   $('hScenes').innerHTML = HSCENES.map((s, k) => (s.g && s.g !== (HSCENES[k - 1] || {}).g ? `<div class="mGrp" style="grid-column:1/-1">${s.g}</div>` : '') +
     `<button class="scene" data-hsc="${k}" style="background:${s.bg};border-color:${s.bd};color:${s.tx}">${s.n}<small>${s.d}</small></button>`).join('');
   $('hScenes').querySelectorAll('[data-hsc]').forEach(b => b.onclick = () => {
-    const sc = HSCENES[+b.dataset.hsc], assign = {};
+    const sc = HSCENES[+b.dataset.hsc], assign = {}, rooms = hPicked();
+    if (rooms.length) { hOwn(rooms);
+      hHold(rooms, sc.sundown ? {n: sc.n, sundown: true} : {n: sc.n, assign: sceneAssign(sc), motion: hMotion(sc)});
+      homeRender(); return; }
     hFree();
+    if (Object.keys(S.room_hold || {}).length) set(['room_hold'], {});                  // All: every room comes along
     if (((S.work || {}).ids || []).length) set(['work'], Object.assign({}, S.work, {ids: []}));   // WORK LIGHT lamps join the scene again
     if (sc.sundown) { hSundown(); return; }
     Object.assign(assign, sceneAssign(sc));
@@ -1468,25 +1496,40 @@ function homeBuild(){
     set(['mode'], 'direct'); set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, hMove().m || sc.motion || {type: 'STILL'})); set(['direct', 'assign'], assign);
     if ((S.direct || {}).rotation) set(['direct', 'rotation'], null);                  // a picked scene stays
     set(['home_scene'], sc.n); });
-  $('hSceneOff').onclick = hSundown;
+  $('hSceneOff').onclick = () => $('hScenes').querySelector('[data-hsc="0"]').click();
+  $('hWho').innerHTML = [''].concat(hRooms()).map(r => `<button data-who="${hEsc(r)}">${r ? hEsc(hName(r)) : 'All'}</button>`).join('');
+  $('hWho').querySelectorAll('[data-who]').forEach(b => b.onclick = () => { const r = b.dataset.who;
+    if (!r) HOME.sel.clear(); else HOME.sel.has(r) ? HOME.sel.delete(r) : HOME.sel.add(r);
+    if (!hPicked().length) HOME.sel.clear();
+    homeRender(); });
   $('hMoves').innerHTML = HMOVES.map((m, k) => `<button class="scene" data-mv="${k}" style="background:#1D1C26;border-color:#4A4256;color:#EDE6DA">${m.n}<small>${m.d}</small></button>`).join('');
   $('hMoves').querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
     const m = HMOVES[+b.dataset.mv]; localStorage.setItem('sc_move', m.n);
+    const rooms = hPicked(), own = rooms.filter(r => ((S.room_hold || {})[r] || {}).assign);
+    if (rooms.length) {
+      own.forEach(r => { const h = S.room_hold[r]; hHold([r], Object.assign({}, h, {motion: hMotion(HSCENES.find(s => s.n === h.n))})); });
+      if (!own.length) { $('hMoveN').textContent = 'Saved. It starts with the next scene you pick for these rooms.'; $('hMoveN').classList.remove('hide'); }
+      homeRender(); return; }
     if (S.mode !== 'direct' || (S.vacation || {}).on) { $('hMoveN').textContent = 'Saved. It starts with the next scene you pick (Sundown and music shows move by themselves).'; $('hMoveN').classList.remove('hide'); }
     else set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, m.m || (HSCENES.find(s => s.n === S.home_scene) || {}).motion || {type: 'STILL'}));
     homeRender(); });
   $('hRot').querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
     const list = HSCENES.filter(s => s.g === b.dataset.g && !s.solo);     // solo: nothing without its movement
-    const ro = (S.direct || {}).rotation;
+    const ro = (S.direct || {}).rotation, rooms = hPicked(), at = x => Math.max(0, Math.floor((Date.now() / 1000 - x.t0) / x.every)) % x.list.length;
+    const turn = () => ({group: b.dataset.g, every: 240, t0: Date.now() / 1000, list: list.map(sceneAssign)});
+    if (rooms.length) {                                                          // the same, for the ticked rooms only
+      if (list.length) { hOwn(rooms); hHold(rooms, {n: b.dataset.g + ', changing', assign: sceneAssign(list[0]), motion: hMotion(list[0]), rotation: turn()}); }
+      else rooms.forEach(r => { const h = (S.room_hold || {})[r]; if (h && h.rotation) hHold([r], Object.assign({}, h, {assign: h.rotation.list[at(h.rotation)], rotation: null})); });
+      homeRender(); return; }
     if (!list.length) {                                                          // off: the colours of this moment stay
       if (ro) { const k = Math.max(0, Math.floor((Date.now() / 1000 - ro.t0) / ro.every)) % ro.list.length;
         set(['direct', 'assign'], ro.list[k]); set(['direct', 'rotation'], null); set(['home_scene'], null); }
       homeRender(); return; }
     $('hScenes').querySelector(`[data-hsc="${HSCENES.indexOf(list[0])}"]`).click();          // starts with the first one of the group
-    set(['direct', 'rotation'], {group: b.dataset.g, every: 240, t0: Date.now() / 1000, list: list.map(sceneAssign)});
+    set(['direct', 'rotation'], turn());
     set(['home_scene'], b.dataset.g + ', changing'); homeRender(); });
   $('hPower').onclick = powerToggle;
-  $('hAdv').onclick = () => { VIEW = 'play'; localStorage.setItem('sc_view', VIEW); render(); };
+  $('hAdv').onclick = () => { if (!unlocked('play')) return; VIEW = 'play'; localStorage.setItem('sc_view', VIEW); render(); };
   const MIX = [[80, 15, 5], [30, 55, 15], [10, 30, 60]];
   $('hShow').onclick = () => {
     if (S.mode === 'rave' && HOME.paused) { send({op:'go'}); return; }                      // the pause light: go on
@@ -1499,7 +1542,7 @@ function homeBuild(){
   $('hNyPrev').onclick = () => send({op:'newyear', preview: true, finale: nyFin()});
   $('hNyEnd').querySelectorAll('button').forEach(b => b.onclick = () => { HOME.nyFin = b.dataset.f; if (S.newyear) send({op:'newyear', on: true, finale: b.dataset.f}); else b.parentElement.querySelectorAll('button').forEach(o => o.classList.toggle('on', o === b)); });
   document.querySelectorAll('[data-house]').forEach(b => b.onclick = () => { hFree(); send({op:'house', kind: b.dataset.house}); });
-  $('mSets').onclick = () => { VIEW = 'set'; localStorage.setItem('sc_view', VIEW); if (S.mode !== 'rave') set(['mode'], 'rave'); render(); };
+  $('mSets').onclick = () => { if (!unlocked('set')) return; VIEW = 'set'; localStorage.setItem('sc_view', VIEW); if (S.mode !== 'rave') set(['mode'], 'rave'); render(); };
   window.hStart = () => {
     hFree();
     const ro = Object.assign({}, S.rave.rotate || {});
@@ -1540,10 +1583,15 @@ function homeRender(){
   $('hPower').textContent = pw ? 'All off' : 'All on'; $('hPower').classList.toggle('red', !pw);
   document.querySelectorAll('#hRooms [data-hroom]').forEach(el => { const r = el.dataset.hroom, on = pw && hRoomOn(r);
     el.classList.toggle('off', !on); el.querySelector('.tog').classList.toggle('on', on);
-    const v = (S.room_level || {})[r] ?? 100, x = el.querySelector('[data-hlv]'); x.value = v; x.nextElementSibling.textContent = v + '%'; });
+    const v = (S.room_level || {})[r] ?? 100, x = el.querySelector('[data-hlv]'); x.value = v; x.nextElementSibling.textContent = v + '%';
+    const h = (S.room_hold || {})[r], own = el.querySelector('[data-unhold]'); own.classList.toggle('hide', !h); if (h) own.textContent = 'Own light: ' + h.n + ' · ✕'; });
+  const sel = hPicked(), held = sel.map(r => ((S.room_hold || {})[r] || {}).n);
+  document.querySelectorAll('#hWho [data-who]').forEach(b => { const r = b.dataset.who, on = r ? sel.includes(r) : !sel.length;
+    b.classList.toggle('on', on); b.textContent = (on ? '✓ ' : '') + (r ? hName(r) : 'All'); });
   document.querySelectorAll('#hRooms [data-hlamp]').forEach(b => b.classList.toggle('off', !pw || (S.lamp_off || []).includes(b.dataset.hlamp)));
   $('hSunTog').classList.toggle('on', !!S.sleep.auto);
-  document.querySelectorAll('#hScenes [data-hsc]').forEach(b => b.classList.toggle('on', (HSCENES[+b.dataset.hsc].sundown ? S.mode === 'mood' && !(S.vacation || {}).on : HSCENES[+b.dataset.hsc].n === hScene())));
+  document.querySelectorAll('#hScenes [data-hsc]').forEach(b => { const sc = HSCENES[+b.dataset.hsc];       // ticked rooms: what they all have
+    b.classList.toggle('on', sel.length ? held.every(n => n === sc.n) : sc.sundown ? S.mode === 'mood' && !(S.vacation || {}).on : sc.n === hScene()); });
   { const no = S.mode !== 'direct' || !!(S.vacation || {}).on; $('hSceneOff').classList.toggle('hide', no);
     const now = no ? (hMove().m || {}).type : ((S.direct || {}).motion || {}).type || 'STILL', g = !no && ((S.direct || {}).rotation || {}).group || '';
     const at = Math.max(0, HMOVES.findIndex(m => m.m && m.m.type === now));
@@ -1778,7 +1826,7 @@ function buildStatic(){
     ['NEXT COLOUR','#35E0FF','move every layer one palette colour on'],['FREEZE','#7A5CFF','on/off: hold the picture'],['WHITE HIT','#F2F6FA','short white flash'],['BLACKOUT','#FF4A3D','on/off: all dark']];
   $('execs').innerHTML = '';
   ex.forEach(([n,c,t]) => { const b = document.createElement('button'); b.textContent = n; b.title = t; b.dataset.ex = n; b.style.setProperty('--c', c); b.onclick = () => send({op:'hit', name:n}); $('execs').appendChild(b); });
-  document.querySelectorAll('#views button').forEach(b => b.onclick = () => { if (VIEW === 'set') send({op:'set_park'}); VIEW = b.dataset.view; localStorage.setItem('sc_view', VIEW); PVkey = ''; render(); });
+  document.querySelectorAll('#views button').forEach(b => b.onclick = () => { if (!unlocked(b.dataset.view)) return; if (VIEW === 'set') send({op:'set_park'}); VIEW = b.dataset.view; localStorage.setItem('sc_view', VIEW); PVkey = ''; render(); });
   document.querySelectorAll('#tapModes button').forEach(b => b.onclick = () => { tapCue = b.dataset.tap === '1'; render(); });
   $('oneBtn').onclick = () => send({op:'one'});
   $('recSave').onclick = () => { send({op:'rec_save'}); $('recInfo').textContent = 'saving...'; };
@@ -1796,6 +1844,8 @@ function buildStatic(){
   $('arrFromRot').onclick = () => { const ro = S.rave.rotate || {}, looks = (ro.looks||[]).length ? ro.looks : [S.rave.preset || L.presets[0].name], pals = (ro.palettes||[]).length ? ro.palettes : [S.rave.palette];
     arrSel = 0; arrSet('steps', looks.map((lk,i) => ({look: lk, palette: pals[i % pals.length], bars: ro.bars || 16}))); };
   document.querySelectorAll('.tabs button[data-mode]').forEach(b => b.onclick = () => { if (VIEW === 'set') { send({op:'set_park'}); VIEW = 'play'; localStorage.setItem('sc_view', VIEW); } set(['mode'], b.dataset.mode); render(); });
+  $('pinSet').onclick = () => { const v = prompt('New password for ADVANCED and SETUP on phones and tablets (empty = none)', S.pin || '');
+    if (v === null) return; sessionStorage.setItem('sc_pin', v.trim()); set(['pin'], v.trim()); };
   $('autoStart').onclick = () => send({op:'autostart', on: !((S.app || {}).autostart !== false)});
   $('quitApp').onclick = () => { fetch('/api/quit').catch(() => {}); document.body.innerHTML = '<p style="padding:40px;font:16px monospace">STROBOCOP stopped. Start it again with Strobocop.bat.</p>'; };
   $('workLvl').onchange = e => set(['work'], Object.assign({ids: [], level: 100, kelvin: 3600}, S.work || {}, {level: +e.target.value}));

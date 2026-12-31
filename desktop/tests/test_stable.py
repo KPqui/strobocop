@@ -812,6 +812,35 @@ def test_sparkle_is_one_lamp_at_a_time(start, monkeypatch):
     assert len(flared) >= 18 and len(set(flared)) >= 8                  # it moves around the flat
 
 
+def test_a_room_with_its_own_light_keeps_it(start, monkeypatch):
+    """A room picked on HOME keeps its scene while the flat changes, flashes, plays tricks or counts down."""
+    cosy = {"n": "Cosy", "assign": {"b": {"type": "colour", "colour": "#804000", "intensity": 50}}, "motion": {"type": "STILL"}}
+    s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "sleep": {"auto": False},
+               "room_hold": {"bedroom": cosy, "kitchen": "broken"}})
+    en, now = s.ENGINE, [500.0]
+    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    en.fixtures[:] = [{"id": "m", "room": "music"}, {"id": "b", "room": "bedroom"}, {"id": "k", "room": "kitchen"}]
+    en.state["direct"]["assign"] = {i: {"type": "colour", "colour": "#0000ff", "intensity": 100} for i in "mbk"}
+
+    def run():
+        now[0] += 0.1
+        return {k: tuple(round(c) for c in v) for k, v in en.frame().items()}
+    assert run() == {"m": (0, 0, 255), "b": (64, 32, 0), "k": (0, 0, 255)}          # a broken entry follows the flat
+    en.house_start("RAID")
+    now[0] += 3
+    assert run()["b"] == (64, 32, 0)
+    en.house = None
+    en.flash_until = now[0] + 5
+    assert run()["b"] == (64, 32, 0) and run()["m"] == (255, 255, 255)
+    en.flash_until, en.ny_preview = 0, {"t0": now[0], "finale": "fireworks"}
+    for _ in range(300):
+        assert run()["b"] == (64, 32, 0)
+    en.ny_preview = None
+    en.state["vacation"] = {"on": True, "lively": 2}
+    run()
+    assert not en.held                                                                # VACATION runs the whole flat
+
+
 def test_a_persons_one_holds_for_32_bars(start):
     s = start({"mode": "rave"})
     en = s.ENGINE

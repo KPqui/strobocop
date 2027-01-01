@@ -572,6 +572,10 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
    <button class="b" id="setRefresh">↻</button></div>
   <span class="help" id="setRootInfo"></span>
   <div class="row" id="setRoomsBox" style="gap:6px;flex-wrap:wrap;justify-content:flex-start"></div>
+  <div class="row" id="followRow" style="gap:8px;flex-wrap:wrap;justify-content:flex-start;display:none">
+   <span class="lbl" title="a visuals app on this PC can run in time with the set or album">SCREEN VISUALS FOLLOW</span><button class="b" id="followTog">OFF</button>
+   <input id="followUrl" readonly style="flex:1;min-width:200px;display:none;background:var(--p2);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px;font:12px var(--mono)"><button class="b" id="followCopy" style="display:none">COPY LINK</button></div>
+  <span class="help" id="followHelp" style="display:none">Paste this link into the visuals app once. It can only watch: where the music is and what was heard in it. No lamp control, no titles, no audio, nothing leaves this PC.</span>
   <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:flex-start">
    <input id="albumDir" placeholder="folder with an album (paste it from the PC's file window)" style="flex:1;min-width:260px;background:var(--p2);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:10px;font:14px var(--mono)">
    <button class="b" id="albumAdd">ADD ALBUM</button></div>
@@ -1132,6 +1136,10 @@ function renderMaster(){
   $('mstV').textContent = v + '%';
   $('mstLbl').textContent = 'MASTER' + (!anyLit() ? ' · LIGHTS OFF' : vac && (S.master ?? 100) < 40 ? ' · VACATION USES 40%' : S.boost && S.mode === 'rave' ? ' · SHOWS ARE AT FULL ALREADY' : '');
   $('mstC').classList.toggle('at', v === COMFORT); }
+function renderFollow(){
+  const on = !!(S && S.follow_on); $('followTog').textContent = on ? 'ON' : 'OFF'; $('followTog').style.background = on ? 'var(--am)' : '';
+  $('followTog').style.color = on ? '#050607' : ''; ['followUrl','followCopy','followHelp'].forEach(id => $(id).style.display = on && $('followUrl').value ? '' : 'none');
+}
 function renderRooms(){ roomPick($('roomsBox'), 'show_rooms', 'SHOW IN', true); roomPick($('setRoomsBox'), 'set_rooms', 'PLAYS IN', false); }
 function roomPick(box, key_, label, mode){
   if (!box || !CFG) return;
@@ -1151,7 +1159,7 @@ function renderTop(){
   { const bz = (S.sleep && S.sleep.breathe) || {}, el = $('sdBreathe'); if (el) { el.textContent = 'BREATHING ' + (bz.on ? 'ON' : 'OFF');
       el.style.background = bz.on ? '#FF6A1E' : ''; el.style.color = bz.on ? '#050607' : '';
       if (document.activeElement !== $('sdBreatheA')) $('sdBreatheA').value = bz.amount ?? 40; } }
-  renderRooms();
+  renderRooms(); renderFollow();
   { const on = anyLit(), b = $('pwrBtn'); b.textContent = on ? '⏻ ON' : '⏻ OFF';
     b.style.background = on ? '' : '#FF3B30'; b.style.color = on ? '' : '#050607';
     b.onclick = powerToggle;
@@ -2213,7 +2221,7 @@ function connect(){
     const m = JSON.parse(ev.data);
     if (m.type && (m.type.startsWith('set_') || m.type === 'toast')) { setMsg(m); return; }
     if (m.type === 'frame') { BOARD = !!m.board; $('boardBar').classList.toggle('hide', !BOARD); boardLink(m.board_url); phoneLink(m.phone_url); if (REMOTE && m.setpos) SETA.update(m.setpos); if ($('setGroove')) $('setGroove').textContent = m.groove ? ({PULSE:'FOUR TO THE FLOOR · sweeps, fans, kick pump', BROKEN:'BROKEN BEAT' + (m.groove.half ? ' (HALF-TIME)' : '') + ' · lamps hit on the real drums, windows swing', WASH:'PADS / NO BEAT · slow tide round the room', FLOAT:'AMBIENT · slow waves, near dark'})[m.groove.kind] || m.groove.kind : ''; setFrame(m); }
-    if (m.type === 'hello') { $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; if (/localhost$|^127\./.test(location.hostname)) $('qr').src = '/qr.svg?' + Date.now(); else $('qr').style.display = 'none'; buildStatic(); render(); }
+    if (m.type === 'hello') { if (m.follow) { $('followRow').style.display = ''; $('followUrl').value = m.follow; } $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; if (/localhost$|^127\./.test(location.hostname)) $('qr').src = '/qr.svg?' + Date.now(); else $('qr').style.display = 'none'; buildStatic(); render(); }
     else if (m.type === 'config') { CFG = m.config; homeBuild(); document.querySelectorAll('#stage .keepB[data-keep]').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep) || {}; b.classList.toggle('on', !!f.keep_on); b.textContent = 'KEEP ' + (f.keep_on ? 'ON' : 'OFF'); }); document.querySelectorAll('#stage .keepS:not(.trimS)').forEach(sl => { const f = CFG.fixtures.find(x => x.id === sl.dataset.keeps) || {}; if (document.activeElement !== sl) { sl.value = f.keep_on || f.keep_level || 25; $('kv_' + sl.dataset.keeps).textContent = sl.value + '%'; } }); render(); }
     else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }
     else if (m.type === 'source') { AUDIO.source = m.source; S.audio = m.audio; render(); }
@@ -2410,6 +2418,8 @@ function setReport(){ if (REMOTE) return; const a = SETA; send({op:'set_pos', t:
 (function(){
   const a = SETA;
   $('setRefresh').onclick = () => send({op:'set_list'});
+  $('followTog').onclick = () => set(['follow_on'], !S.follow_on);
+  $('followCopy').onclick = () => { $('followUrl').select(); navigator.clipboard.writeText($('followUrl').value).catch(() => document.execCommand('copy')); $('followCopy').textContent = 'COPIED'; setTimeout(() => $('followCopy').textContent = 'COPY LINK', 1500); };
   $('albumAdd').onclick = () => { const f = $('albumDir').value.trim(); if (f) { $('setInfo').textContent = 'Reading the folder...'; send({op:'album_add', folder: f}); } };
   $('setLoad').onclick = () => { a.pause(); send({op:'set_load', id: $('setPick').value}); };
   $('setPlay').onclick = () => { if (a.paused) a.play(); else a.pause(); };

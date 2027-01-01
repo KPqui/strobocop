@@ -5,6 +5,7 @@ Runs on this PC, talks to the bulbs and serves the control page to the PC browse
 on the home Wi-Fi. Other devices on the network need the pairing key (in the phone link) to control it.
 """
 import asyncio
+import hashlib
 import json
 import math
 import os
@@ -355,6 +356,9 @@ async def no_strangers(request, handler):
         name = ""
     h = request.headers
     here = name in ("localhost", "127.0.0.1", "::1") or name.endswith(".localhost")
+    # the one door for another app on this PC (a page opened from disk has no origin of its own): read only, own key
+    if request.path == "/follow" and request.method == "GET" and here and request.query.get("k") == follow_key():
+        return await handler(request)
     if ((request.remote or "") in ("127.0.0.1", "::1") and not here
             or h.get("Origin", f"http://{request.host}") != f"http://{request.host}"
             or h.get("Sec-Fetch-Site") == "cross-site" and not (request.path == "/" and h.get("Sec-Fetch-Dest") == "document")):
@@ -485,6 +489,32 @@ async def set_audio(request):
     if not night or not night.get("audio"):
         return web.Response(status=404)
     return web.FileResponse(set_root() / night["audio"])     # supports seeking (range requests)
+
+
+def follow_key():
+    """Opens /follow and nothing else: safe to paste into another app, unlike the key that can work the lamps."""
+    return hashlib.sha256(f"follow {KEY}".encode()).hexdigest()[:24]
+
+
+async def follow(request):
+    """Another app on this PC runs along with a set or album: where it is, and with &data=1 what was heard in it and
+    its colours. Read only; no titles, no audio; only when switched on, only from this PC."""
+    if (not ENGINE.state.get("follow_on") or request.query.get("k") != follow_key()
+            or (request.remote or "") not in ("127.0.0.1", "::1")):
+        return web.Response(status=403, headers={"Access-Control-Allow-Origin": "*"})
+    st, out = getattr(ENGINE, "set", None), {"app": "strobocop", "show": None}
+    if st:
+        ch = st["choreo"]
+        out.update(show=hashlib.sha256(f"{st['night']['id']} {id(ch)}".encode()).hexdigest()[:12], duration=ch.dur,
+                   t=round(ENGINE.set_pos(time.perf_counter()), 3), playing=bool(st.get("playing")))
+        if request.query.get("data"):
+            out.update({k: ch.n.get(k) for k in ("beats", "sections", "stops", "kicks", "ears", "energy")})
+            hexes = lambda cols: ["#%02x%02x%02x" % tuple(c) for c in cols]
+            design = getattr(st.get("show"), "design", None)
+            out["tracks"] = [dict({"start": tr["start"], "end": tr["end"]}, **(
+                {"colours": hexes(design[i]["rgb"]), "to": hexes(design[i]["to"]), "floor": design[i]["floor"],
+                 "ceil": design[i]["ceil"]} if design else {})) for i, tr in enumerate(ch.tracks)]
+    return web.json_response(out, headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"})
 
 
 async def manifest(request):
@@ -969,6 +999,7 @@ async def ws_handler(request):
     if local:
         LOCAL.add(ws)
     await ws.send_json({"type": "hello", "version": VERSION, "state": ENGINE.state, "config": CFG,
+                        "follow": f"http://127.0.0.1:{PORT}/follow?k={follow_key()}" if local else None,
                         "phone_url": phone_link(), "lists": {
                             "motions": E.MOTIONS, "beat_divs": E.BEAT_DIVS, "beat_labels": E.BEAT_LABELS, "ease": E.EASE,
                             "forms": FXE.FORMS, "colour_modes": FXE.COLOUR_MODES, "dirs": FXE.DIRS, "spaces": FXE.SPACES,
@@ -1893,6 +1924,7 @@ def main():
     app.router.add_get("/walk/state", walk_state)
     app.router.add_post("/walk/state", walk_state)
     app.router.add_get("/set/audio", set_audio)
+    app.router.add_get("/follow", follow)
     print(f"STROBOCOP {VERSION} on port {PORT}, driver={DRIVER.name}")
     print("phone: this PC's home-network addresses (first one goes in the QR code): " + ", ".join(lan_ips()))
     web.run_app(app, host="0.0.0.0", port=PORT, print=None)

@@ -34,6 +34,8 @@ Shared notes for anyone working on StroboCop. Decisions with reasons live in dec
 - An effect is there because of what the music does at that very moment, never as a style repeated.
 - What is clearly audible must be visible: a show file can tune a kick down, never leave it out by not knowing it is there.
   The app listens to the files itself (on the PC); a show file is written without hearing them.
+- Another app on the PC may only watch (GET /follow: where a set or album is, what was heard, colours). Off until switched
+  on in SET, this PC only, its own key, never titles or audio, never lamp control.
 - Whatever was picked last wins: a new scene, look, colour or Start clears anything left on (sync check, freeze, held strobe,
   pause light). A new switch that takes over the lamps goes into Engine.fresh() and into test_the_last_choice_wins.
 - Taste: grown-up and atmospheric, psychedelic is welcome, cheap party lights are not. Few colours that belong together, from a chosen

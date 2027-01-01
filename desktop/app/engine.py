@@ -80,6 +80,7 @@ def default_state():
         "work": {"ids": [], "level": 100, "kelvin": 3600},   # WORK LIGHT lamps: bright cooler white, out of every show
         "show_rooms": ["music"],
         "set_rooms": ["music"],   # the rooms a recorded set or album plays in: its own choice, music room only unless picked
+        "follow_on": False,       # another app on this PC (screen visuals) may follow the set or album: off unless switched on
         "rooms_mode": "COPY",     # COPY: every room gets the main room's show by place; FLAT: one show over all of them  # rooms the RAVE / SET shows play in (others copy the main room); lamps elsewhere keep DIRECT / SUNDOWN light           # ids of single lamps switched off on the PLAY stage
         "sleep": {
             "auto": False,                          # SUNDOWN ACTIVE: takes over the lamps every evening

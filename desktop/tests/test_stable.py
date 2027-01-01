@@ -1536,3 +1536,36 @@ def test_every_element_is_heard_and_has_its_lamps(start):
     before = [lvl(t - 0.04) for t in truth["snare"] if 3 < t < 14]
     rise = lambda lamp: sum(x[lamp] - y[lamp] for x, y in zip(after, before)) / len(after)
     assert rise("l") > rise("f") + 0.1                                                      # the backbeat from behind
+
+
+def test_another_app_may_follow_only_when_switched_on(start):
+    """The door for screen visuals: off by default, own key, this PC only, read only, no titles."""
+    from aiohttp import web
+    from aiohttp.test_utils import make_mocked_request
+    server = start()
+    key = server.follow_key()
+    assert key != server.KEY and server.ENGINE.state["follow_on"] is False
+
+    def ask(path, ip="127.0.0.1", method="GET", **h):
+        r = make_mocked_request(method, path, headers={"Host": "127.0.0.1:8848", **h}).clone(remote=ip)
+        try:
+            return asyncio.run(server.no_strangers(r, server.follow))
+        except web.HTTPForbidden as ex:
+            return ex
+    assert ask(f"/follow?k={key}").status == 403                                  # switched off
+    server.ENGINE.state["follow_on"] = True
+    assert ask(f"/follow?k={key}", Origin="null").status == 200                    # a page opened from disk
+    assert ask("/follow?k=wrong", Origin="null").status == 403 and ask(f"/follow?k={server.KEY}").status == 403
+    assert ask(f"/follow?k={key}", ip="10.0.0.5").status == 403 and ask(f"/follow?k={key}", method="POST", Origin="null").status == 403
+    assert ask("/ws", Origin="null", ip="127.0.0.1").status == 403                  # nothing else opens to such a page
+    night = {"format": "strobocop-night", "album": "secret name", "duration_s": 60, "mixes": [], "beats": [], "kicks": [[1.0, 0.5]],
+             "sections": [{"start": 0, "end": 60, "label": "groove", "energy": 0.5, "bars": 8}],
+             "tracks": [{"n": 1, "title": "secret title", "start": 0, "end": 60}],
+             "energy": {"t0": 0, "level": [0.5] * 60, "low": [0.5] * 60}}
+    ch = server.choreo.Choreo(night)
+    server.ENGINE.set = {"choreo": ch, "show": server.albumshow.AlbumScore(ch, [], None), "t": 12.5, "t_at": 0.0,
+                         "playing": False, "night": {"id": "album/secret name"}}
+    got = ask(f"/follow?k={key}&data=1", Origin="null")
+    body = json.loads(got.text)
+    assert got.headers["Access-Control-Allow-Origin"] == "*" and body["t"] == 12.5 and body["kicks"] == [[1.0, 0.5]]
+    assert body["tracks"][0]["colours"][0].startswith("#") and "secret" not in got.text

@@ -3,7 +3,7 @@
 lightshow.json in the album folder says, per track: "match" (words of the title), "colours" (dark to bright), "to" (the
 colours it has turned into by the end of the track), "quiet" and "loud" (a movement each), "floor" and "ceil" (0..1),
 "period" (seconds), "spark" (new sounds flicker), "pulse" (breathes with the beat), "keeper" ({"colour", "level"}: the front
-lamp holds this one steady). No strobes and no white hits: this is for sitting and listening. Without the file: slow embers
+lamp holds this one steady), "segue" (seconds this track melts in over the one before, 4). No strobes and no white hits: this is for sitting and listening. Without the file: slow embers
 in red."""
 
 import math
@@ -98,7 +98,12 @@ def rise(c):
     return alive * (0.75 + 0.25 * noise(c["t"] * 1.4 + c["i"], c["i"])), clamp(c["u"] * 1.1)
 
 
-MOVES = {f.__name__: f for f in (ember, flames, tide, orbit, heartbeat, answer, bloom, beacon, steps, collapse, rise)}
+def prism(c):
+    """Every lamp its own colour of the palette, the whole set slowly turning: all colours at once."""
+    return 0.5 + 0.5 * noise(c["t"] / 2.5 + c["i"] * 5.7, c["i"]), (c["p"] + c["t"] / c["per"]) % 1
+
+
+MOVES = {f.__name__: f for f in (ember, flames, tide, orbit, heartbeat, answer, bloom, beacon, steps, collapse, rise, prism)}
 
 
 def shade(cols, x):
@@ -192,7 +197,7 @@ class AlbumScore(setshow.Score):
     def render(self, t, b, bpm, lamps, flicker=False, punch=0.5):
         i = self._ti(t)
         res = self._track(i, t, b, lamps)
-        u = (t - self.starts[i]) / 4.0
+        u = (t - self.starts[i]) / max(0.5, float(self.design[i].get("segue", 4)))
         if i and u < 1:                                           # a segue: the track before melts into this one
             k = clamp(u)
             old = self._track(i - 1, t, b, lamps)

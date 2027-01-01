@@ -1155,7 +1155,7 @@ def test_an_album_folder_becomes_a_show(start, tmp_path):
             x[a:a + 2000] += 0.7 * np.sin(2 * np.pi * 60 * t[:len(x[a:a + 2000])]) * np.linspace(1, 0, len(x[a:a + 2000]))
         sf.write(folder / (name + ".flac"), np.clip(x + 0.002 * rng.standard_normal(len(x)), -1, 1), sr)
     (folder / "lightshow.json").write_text(json.dumps({"tracks": [
-        {"match": "second", "colours": ["#002000", "#00ff00"], "quiet": "ember", "loud": "ember", "floor": 0.3, "ceil": 1},
+        {"match": "second", "colours": ["#002000", "#00ff00"], "quiet": "prism", "loud": "prism", "floor": 0.3, "ceil": 1, "segue": 12},
         {"match": "last", "colours": ["#ff0000"], "to": ["#0000ff"], "keeper": {"colour": "#ffff00", "level": 0.4},
          "quiet": "ember", "loud": "ember", "floor": 0.3, "ceil": 1}]}))
     s = start({"mode": "direct"})

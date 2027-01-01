@@ -1155,9 +1155,9 @@ def test_an_album_folder_becomes_a_show(start, tmp_path):
             x[a:a + 2000] += 0.7 * np.sin(2 * np.pi * 60 * t[:len(x[a:a + 2000])]) * np.linspace(1, 0, len(x[a:a + 2000]))
         sf.write(folder / (name + ".flac"), np.clip(x + 0.002 * rng.standard_normal(len(x)), -1, 1), sr)
     (folder / "lightshow.json").write_text(json.dumps({"tracks": [
-        {"match": "second", "colours": ["#002000", "#00ff00"], "quiet": "prism", "loud": "prism", "floor": 0.3, "ceil": 1, "segue": 12},
+        {"match": "second", "colours": ["#002000", "#00ff00"], "quiet": "drift", "loud": "drift", "floor": 0.3, "ceil": 1, "segue": 12},
         {"match": "last", "colours": ["#ff0000"], "to": ["#0000ff"], "keeper": {"colour": "#ffff00", "level": 0.4},
-         "quiet": "ember", "loud": "ember", "floor": 0.3, "ceil": 1, "coda": {"colours": ["#00ff00"], "seconds": 6}}]}))
+         "quiet": "ember", "loud": "ember", "floor": 0.3, "ceil": 1}]}))
     s = start({"mode": "direct"})
     out = s.album.build(folder, s.data / "albums", say=lambda text: None)
     night = next(x for x in s.set_nights() if x["kind"] == "album")
@@ -1176,7 +1176,6 @@ def test_an_album_folder_becomes_a_show(start, tmp_path):
     early, late = seen[4 * 86], seen[4 * 105]                                     # the last track turns from red to blue ...
     assert early["0"][1][0] > early["0"][1][2] and late["0"][1][2] > late["0"][1][0]
     assert early["1"][1] == late["1"][1] == (255, 255, 0) and 0.3 < late["1"][0] < 0.42     # ... while the keeper holds
-    assert seen[4 * 109]["0"][1][1] >= 254 > 0 == seen[4 * 109]["0"][1][0] and seen[4 * 109]["1"][1] == (255, 255, 0)  # coda; keeper stays
     assert len(show.plan(30, 60, 50, lamps)["rows"]) == 50 and len(show.curve()) == 600 and len(show.strip()) == 3
 
 

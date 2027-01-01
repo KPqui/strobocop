@@ -1173,7 +1173,7 @@ def test_an_album_folder_becomes_a_show(start, tmp_path):
     green = seen[4 * 60]["1"]
     assert green[1][1] > green[1][0] and green[0] > 0.2                           # ... track two in its own colours
     assert all(0 <= lvl <= 1 for f in seen for lvl, _ in f.values()) and sum(any(v[0] > 0.02 for v in f.values()) for f in seen) > 300
-    early, late = seen[4 * 86], seen[4 * 111]                                     # the last track turns from red to blue ...
+    early, late = seen[4 * 86], seen[4 * 105]                                     # the last track turns from red to blue ...
     assert early["0"][1][0] > early["0"][1][2] and late["0"][1][2] > late["0"][1][0]
     assert early["1"][1] == late["1"][1] == (255, 255, 0) and 0.3 < late["1"][0] < 0.42     # ... while the keeper holds
     assert seen[4 * 109]["0"][1][1] >= 254 > 0 == seen[4 * 109]["0"][1][0] and seen[4 * 109]["1"][1] == (255, 255, 0)  # coda; keeper stays
@@ -1223,3 +1223,14 @@ def test_the_single_tracks_are_found_inside_the_mix(start, tmp_path):
     night = json.loads((out / "strobocop.json").read_text())
     assert [x["title"] for x in night["tracks"]] == ["Part1", "Part2", "Part3"]
     assert [x["start"] for x in night["tracks"]] == pytest.approx(starts, abs=0.3)
+
+
+def test_every_album_movement_stays_in_range(start):
+    s = start()
+    for n in (1, 4, 12):
+        for move in s.albumshow.MOVES.values():
+            for k in range(200):
+                i = k % n
+                v, pos = move({"t": k / 7, "b": k / 4, "u": k / 199, "per": 12.0, "n": n, "i": i, "far": (i * 5) % n,
+                               "ang": -180 + 360 * i / n, "beat": bool(k % 2), "p": i / n})
+                assert 0 <= v <= 1 and -0.01 <= pos <= 1.01, (move.__name__, n, k, v, pos)

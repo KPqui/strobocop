@@ -3,8 +3,8 @@
 lightshow.json in the album folder says, per track: "match" (words of the title), "colours" (dark to bright), "to" (the
 colours it has turned into by the end of the track), "quiet" and "loud" (a movement each), "floor" and "ceil" (0..1),
 "period" (seconds), "spark" (new sounds flicker), "pulse" (breathes with the beat), "keeper" ({"colour", "level"}: the front
-lamp holds this one steady), "segue" (seconds this track melts in over the one before, 4), "coda" ({"colours", "seconds"}: for that long near the
-track's end every lamp shows another colour of them at once, swelling and gone again). No strobes and no white hits: this is for sitting and listening. Without the file: slow embers
+lamp holds this one steady), "segue" (seconds this track melts in over the one before, 4), "coda" ({"colours", "seconds"}: near the
+track's end a spiral of those colours turns faster and folds in, lamp by lamp, to the front one). No strobes and no white hits: this is for sitting and listening. Without the file: slow embers
 in red."""
 
 import math
@@ -104,7 +104,35 @@ def prism(c):
     return 0.5 + 0.5 * noise(c["t"] / 2.5 + c["i"] * 5.7, c["i"]), (c["p"] + c["t"] / c["per"]) % 1
 
 
-MOVES = {f.__name__: f for f in (ember, flames, tide, orbit, heartbeat, answer, bloom, beacon, steps, collapse, rise, prism)}
+def genesis(c):
+    """Out of the one front lamp everything unfolds: the lamps join in the first third, each in its own colour."""
+    v, pos = prism(c)
+    return v * clamp((c["n"] + 0.5) * min(1.0, c["u"] * 3) - c["far"]), pos
+
+
+def life(c):
+    """Water, then life in it: lamp after lamp leaves the tide for a pulse of its own (the bright end of the colours)."""
+    water, pos = tide(c)
+    awake = clamp(c["u"] * (c["n"] + 1.5) - c["i"])
+    pulse = 0.3 + 0.7 * heartbeat(c)[0]
+    return water + (pulse - water) * awake, pos * 0.6 + (1.0 - pos * 0.6) * awake
+
+
+def scarce(c):
+    """Only so much light to go round: what one lamp takes, the others lose."""
+    want = [noise(c["t"] / c["per"] + k * 13.7, k + 5) ** 4 + 0.02 for k in range(c["n"])]
+    share = clamp(2.2 * want[c["i"]] / sum(want))
+    return 0.05 + 0.95 * share, share
+
+
+def calm(c):
+    """Every lamp the same slow breath: nothing left to win."""
+    w = 0.5 + 0.5 * math.sin(2 * math.pi * c["t"] / c["per"])
+    return 0.45 + 0.55 * w, 0.5 + 0.3 * math.sin(2 * math.pi * c["t"] / (c["per"] * 1.618))
+
+
+MOVES = {f.__name__: f for f in (ember, flames, tide, orbit, heartbeat, answer, bloom, beacon, steps, collapse, rise, prism,
+                                 genesis, life, scarce, calm)}
 
 
 def shade(cols, x):
@@ -195,10 +223,14 @@ class AlbumScore(setshow.Score):
             col = setshow._mix(shade(d["rgb"], x), shade(d["to"], x), turn)
             if d["flash"]:                                        # the coda ends where the album's last fade begins
                 x = (t - (tr["end"] - 8 - d["flash"][1])) / d["flash"][1]
-                if 0 < x < 1:
-                    k = math.sin(math.pi * x)
-                    col = setshow._mix(col, shade(d["flash"][0], c["p"]), k)
-                    lvl += (max(lvl, 0.8 * d["ceil"]) - lvl) * k
+                if 0 < x < 1:                                     # the spiral: faster, tighter, into the front lamp
+                    turns = x * x * d["flash"][1] / 10            # never faster than one round in 5 s
+                    ahead = abs(c["p"] - turns % 1)
+                    arm = max(0.0, 1 - min(ahead, 1 - ahead) * n / 1.6)
+                    still_in = clamp(n * (1 - x) + 1 - c["far"])
+                    k = clamp(5 * x) * clamp(8 * (1 - x))
+                    col = setshow._mix(col, shade(d["flash"][0], (c["p"] + turns) % 1), k)
+                    lvl += (d["ceil"] * (0.15 + 0.85 * arm) * still_in - lvl) * k
             if d["keep"] and c["far"] == 0:                       # the keeper: one lamp, its own colour, barely breathing
                 col, lvl = d["keep"][0], d["keep"][1] * (0.85 + 0.15 * noise(t / 3, 99))
             out[fid] = (clamp(lvl), col)

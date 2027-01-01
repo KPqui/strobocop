@@ -111,7 +111,7 @@ Can fail: Bluetooth range (one board may not reach every room), memory of small 
 ## Light follows me (experiment on PLAY since 0.57, tried on simulated people only)
 Goal: rooms nobody is in go dark, the room somebody walks into gets the light of whatever is on. No app needed to switch lamps.
 How: motion_live.py on the PC hears what the lamps notice (SpaceSense, switched on per room in the WiZ app), device/motion.py decides.
-A room goes dark (3 s) when somebody turned up in another room since, or after an hour without movement; back in 2 s.
+A room goes dark (over 5 s) when somebody turned up in another room since, or after an hour without movement; back in 5 s.
 Never in the dark by mistake: a room that has not noticed anybody yet keeps its normal light, so the corridor (one lamp, no sensing) stays
 lit. Vacation, tests and the board's evenings are left alone. Off after a restart. Who was where is kept in memory only.
 Known limits: with two people, somebody who sits very still can end up in the dark while the other one moves about (10 to 25 % of the time in

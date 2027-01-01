@@ -31,7 +31,7 @@ COLOURS = {"warm": WARM, "white": (255, 214, 170), "red": (255, 0, 0), "pink": (
            "blue": (0, 60, 255), "teal": (0, 200, 180), "green": (0, 255, 80), "full": (255, 200, 145, 3600), "day": (255, 228, 206, 5000)}
 # a colour with a fourth number (K) is the lamp's own white: as bright as it can, whatever its usual maximum
 WHITES = ((2200, 147, 44), (2700, 169, 87), (3600, 200, 145), (5000, 228, 206), (6500, 249, 253))      # K, green, blue
-FADE = 10                 # steps of 0.3 s: a lamp that changes by itself does it softly
+FADE = 17                 # steps of 0.3 s (5 s): a lamp that changes by itself does it softly
 TV = (1, 1, 1)            # a lamp with this colour plays TV: a new picture every few seconds
 SHOTS = ((30, (150, 175, 255)), (14, (120, 150, 255)), (48, (190, 205, 255)), (24, (255, 190, 130)), (40, (150, 175, 255)),
          (18, (255, 120, 80)), (34, (140, 220, 170)))
@@ -119,6 +119,24 @@ def wiz_params(lamp, light):
     if not (r or g or b or "w" in p):
         p["r"] = p["g"] = p["b"] = 1
     return p
+
+
+def shown_as(p):
+    """A lamp's answer to getPilot as a light (level, colour): wiz_params the other way round, near enough to fade from."""
+    if not p.get("state"):
+        return OFF
+    pct = p.get("dimming", 100)
+    if p.get("temp"):
+        return max(1, min(100, round((pct - 10) / 0.9))), white("k%d" % p["temp"]) or WARM
+    rgb = [p.get(k, 0) + p.get("w", 0) for k in "rgb"]
+    m = max(rgb)
+    x = 0.06 + 0.94 * ((pct - 10) / 90) ** (1 / 0.6) if pct > 10 else 0.06 * (m / 255) ** (1 / 1.5)
+    return max(1, min(100, round(100 * x))), tuple([min(255, v * 255 // m) for v in rgb]) if m else (255, 255, 255)
+
+
+def far_apart(a, b):
+    """Would going from light a to light b at once be seen as a jump?"""
+    return abs(a[0] - b[0]) > 8 or bool(a[0] and b[0]) and max([abs(p - q) for p, q in zip(a[1], b[1])]) > 60
 
 
 def between(a, b, x):
@@ -270,6 +288,8 @@ class Player:
         self.timer = {}                        # lamp number -> (from, seconds, light at that moment): fades to off
         self.breath = set()                    # lamps whose light breathes softly
         self.fresh = set()                     # lamps somebody is waiting for
+        self.picked = set()                    # lamps just set by hand: they don't fade
+        self.lent = True                       # somebody else set the lamps (the PC, or power just came back)
         self.taps = 0
         self.wiz = [i for i, l in enumerate(self.lamps) if l["kind"] == "wiz"]
         self.open = {}                         # lamp number -> questions it left open
@@ -523,6 +543,7 @@ class Player:
             if what in SCENES:
                 self.own[i] = (SCENES[what][0], what, now)
                 self.fresh.add(i)
+                self.picked.add(i)
                 self.told.pop(i, None)
                 self.fails.pop(i, None)
                 continue
@@ -540,6 +561,7 @@ class Player:
             else:
                 self.own[i] = (max(1, min(100, int(what))), name or "k2700", now)      # full brightness is always in reach
             self.fresh.add(i)
+            self.picked.add(i)
             self.told.pop(i, None)
             self.fails.pop(i, None)
         if not self.on:
@@ -573,9 +595,12 @@ class Player:
             return None
 
     async def soften(self, todo, n):
-        """Lamps that go on or off by themselves get there in 3 s. False = somebody else has the lamps now."""
+        """Lamps that change by themselves get there in 5 s. False = somebody else has the lamps now."""
         way = {i: (self.told[i][0], light) for i, light in todo if i in self.told and i not in self.fails and light not in SHOTS
-               and abs(self.told[i][0][0] - light[0]) > 8}
+               and far_apart(self.told[i][0], light)}
+        at_once = [x for x in todo if x[0] not in self.told and x[0] not in self.fails]
+        if way and at_once:                    # set by hand: they don't wait for the others' fade
+            await self.tell_wiz(at_once)
         for k in range(1, FADE):
             if not way:
                 break
@@ -586,6 +611,22 @@ class Player:
             if n != self.taps or not self.on or self.pc_here():
                 return False
         return True
+
+    async def catch_up(self):
+        """The lamps are ours again: read what they show, so the change from there is a fade and not a jump."""
+        shines = getattr(self.hw, "shines", None)          # (the simulated board of the tests has none)
+        if not shines:
+            return
+        try:
+            seen = await shines([self.lamps[i]["mac"] for i in self.wiz])
+        except Exception as ex:
+            print("lamps not read:", type(ex).__name__, ex)
+            return
+        for i in self.wiz:
+            p = seen.get(self.lamps[i]["mac"])
+            if p and i not in self.picked:
+                self.told[i] = (shown_as(p), -1e9)
+                self.fails.pop(i, None)
 
     async def web(self, r, w):
         """The page for phones in the home Wi-Fi. Only with the key from the link."""
@@ -705,13 +746,17 @@ class Player:
                 write("time.txt", str(self.hw.now()))
             if self.pc_here() or not self.on:
                 self.fresh = set()
+                self.lent = self.lent or self.pc_here()
             else:
-                n = self.taps
+                n, back = self.taps, self.lent
+                if back:
+                    self.lent = False
+                    await self.catch_up()
                 due = self.due(self.hw.now())
                 self.fresh &= set([x[0] for x in due])          # nobody waits for a lamp that has nothing to do
                 wiz = [x for x in due if self.lamps[x[0]]["kind"] == "wiz"]
                 if wiz:
-                    if not self.fresh and not await self.soften(wiz, n):
+                    if (back or not self.fresh) and not await self.soften(wiz, n):
                         continue
                     await self.tell_wiz(wiz)
                     self.hw.feed()
@@ -736,6 +781,8 @@ class Player:
                     await self.pause(2)
                     if n != self.taps or not self.on or self.pc_here():
                         break
+                if n == self.taps:
+                    self.picked = set()
             self.show()
             await self.pause(2 if self.breath else 1 if self.away and TV in [x[1] for x in self.plan.state.values()] else 5)
 
@@ -757,6 +804,7 @@ class Player:
                 self.told.pop(k, None)
                 self.fails.pop(k, None)
                 self.fresh.add(k)
+                self.picked.add(k)
         self.taps += 1
 
     def watch(self):
@@ -803,6 +851,7 @@ class Player:
                     self.own.setdefault(i, (0, "keep", self.hw.now()))
             if word in (b"yours", b"yours keep") and self.took or word == b"bye":
                 if self.pc is not None:        # the lamps are ours now: all of them at once
+                    self.lent = True
                     self.fresh = set(range(len(self.lamps)))
                     self.taps += 1
                 self.pc = None

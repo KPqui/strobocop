@@ -12,6 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
+import ears
+
 AUDIO = (".flac", ".wav", ".aif", ".aiff", ".mp3", ".ogg")
 FPS = 100                       # analysis frames a second
 WIN = 2048
@@ -265,16 +267,28 @@ def kicks(mono, sr):
     return out
 
 
-def add_kicks(map_path):
-    """An album added before the kicks were measured gets them now, from its own copy."""
-    import soundfile as sf
+def unheard(map_path):
+    """The map of an album added by an older version, which has yet to be listened to fully; None if it was."""
     night = json.loads(Path(map_path).read_text(encoding="utf-8"))
-    wav = Path(map_path).parent / "album.wav"
-    if "kicks" in night or not wav.exists():
+    done = "kicks" in night and "ears" in night
+    return None if done or not (Path(map_path).parent / "album.wav").exists() else night
+
+
+def add_missing(map_path):
+    """An album added by an older version is listened to again, from its own copy."""
+    import soundfile as sf
+    night = unheard(map_path)
+    if not night:
         return
+    wav = Path(map_path).parent / "album.wav"
     sr = sf.info(str(wav)).samplerate
-    mono = np.concatenate([x.mean(axis=1) for x in sf.blocks(str(wav), blocksize=1 << 20, dtype="float32", always_2d=True)])
+    mono, side = [], []
+    for x in sf.blocks(str(wav), blocksize=1 << 20, dtype="float32", always_2d=True):
+        mono.append(x.mean(axis=1))
+        side.append((x[::8, 0] - x[::8, -1]) / 2)
+    mono, side = np.concatenate(mono), np.concatenate(side)
     night["kicks"] = kicks(mono, sr)
+    night["ears"] = ears.listen(mono, side, sr, night["tracks"], night["kicks"])
     Path(map_path).write_text(json.dumps(night), encoding="utf-8")
 
 
@@ -321,7 +335,7 @@ def render(files, out, name, folder, singles, say):
     gain = 0.97 / peak if peak > 0.999 else 1.0             # a hot 32-bit file would be cut off at full level
     deep = any(sf.info(str(p)).subtype in ("PCM_24", "PCM_32", "FLOAT", "DOUBLE") for p in files)
     sr = sf.info(str(files[0])).samplerate
-    mono, spans, t = [], [], 0                              # t in samples
+    mono, side, spans, t = [], [], [], 0                    # t in samples
     with sf.SoundFile(str(out / "album.wav"), "w", samplerate=sr, channels=2, subtype="PCM_24" if deep else "PCM_16") as wav:
         for k, p in enumerate(files):
             say(f"Listening to {k + 1} of {len(files)}: {title_of(p)}")
@@ -334,9 +348,10 @@ def render(files, out, name, folder, singles, say):
                 x = x * np.float32(gain)
             wav.write(x)                                    # every sample, so one track runs into the next
             mono.append(x.mean(axis=1))
+            side.append((x[::8, 0] - x[::8, 1]) / 2)
             spans.append((title_of(p), t, t + len(x)))
             t += len(x)
-    mono = np.concatenate(mono)
+    mono, side = np.concatenate(mono), np.concatenate(side)
     if len(files) == 1:
         marks = mix_marks(folder)
         if not marks and singles:
@@ -370,6 +385,8 @@ def render(files, out, name, folder, singles, say):
         for s0, s1, lab, e in sections(level[a:z], tr["start"]):
             secs.append({"start": round(s0, 2), "end": round(min(s1, tr["end"]), 2), "label": lab, "energy": round(e, 3),
                          "bars": max(1, int((s1 - s0) / 2.4))})
+    say("Listening for drums, bass, melody and parts")
+    thumps = kicks(mono, sr)
     note, cuts_ = [], stops(rms)
     if cuts_:
         note.append(f"Found {len(cuts_)} sudden stop{'s' if len(cuts_) > 1 else ''}: the light cuts with the music.")
@@ -378,7 +395,8 @@ def render(files, out, name, folder, singles, say):
     if flat:
         note.append(f"The file itself is already flat at full level in {flat} places.")
     night = {"format": "strobocop-night", "album": name, "recording": name, "duration_s": round(t / sr, 2), "tracks": tracks,
-             "beats": beats, "sections": secs, "mixes": [], "note": " ".join(note), "stops": cuts_, "kicks": kicks(mono, sr),
+             "beats": beats, "sections": secs, "mixes": [], "note": " ".join(note), "stops": cuts_, "kicks": thumps,
+             "ears": ears.listen(mono, side, sr, tracks, thumps),
              "energy": {"t0": 0, "level": level.round(3).tolist(), "low": bass.round(3).tolist(), "bright": bright.round(3).tolist()},
              "sync": {"rate_hz": 20, "onset": b64(on20), "low": b64(lo20)}}
     (out / "strobocop.json").write_text(json.dumps(night), encoding="utf-8")

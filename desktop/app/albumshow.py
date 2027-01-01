@@ -13,6 +13,7 @@ import math
 import re
 
 import directors as DIR
+import ears
 import effects as FXE
 import setshow
 
@@ -122,6 +123,12 @@ MOVES = {f.__name__: f for f in (ember, flames, tide, orbit, heartbeat, answer, 
                                  drift, turbulence, calm)}
 
 
+def fold(x):
+    """0..1 however far it was pushed: up, then back down (a colour moved on never sticks at the end of the palette)."""
+    x %= 2
+    return x if x <= 1 else 2 - x
+
+
 def shade(cols, x):
     """The colour at x (0 dark end .. 1 bright end) of a palette."""
     if len(cols) == 1:
@@ -160,7 +167,40 @@ class AlbumScore(setshow.Score):
         self.stops = ch.n.get("stops") or []                      # where the music breaks off at once (album.py)
         self.kick_t = [k[0] for k in ch.n.get("kicks") or []]     # the low thumps it heard in the files
         self.kick_s = [k[1] for k in ch.n.get("kicks") or []]
+        heard = ch.n.get("ears") or {}                            # the other elements (ears.py)
+        self.hits = {k: ([x[0] for x in heard.get(k) or []], [x[1] for x in heard.get(k) or []]) for k in ("snare", "hat")}
+        self.curves = {k: ears.unpack(heard.get(k)) for k in ("pitch", "weight", "melody", "tone")}
+        # bigger changes land on a bar line, where the beat is clear: a new part, a new chord colour
+        bars = sorted(x for row in ch.n.get("beats") or [] if row.get("sure", 0) > 0.25 for x in row["beats"][::4])
+
+        def on_bar(t):
+            i = bisect.bisect_left(bars, t)
+            near = min(bars[max(0, i - 1):i + 1], key=lambda x: abs(x - t), default=t)
+            return near if abs(near - t) <= 2 else t
+        self.wide, self.change = heard.get("width") or [], [on_bar(t) for t in heard.get("change") or []]
+        self.parts = [[a if not a else on_bar(a), z, k, lead] for a, z, k, lead in heard.get("parts") or []]
+        self.part_t = [p[0] for p in self.parts]
+        self.drops, self.builds = heard.get("drops") or [], heard.get("builds") or []
         self.angles = {}                                          # lamp id -> degrees, set by the engine
+
+    def _hit(self, kind, t, decay):
+        """(the snare or hat sounding now 0..1, which one it is)."""
+        when, how = self.hits[kind]
+        i = bisect.bisect_right(when, t + 0.01)
+        return (how[i - 1] * math.exp(-max(0.0, t - when[i - 1]) / decay), i) if i else (0.0, 0)
+
+    def _at(self, kind, t):
+        v = self.curves[kind]
+        x = max(0.0, min(len(v) - 1.0, t * ears.SLOW))
+        i = int(x)
+        return float(v[i] + (v[min(len(v) - 1, i + 1)] - v[i]) * (x - i))
+
+    def _part(self, t):
+        """(when this part began, which part it is (a returning one has its old number), what leads it,
+        chord changes since it began)."""
+        i = max(0, bisect.bisect_right(self.part_t, t) - 1)
+        a, _, kind, lead = self.parts[i]
+        return a, kind, lead, bisect.bisect_right(self.change, t) - bisect.bisect_right(self.change, a + 1)
 
     def _thump(self, t):
         """(the thump sounding now 0..1, how steadily the music is thumping 0..1)."""
@@ -216,8 +256,23 @@ class AlbumScore(setshow.Score):
         who = int(FXE._hash(int(t * 4), 7) * n)
         turn, out = u * u * (3 - 2 * u), {}                       # how far the colours have travelled to "to"
         spread, here = float(d.get("swell", 0.6)), (t / 97.0 % 1) * n      # the lit part: a place drifting round the room
+        # WHAT IS HEARD: at most two elements lead each part and drive their lamps; the energy sets how much
+        clock, kind, lead, moved, room = t, 0, [], 0, 0.4 + 0.6 * rise
+        if self.parts:
+            began, kind, lead, moved = self._part(t)
+            clock = t - began + 31.7 * kind                       # a part that comes back moves the way it did
+        snare, _ = self._hit("snare", t, 0.14)
+        snare *= room * (1.0 if "snare" in lead else 0.35 if rise > 0.5 else 0.0)
+        hat, nth = self._hit("hat", t, 0.09)
+        hat *= room * (1.0 if "hat" in lead else 0.35 if rise > 0.6 else 0.0)
+        bass, tune = "bass" in lead, "melody" in lead
+        head, behind = front[0], {f for f in angle if abs(angle[f]) > 90} or set(front[1:])
+        wide = sum(self.wide[max(0, int(t) - 2):int(t) + 3]) / max(1, len(self.wide[max(0, int(t) - 2):int(t) + 3])) if self.wide else 0.5
+        build = next(((t - a) / (z - a) for a, z in self.builds if a <= t < z), 0.0)
+        drop = next((1 - (t - x) / 1.2 for x in self.drops if 0 <= t - x < 1.2), 0.0)
+        bright = setshow._mix(shade(d["rgb"], 1.0), shade(d["to"], 1.0), turn)
         for fid, _, _ in lamps:
-            c = {"t": t, "b": b, "u": u, "per": float(d["period"]), "n": n, "i": circle.index(fid), "far": front.index(fid),
+            c = {"t": clock, "b": b, "u": u, "per": float(d["period"]), "n": n, "i": circle.index(fid), "far": front.index(fid),
                  "ang": angle[fid], "beat": beat, "p": circle.index(fid) / n}
             (v1, p1), (v2, p2) = d["quiet"](c), d["loud"](c)
             v, pos = v1 + (v2 - v1) * w, p1 + (p2 - p1) * w
@@ -230,9 +285,33 @@ class AlbumScore(setshow.Score):
                 k = d["pulse"] * sure
                 lvl *= 1 - k + k * math.exp(-(b % 1.0) * spb / 0.3)
             if d["spark"] and on > 0:
-                lvl += d["spark"] * on * d["ceil"] * (0.8 if c["i"] == who else 0.15)
+                lvl += d["spark"] * on * d["ceil"] * (0.8 if c["i"] == who else 0.15) * (0.4 if self.hits["hat"][0] else 1)
             x = 0.65 * pos + 0.35 * rise + 0.2 * (self._lerp(self.pos, t) - 0.5)      # a crest brings the bright colours
+            if self.parts:                    # colour moves when the harmony does, and a part keeps its own corner of it
+                x = fold(x + 0.19 * moved + 0.13 * (kind % 3))
+            if tune and fid == head:          # the tune is carried by the lamp in front, as bright as it sounds
+                lvl = 0.4 * lvl + (0.1 + 0.8 * d["ceil"]) * self._at("melody", t) * room
+                x = 0.25 + 0.75 * self._at("tone", t)
+            if fid in behind:
+                if bass:                      # the bass line is behind you: its note is the colour, its weight the light
+                    x = 0.15 + 0.7 * self._at("pitch", t)
+                    lvl += 0.3 * d["ceil"] * self._at("weight", t) * room
+                if self.wide:                 # a wide sound spreads round you, a narrow one gathers in front
+                    lvl *= 0.55 + 0.45 * wide
+                    if tune:                  # ... and a wide tune comes from back there too
+                        lvl = max(lvl, clamp((wide - 0.35) / 0.65) * 0.6 * (0.1 + 0.8 * d["ceil"]) * self._at("melody", t) * room)
+                lvl *= 1 - 0.7 * build        # a build-up draws the light together ...
+            else:
+                lvl += 0.3 * d["ceil"] * build
             col = setshow._mix(shade(d["rgb"], x), shade(d["to"], x), turn)
+            if snare and fid in behind:       # the backbeat answers from behind
+                lvl += (0.2 + 0.6 * d["ceil"]) * snare
+                col = setshow._mix(col, bright, min(1.0, 0.8 * snare))
+            if hat and c["i"] == nth % n:     # a hat: a small glint, from one lamp after the other
+                lvl += (0.08 + 0.22 * d["ceil"]) * hat
+                col = setshow._mix(col, bright, min(1.0, 0.5 * hat))
+            if drop:                          # ... and the drop lets it go, on the 1
+                lvl = max(lvl, d["ceil"] * drop)
             if hit > 0.05:                   # the thump in the track's fuller colour: a dark palette must not swallow it
                 col = setshow._mix(col, setshow._mix(shade(d["rgb"], 0.8), shade(d["to"], 0.8), turn), 0.7 * thud * hit)
             if d["fold"]:                                         # the spiral: winding slowly in to the front lamp

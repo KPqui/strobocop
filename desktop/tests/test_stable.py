@@ -1470,7 +1470,7 @@ def test_the_album_light_thumps_with_the_kick(start, tmp_path):
              "tracks": [{"n": 1, "title": "one", "start": 0, "end": secs}],
              "energy": {"t0": 0, "level": [0.5] * secs, "low": [0.5] * secs}}
     (tmp_path / "strobocop.json").write_text(json.dumps(night))
-    album.add_kicks(tmp_path / "strobocop.json")
+    album.add_missing(tmp_path / "strobocop.json")
     night = json.loads((tmp_path / "strobocop.json").read_text())
     assert len(night["kicks"]) >= len(real)
     sh = s.albumshow.AlbumScore(s.choreo.Choreo(night), [], {"tracks": [{"match": "one", "pulse": 0, "spark": 0, "ceil": 0.4}]})
@@ -1479,3 +1479,60 @@ def test_the_album_light_thumps_with_the_kick(start, tmp_path):
     on = [top(b + 0.02) for b in got if 4 < b < 9]
     off = [top(b + 0.55) for b in got if 4 < b < 9]
     assert min(on) > 2 * max(off)
+
+
+def _song(np, sr):
+    """Three 16 s parts, A B A: A = kick, snare on 2 and 4, hats between; B = held notes only, wide."""
+    rng, beat = np.random.default_rng(7), 0.5
+    x, side = np.zeros(48 * sr), np.zeros(48 * sr)
+    truth = {"snare": [], "hat": []}
+    u = np.arange(int(0.18 * sr)) / sr
+
+    def put(at, sig, to=x):
+        a = int(at * sr)
+        to[a:a + len(sig[:len(x) - a])] += sig[:len(x) - a]
+    for part in (0, 1, 2):
+        t = np.arange(16 * sr) / sr
+        chord = sum(np.sin(2 * np.pi * f * t) for f in ((233, 294, 349) if part == 1 else (220, 262, 330)))
+        put(16 * part, chord * (0.05 if part == 1 else 0.02))
+        put(16 * part, chord * np.sin(2 * np.pi * 0.7 * t) * (0.08 if part == 1 else 0.002), side)
+        for b in range(0 if part == 1 else 32):
+            s = 16 * part + b * beat
+            put(s, 0.6 * np.sin(2 * np.pi * 50 * u) * np.exp(-u / 0.11))
+            if b % 2:
+                put(s, 0.16 * rng.standard_normal(len(u)) * np.exp(-u / 0.05)), truth["snare"].append(s)
+            hiss = np.diff(rng.standard_normal(len(u) // 4 + 1))
+            put(s + beat / 2, 0.06 * hiss * np.exp(-u[:len(hiss)] / 0.012)), truth["hat"].append(s + beat / 2)
+    return (x + 0.0008 * rng.standard_normal(len(x))).astype(np.float32), side.astype(np.float32), truth
+
+
+def test_every_element_is_heard_and_has_its_lamps(start):
+    np = pytest.importorskip("numpy")
+    s = start()
+    import album
+    import ears
+    sr = 44100
+    x, side, truth = _song(np, sr)
+    kicks = album.kicks(x, sr)
+    heard = ears.listen(x, side[::8], sr, [{"start": 0.0, "end": 48.0}], kicks)
+    for kind in ("snare", "hat"):
+        got = np.array([h[0] for h in heard[kind]])
+        assert sum(np.abs(got - t).min() < 0.05 for t in truth[kind]) >= 0.95 * len(truth[kind])
+        assert len(got) <= 1.1 * len(truth[kind])
+    a, b, c = heard["parts"]
+    assert abs(a[1] - 16) <= 1 and abs(b[1] - 32) <= 1 and a[2] == c[2] != b[2]            # the first part comes back
+    assert a[3][0] == "kick" and "snare" in a[3] and "kick" not in b[3] and "melody" in b[3]
+    assert heard["width"][24] > heard["width"][8] + 0.4 and any(abs(t - 16) < 1.5 for t in heard["change"])
+
+    night = {"format": "strobocop-night", "album": "x", "duration_s": 48, "mixes": [], "beats": [], "kicks": kicks, "ears": heard,
+             "sections": [{"start": 0, "end": 48, "label": "groove", "energy": 0.8, "bars": 8}],
+             "tracks": [{"n": 1, "title": "one", "start": 0, "end": 48}],
+             "energy": {"t0": 0, "level": [0.8] * 48, "low": [0.8] * 48}}
+    sh = s.albumshow.AlbumScore(s.choreo.Choreo(night), [], {"tracks": [{"match": "one", "spark": 0, "swell": 0}]})
+    sh.angles = {"f": 0.0, "l": -140.0, "r": 140.0}
+    lamps = [("f", False, 0), ("l", False, s.E.DIR.BACK), ("r", False, s.E.DIR.BACK)]
+    lvl = lambda t: {k: v[0] for k, v in sh.render(t, t, 120, lamps).items()}
+    after = [lvl(t + 0.02) for t in truth["snare"] if 3 < t < 14]
+    before = [lvl(t - 0.04) for t in truth["snare"] if 3 < t < 14]
+    rise = lambda lamp: sum(x[lamp] - y[lamp] for x, y in zip(after, before)) / len(after)
+    assert rise("l") > rise("f") + 0.1                                                      # the backbeat from behind

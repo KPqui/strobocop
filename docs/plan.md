@@ -150,16 +150,15 @@ Order, each step useful by itself:
 Later, not now: microphone and voice, showing who is home, motion.
 Done when: a tap changes the light within a second with the PC off, a guest needs no explanation, and it is back by itself after a power cut.
 
-## Shows that understand the whole music (plan, waiting for a yes; nothing of it built but the kick)
+## Shows that understand the whole music (steps 1 and 2 built in 0.73, ears.py + albumshow.py; step 3 open)
 Goal: every album show feels made on purpose. Each thing the light does answers something you can hear, on the exact
 moment, and fits how much energy the music has right there.
 
 **What the PC listens for** (all on the PC, when an album is added): kick, snare / clap, hats and percussion, the bass
 line (which note, how heavy), melody / voice / pads (how bright), chord changes, stereo width, build-ups, drops,
 breaks, sudden stops, long swells, and the parts of a track, including which part comes back.
-- Proposed: Demucs (open source) splits each track into drums, bass, voice and the rest first. Far more exact than
-  guessing from the mixed sound. One-time download of about 1 GB from its public sources (they learn only that a
-  computer downloaded it); a long one-time wait per album; nothing else leaves the PC. Without it: the present way.
+- Demucs (splits a track into drums, bass, voice) was left out: its program is open source, but its trained model is for
+  scientific use only. Guessing from the mixed sound with our own rules instead.
 
 **What the light does with it, and why**
 - Kick: the whole room breathes together (the body's pulse).
@@ -179,4 +178,4 @@ become shimmer; three lamps around you limit how much can happen at once; Wi-Fi 
 second apart by themselves.
 
 **Steps, each tried on the real lamps before the next:** 1. listening + the lanes. 2. the light rules. 3. track by
-track, by what is seen and heard.
+track, by what is seen and heard. (Not yet heard: chords and parts on real music.)

@@ -75,6 +75,7 @@ import choreo
 import setshow  # noqa: E402
 import album  # noqa: E402
 import albumshow  # noqa: E402
+import ears  # noqa: E402
 from audio import AudioInput, BeatDetector, list_inputs  # noqa: E402
 from drivers import make_driver  # noqa: E402
 from tick import nap  # noqa: E402
@@ -1137,8 +1138,9 @@ async def ws_handler(request):
             elif op == "set_load":
                 try:
                     night = next(x for x in set_nights() if x["id"] == m.get("id"))
-                    if night.get("kind") == "album":
-                        await asyncio.to_thread(album.add_kicks, set_root() / "OUT" / night["map"])
+                    if night.get("kind") == "album" and album.unheard(set_root() / "OUT" / night["map"]):
+                        await ws.send_json({"type": "toast", "text": "Listening to this album, once: up to a minute..."})
+                        await asyncio.to_thread(album.add_missing, set_root() / "OUT" / night["map"])
                     ch, show = load_night(night, ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
                     ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.perf_counter(), "playing": False, "night": night,
                                   "show": show, "names": None if night.get("kind") == "album" else
@@ -1418,6 +1420,15 @@ def vac_summary():
     return sm
 
 
+def heard(night):
+    """An album's elements for the SET page's WHAT I HEARD lanes (weight and melody 5 times a second)."""
+    e = night.get("ears") or {}
+    curve = lambda k: [round(float(v), 2) for v in ears.unpack(e.get(k))[::ears.SLOW // 5]]
+    return {"kick": [k[0] for k in night.get("kicks") or []], "snare": [x[0] for x in e.get("snare") or []],
+            "hat": [x[0] for x in e.get("hat") or []], "bass": curve("weight"), "melody": curve("melody"),
+            "parts": [[a, b, chr(65 + k % 26), lead] for a, b, k, lead in e.get("parts") or []]}
+
+
 def set_summary():
     st = ENGINE.set
     sm = st["choreo"].summary()
@@ -1426,6 +1437,7 @@ def set_summary():
     if st.get("show"):
         if st["choreo"].n.get("album"):
             sm["stories"] = []                               # an album has its own design, no storylines
+            sm["heard"] = heard(st["choreo"].n)
         sm["light"] = st["show"].curve()
         sm["pal_strip"] = st["show"].strip()
         sm["grid"] = st["show"].grid_check()

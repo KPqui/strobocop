@@ -594,6 +594,8 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
    <button class="b" id="zOut">−</button><button class="b" id="zIn">+</button><button class="b" data-zw="16">16 BARS</button><button class="b" data-zw="64">64 BARS</button><button class="b" id="zFit">WHOLE NIGHT</button>
    <button class="b" id="zFollow">FOLLOW ON</button><span class="help" id="zInfo" style="flex:1;text-align:right"></span></div>
   <canvas id="setBar" style="width:100%;height:190px;margin-top:6px;border-radius:8px;cursor:pointer;background:#0A0D10;touch-action:none"></canvas>
+  <canvas id="heard" style="width:100%;height:140px;margin-top:6px;border-radius:8px;background:#0A0D10;display:none"></canvas>
+  <span class="help" id="heardHelp" style="display:none">WHAT I HEARD: one line per thing in the music, the white line is now. It is a good guess, not a certainty: say where a line is wrong.</span>
   <span class="help">Scroll on the timeline to zoom, drag to move, click to jump. Zoomed in, each lamp gets its own lane showing exactly what it will do, with bar lines (bright) and beats (faint).</span>
   <span class="help">Colours: <b style="color:#FF2E88">drop</b> · <b style="color:#FFB000">build</b> · <b style="color:#7A5CFF">break</b> · <b style="color:#6B5CFF">intro / outro</b> · grey = groove. Height = energy. Yellow = track starts, white ticks = hits, red marks on top = STROBE peaks, white line = how bright the room gets, thin strip at the bottom = the story's colours. Click to jump.</span>
   <div class="row" style="margin-top:8px"><span class="lbl">LAMPS</span><span id="setLamps" style="display:flex;gap:10px"></span>
@@ -2288,6 +2290,7 @@ function setMsg(m){
   } else if (m.type === 'set_loaded') {
     if (m.error) { $('setInfo').textContent = 'Could not load: ' + m.error; return; }
     SETUI.sum = m.summary; SETUI.night = m.night; $('setDeck').style.display = '';
+    $('heard').style.display = $('heardHelp').style.display = m.summary.heard ? '' : 'none';
     $('setInfo').textContent = m.summary.tracks.length + ' TRACKS · ' + m.summary.sections.length + ' SECTIONS · ' + fmtT(m.summary.duration);
     const a = SETA; if (!REMOTE && (!m.keep || !a.src)) a.src = m.audio || '';
     if (!m.keep) { ZV.t0 = 0; ZV.t1 = m.summary.duration; }
@@ -2297,6 +2300,25 @@ function setMsg(m){
     drawStories(); zPlan(); drawSetBar();
   }
 }
+// WHAT I HEARD (albums): every element on its own lane under a fixed "now" line, so a wrong guess can be seen
+function drawHeard(){
+  const c = $('heard'), h = SETUI.sum && SETUI.sum.heard; if (!h || !c.clientWidth) return;
+  const w = c.clientWidth * 2; if (c.width !== w) c.width = w; const H = c.height = 280, g = c.getContext('2d');
+  const t = SETA.currentTime || 0, D = 12, t0 = t - 3, X = s => (s - t0) / D * w, lh = 50;
+  g.font = '20px monospace';
+  [['KICK','kick','#FF2E88'], ['SNARE','snare','#FFB000'], ['HATS','hat','#35E0FF'], ['BASS','bass','#7A5CFF'], ['MELODY','melody','#2EE06A']].forEach(([label, key, col], i) => {
+    const y = 28 + i * lh, v = h[key]; g.fillStyle = col;
+    if (key === 'bass' || key === 'melody') for (let k = Math.max(0, Math.floor(t0 * 5)); k < (t0 + D) * 5 && k < v.length; k++) g.fillRect(X(k / 5), y + lh - 4 - v[k] * (lh - 10), w / D / 5 + 1, v[k] * (lh - 10));
+    else { let lo = 0, hi = v.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (v[mid] < t0) lo = mid + 1; else hi = mid; }
+      for (let k = lo; k < v.length && v[k] < t0 + D; k++) g.fillRect(X(v[k]), y + 6, 4, lh - 12); }
+    g.fillStyle = '#C9CDD2'; g.fillText(label, 8, y + 30); });
+  g.fillStyle = '#E8E4DA';
+  const p = h.parts.find(x => x[0] <= t && t < x[1]);
+  if (p) g.fillText('PART ' + p[2] + ' · led by ' + (p[3].join(' + ') || 'nothing in particular'), 8, 20);
+  for (const x of h.parts) if (x[0] > t0 && x[0] < t0 + D) { g.fillRect(X(x[0]), 26, 2, H); g.fillText(x[2], X(x[0]) + 6, 44); }
+  g.fillStyle = '#FFFFFF'; g.fillRect(X(t), 26, 3, H);
+}
+(function loop(){ requestAnimationFrame(loop); if (!$('viewSet').classList.contains('hide')) drawHeard(); })();
 function palCols(name){ const p = (S.rave.palettes || []).find(x => x.name === name); return p ? p.colours : []; }
 function drawStories(){
   const sm = SETUI.sum; if (!sm || !sm.stories) return;

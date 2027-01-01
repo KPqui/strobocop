@@ -129,7 +129,7 @@ def break_and_wait(s, monkeypatch):
     monkeypatch.setattr(s.time, "localtime", lambda *a: evening if not a else time.gmtime(*a))
     s.ENGINE.frame = lambda *a: 1 / 0
     first = s.safe_frame()
-    s.SAFE["since"] -= s.SAFE_S + 1
+    s.SAFE["since"] -= s.SAFE_S + 1 + s.ENGINE.MELT_S       # held, then glided over
     return first, s.safe_frame()
 
 
@@ -680,13 +680,13 @@ def test_light_follows_me_fades_and_leaves_the_rest_alone(start, monkeypatch):
     run(1)
     monkeypatch.setattr(s.FOLLOW_ME, "dark", lambda: {"music"})
     s.follow_tick()
-    down = run(3.2)
-    assert down == sorted(down, reverse=True) and down[40] > 60 and down[-1] == 0 and en.off_ids == {"m"}
+    down = run(5.2)
+    assert down == sorted(down, reverse=True) and down[40] > 120 and down[-1] == 0 and en.off_ids == {"m"}
     assert en._power(dict(frame))["k"] == frame["k"]
     en.state["vacation"] = {"on": True}                                                     # VACATION is never darkened
     s.follow_tick()
-    up = run(2.2)
-    assert up == sorted(up) and up[-1] == 200 and not en.fw_env and not en.off_ids
+    up = run(5.2)
+    assert up == sorted(up) and up[40] > 30 and up[-1] == 200 and not en.fw_env and not en.off_ids
 
 
 def test_flick_of_the_wall_switch(start, monkeypatch):
@@ -1386,3 +1386,27 @@ def test_every_lamp_gets_a_hit_in_the_same_moment(start, monkeypatch):
         bursts.setdefault(t, set()).add(ip)
     hits = [t for t, who in bursts.items() if len(who) == 12]
     assert len(hits) >= 10 and max(b - a for a, b in zip(hits, hits[1:])) < 0.6      # every hit: all twelve at once
+
+
+def test_what_changes_by_itself_changes_slowly(start, monkeypatch):
+    """A fallback or a timer running out glides over 5 s; a pick by hand is there at once."""
+    s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "power": True})
+    en, now = s.ENGINE, [900.0]
+    monkeypatch.setattr(s.E.time, "perf_counter", lambda: now[0])
+    assign = lambda c: {f["id"]: {"type": "colour", "colour": c, "intensity": 100} for f in en.fixtures}
+    en.state["direct"].update(assign=assign("#ff0000"), motion={"type": "STILL"}, rotation=None)
+    red = lambda: en.frame()[en.fixtures[0]["id"]][0]
+    top = red()
+    en.state["direct"]["assign"] = assign("#0000ff")
+    en.melt()
+    got = []
+    for _ in range(220):
+        now[0] += 0.025
+        got.append(red())
+    assert got[0] > 0.98 * top and 0.3 * top < got[100] < 0.7 * top and got[-1] == 0 and got == sorted(got, reverse=True)
+    en.state["direct"]["assign"] = assign("#ff0000")
+    assert red() == top                                   # nothing melting any more: there at once
+    en.melt()
+    en.fresh()
+    en.state["direct"]["assign"] = assign("#0000ff")
+    assert red() == 0                                     # picked by hand: at once

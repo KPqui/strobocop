@@ -297,6 +297,8 @@ class WizDriver:
         self.heard = self.t0
         for b in self.bulbs.values():
             b.last_reply = 0.0       # what was before says nothing about now
+            b.seen = b.sent_p = b.new_p = b.want = None      # read again what it shows (the M5Stack may have had it)
+            b.pending.clear()
         try:
             await self._open()
         except OSError as ex:                      # no network yet (after a power cut the router is slower): _find tries again

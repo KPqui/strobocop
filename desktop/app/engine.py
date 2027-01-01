@@ -925,7 +925,28 @@ class Engine:
     def waiting(self):
         return getattr(self, "hold", None) is not None and self.state.get("mode") == getattr(self, "hold_mode", None)
 
+    MELT_S = 5.0          # every change of light that nobody asked for takes this long
+
+    def melt(self, secs=MELT_S):
+        """Something changed the light by itself (a fallback, a timer that ran out, the calm look once the beat is gone):
+        it glides there from what the lamps show now."""
+        if getattr(self, "shown", None):
+            self.melting = (time.perf_counter(), secs, self.shown)
+
     def frame(self, now_clock=None):
+        out = self._output(now_clock)
+        m = getattr(self, "melting", None)
+        if m:
+            k = (time.perf_counter() - m[0]) / m[1]
+            if k >= 1 or self.testing() or self.state["blackout"]:
+                self.melting = None
+            else:
+                k = k * k * (3 - 2 * k)
+                out = {i: tuple(a + (b - a) * k for a, b in zip(m[2].get(i, v), v)) for i, v in out.items()}
+        self.shown = out
+        return out
+
+    def _output(self, now_clock=None):
         """Return {fixture_id: (r, g, b)} for this instant, master, blackout and each lamp's LEVEL applied.
         LEVEL (fixture "trim", %) tones down a lamp that looks brighter in the room than the others (e.g. an
         open lamp on the wall). It scales every mode, but not the lamp tests (they measure the lamp itself)."""
@@ -1098,16 +1119,17 @@ class Engine:
             if e <= 0.0:
                 self.off_ids.add(fid)
             res[fid] = v if e >= 1.0 else tuple(x * e * e for x in v)
-        dark = set(getattr(self, "follow_dark", ())) - getattr(self, "held", set())     # LIGHT FOLLOWS ME: rooms nobody is in, 3 s out, 2 s in
+        dark = set(getattr(self, "follow_dark", ())) - getattr(self, "held", set())     # LIGHT FOLLOWS ME: rooms nobody is in, slowly out and in
         env = self.fw_env = getattr(self, "fw_env", {})
         if dark or env:
             for f in self.fixtures:
                 i = f["id"]
                 e = env.get(i, 1.0)
-                e = max(0.0, e - dt / 3) if (f.get("room") or "music") in dark else min(1.0, e + dt / 2)
+                away = (f.get("room") or "music") in dark
+                e = max(0.0, e - dt / self.MELT_S) if away else min(1.0, e + dt / self.MELT_S)
                 env[i] = e
                 if i in res and e < 1:
-                    res[i] = tuple(x * e * e for x in res[i])
+                    res[i] = tuple(x * (e * e if away else e) for x in res[i])     # coming back: light to walk by at once
                     if not e:
                         self.off_ids.add(i)
             if not dark and all(e >= 1 for e in env.values()):
@@ -1157,6 +1179,7 @@ class Engine:
                 p["clock"] = now
                 return VAC.frame(self.all_fixtures, vc, sun, now)
             self.vac_prev = None
+            self.melt()
             if not vc.get("on"):
                 self.state.update(p["keep"])           # lamps that were off before go off again
             self.rot_changed = True                    # tells the pages
@@ -1224,7 +1247,7 @@ class Engine:
                 continue
             k = min(1.0, (now - e["t0"]) / 0.8)             # fade in 0.8 s
             if now > e["until"]:
-                k = min(k, 1.0 - (now - e["until"]) / 4.0)  # fade back over 4 s
+                k = min(k, 1.0 - (now - e["until"]) / self.MELT_S)  # its time is up: slowly back
             if k <= 0:
                 del q[fid]
                 continue
@@ -1848,6 +1871,7 @@ class Engine:
             self.auto_state = ""
         ambient = getattr(self, "ambient_from", None) is not None
         if not ambient and quiet < bar and nobeat > max(1, au.get("ambient_bars", 4)) * bar:
+            self.melt()
             self._ambient(True)
         elif ambient and drop:
             self._ambient(False)
@@ -1873,6 +1897,7 @@ class Engine:
     def fresh(self):
         """Somebody picked something new: nothing left on from before keeps hold of the lamps (a sync check, FREEZE, a held
         STROBE or BUILD, a lamp test, the pause light). Whatever was picked last wins."""
+        self.melting = None
         self.sync_on, self.sync_back = False, None
         self.frozen, self.drop_at, self.test_until = None, None, 0
         self.exec.clear()

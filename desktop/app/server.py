@@ -546,6 +546,7 @@ def cook_toggle(ids, on=None):
 def cook_expire():
     if ENGINE.state.get("boost") and time.time() > (ENGINE.state.get("boost_until") or 0):      # back to the comfort spot by itself
         ENGINE.state["boost"] = 0
+        ENGINE.melt()
         _dirty["t"] = time.perf_counter()
         try:
             asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
@@ -554,6 +555,7 @@ def cook_expire():
     w = ENGINE.state.get("work") or {}
     if w.get("ids") and w.get("until") and time.time() > w["until"]:
         w["ids"], w["until"] = [], None
+        ENGINE.melt()
         _dirty["t"] = time.perf_counter()
         logt("ROOM MOOD: full light ended after 3 h")
         try:
@@ -854,6 +856,7 @@ def hand_back(mode, why):
         ENGINE.state["master"] = ENGINE.MASTER_FLOOR       # nobody chose this change: it must not end up in the dark
     ENGINE.direct_pick = False
     ENGINE.hold, ENGINE.hold_mode = None, None
+    ENGINE.melt()
     FB["since"] = None
     _dirty["t"] = time.perf_counter()
     logt(f"FALLBACK: {why} -> {'SUNDOWN' if mode == 'mood' else mode.upper()}")
@@ -982,8 +985,10 @@ async def ws_handler(request):
                 continue
             m = json.loads(msg.data)
             op = m.get("op")
-            if BOARD["has"] and (op in LIGHT_OPS or op == "set" and m["path"][0] in LIGHT_PATHS):
-                await board_back()
+            if op in LIGHT_OPS or op == "set" and m["path"][0] in LIGHT_PATHS:
+                ENGINE.melting = None                        # picked by hand: no slow glide in the way
+                if BOARD["has"]:
+                    await board_back()
             if op == "set":
                 pth, val = m["path"], m["value"]
                 if pth == ["mode"]:
@@ -1451,12 +1456,12 @@ def sleep_info():
 
 
 BOOT = {"t": None}
-BOOT_HOLD, BOOT_FADE = 3.0, 6.0
+BOOT_HOLD, BOOT_FADE = 3.0, 5.0
 
 
 def boot_blend(frame):
-    """A restart doesn't flash the lamps: for the first seconds every lamp keeps what it was showing (read from
-    the bulb), then glides over 6 s into what STROBOCOP wants now."""
+    """A restart (or taking the lamps back from the M5Stack) doesn't flash them: every lamp keeps what it was showing
+    (read from the bulb) for a moment, then glides slowly into what STROBOCOP wants now."""
     if BOOT["t"] is None:
         BOOT["t"] = time.perf_counter()
     el = time.perf_counter() - BOOT["t"]
@@ -1502,12 +1507,15 @@ def safe_frame():
         SAFE["since"] = SAFE["since"] or now
         if SAFE["frame"] is not None and now - SAFE["since"] <= SAFE_S:
             return SAFE["frame"]
+        k = min(1.0, (now - SAFE["since"] - SAFE_S) / ENGINE.MELT_S)       # from the last good light, slowly
         if ENGINE.state.get("mode") != "mood" and not (ENGINE.state.get("vacation") or {}).get("on"):
             hand_back("mood", "the light mode failed (see ERROR above)")
         rgb, inten, _ = E.sundown_level(E.default_state()["sleep"], time.localtime())
         m = max(ENGINE.level(), ENGINE.MASTER_FLOOR / 100)
         lit = ENGINE.state.get("power", True) and not ENGINE.state.get("blackout")
-        return {f["id"]: tuple(c * inten / 100 * bool(lit) * m for c in rgb) for f in ENGINE.all_fixtures}
+        last = SAFE["frame"] or {}
+        goal = {f["id"]: tuple(c * inten / 100 * bool(lit) * m for c in rgb) for f in ENGINE.all_fixtures}
+        return {i: tuple(a + (b - a) * k for a, b in zip(last.get(i, v), v)) if lit else v for i, v in goal.items()}
 
 
 async def show_loop(app):
@@ -1711,6 +1719,8 @@ async def board_turn(has):
         BOARD["t"] = time.perf_counter()
         if has != BOARD["has"]:
             BOARD["has"] = has
+            if not has:
+                BOOT["t"] = time.perf_counter() - BOOT_HOLD + 0.7      # a moment to read what they show, then glide
             await (DRIVER.stop() if has else DRIVER.start())
             logt("the lamps went to the M5Stack" if has else "the lamps are back on the PC")
 

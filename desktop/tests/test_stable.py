@@ -1306,3 +1306,22 @@ def test_live_light_follows_the_long_swell(start, monkeypatch):
         en.live_db = -20.0 + (k % 7) * 0.3                                 # level music: left alone
         en.audio = {"active": True, "sound_t": now[0], "beat_t": None}
         assert en._long_shape(now[0]) == 1.0
+
+
+def test_a_set_shows_crate_boys_track_names(start):
+    s = start()
+    from aiohttp import web
+
+    async def go():
+        async def full(request):
+            assert request.query["set"] == "my night"
+            return web.json_response({"rows": [{"t": 200, "artist": "ID", "title": "ID"}, {"t": 0, "artist": "A", "title": "One"}]})
+        app = web.Application()
+        app.router.add_get("/api/play/full", full)
+        async with TestServer(app) as ts:
+            s.CRATE_PORT = ts.port
+            got = await asyncio.to_thread(s.crate_names, "my night")
+        assert got == [{"n": 1, "start": 0.0, "name": "A - One"}, {"n": 2, "start": 200.0, "name": "ID"}]
+        s.CRATE_PORT = 9                                          # Crate Boy not running: Track-ID's names stay
+        assert await asyncio.to_thread(s.crate_names, "my night") is None
+    asyncio.run(go())

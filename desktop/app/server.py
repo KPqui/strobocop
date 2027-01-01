@@ -15,6 +15,7 @@ import copy
 import socket
 import subprocess
 import urllib.parse
+import urllib.request
 import sys
 import threading
 import time
@@ -417,6 +418,24 @@ def set_nights():
             out.append({"id": f"album/{nd.name}", "name": nd.name, "kind": "album",
                         "map": str(nd / "strobocop.json"), "audio": str(nd / "album.wav")})
     return out
+
+
+CRATE_PORT = 8818      # Crate Boy on this PC: it knows a set's track names best (stick, recognised, the partner's list)
+
+
+def crate_names(set_name):
+    """[{n, start, name}] of a set from Crate Boy if it runs on this PC, else None. Names for the SET page only."""
+    try:
+        url = f"http://127.0.0.1:{CRATE_PORT}/api/play/full?set={urllib.parse.quote(set_name)}"
+        with urllib.request.urlopen(url, timeout=2) as r:
+            rows = sorted(json.load(r)["rows"], key=lambda x: float(x["t"]))
+        out = []
+        for k, x in enumerate(rows):
+            parts = [str(x.get(f) or "").strip() for f in ("artist", "title")]
+            out.append({"n": k + 1, "start": float(x["t"]), "name": " - ".join(p for p in parts if p and p != "ID") or "ID"})
+        return out or None
+    except Exception:                       # not running, an older version, anything odd: Track-ID's names stay
+        return None
 
 
 def load_night(night, story):
@@ -1114,7 +1133,8 @@ async def ws_handler(request):
                     night = next(x for x in set_nights() if x["id"] == m.get("id"))
                     ch, show = load_night(night, ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
                     ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night,
-                                  "show": show}
+                                  "show": show, "names": None if night.get("kind") == "album" else
+                                  await asyncio.to_thread(crate_names, night["name"])}
                     if ENGINE.state.get("mode") != "rave":   # loading changes nothing yet: PLAY takes over the lamps
                         ENGINE.hold_mode, ENGINE.hold = "rave", dict(ENGINE.last)
                     ENGINE.state["mode"] = "rave"
@@ -1391,6 +1411,8 @@ def vac_summary():
 def set_summary():
     st = ENGINE.set
     sm = st["choreo"].summary()
+    if st.get("names"):
+        sm["tracks"] = st["names"]                           # Crate Boy's fuller list; the light keeps Track-ID's timing
     if st.get("show"):
         if st["choreo"].n.get("album"):
             sm["stories"] = []                               # an album has its own design, no storylines

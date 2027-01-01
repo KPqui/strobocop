@@ -149,3 +149,34 @@ Order, each step useful by itself:
 4. On the wall: holder, cable, charger timer.
 Later, not now: microphone and voice, showing who is home, motion.
 Done when: a tap changes the light within a second with the PC off, a guest needs no explanation, and it is back by itself after a power cut.
+
+## Shows that understand the whole music (plan, waiting for a yes; nothing of it built but the kick)
+Goal: every album show feels made on purpose. Each thing the light does answers something you can hear, on the exact
+moment, and fits how much energy the music has right there.
+
+**What the PC listens for** (all on the PC, when an album is added): kick, snare / clap, hats and percussion, the bass
+line (which note, how heavy), melody / voice / pads (how bright), chord changes, stereo width, build-ups, drops,
+breaks, sudden stops, long swells, and the parts of a track, including which part comes back.
+- Proposed: Demucs (open source) splits each track into drums, bass, voice and the rest first. Far more exact than
+  guessing from the mixed sound. One-time download of about 1 GB from its public sources (they learn only that a
+  computer downloaded it); a long one-time wait per album; nothing else leaves the PC. Without it: the present way.
+
+**What the light does with it, and why**
+- Kick: the whole room breathes together (the body's pulse).
+- Snare / clap: the two lamps behind answer (the backbeat comes from around you).
+- Hats: a small shimmer in one lamp, only when the energy is high.
+- Bass note and weight: how deep and warm the colour is.
+- Melody or voice: carried by the front lamp; colour moves when the chords do.
+- Narrow sound gathers the light in front, wide sound spreads it. A build-up tightens it, a drop lets it go on the 1.
+- A part that returns brings its look back.
+Rules: at most two things drive the lamps at once (whatever leads the music then), the rest stay calm; bigger changes
+only on a bar line; the energy decides how much is allowed. The show file only sets mood and colours.
+
+**Screen:** SET shows "what I heard": one lane per element along the track, so a wrong guess can be seen and named.
+
+**What can fail:** elements that sound alike get mixed up; lamps change cleanly about 6 times a second, so fast hats
+become shimmer; three lamps around you limit how much can happen at once; Wi-Fi lamps land a few hundredths of a
+second apart by themselves.
+
+**Steps, each tried on the real lamps before the next:** 1. listening + the lanes. 2. the light rules. 3. track by
+track, by what is seen and heard.

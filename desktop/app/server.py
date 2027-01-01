@@ -71,6 +71,8 @@ import engine as E  # noqa: E402
 import phrase  # noqa: E402
 import choreo
 import setshow  # noqa: E402
+import album  # noqa: E402
+import albumshow  # noqa: E402
 from audio import AudioInput, BeatDetector, list_inputs  # noqa: E402
 from drivers import make_driver  # noqa: E402
 
@@ -409,7 +411,46 @@ def set_nights():
                                 "audio": str(audio.relative_to(root)) if audio else None})
     except OSError:
         pass
+    for nd in sorted((DATA / "albums").glob("*")):          # ALBUM SHOW (album.py): absolute paths, outside Track-ID
+        if (nd / "strobocop.json").exists() and (nd / "album.wav").exists():
+            out.append({"id": f"album/{nd.name}", "name": nd.name, "kind": "album",
+                        "map": str(nd / "strobocop.json"), "audio": str(nd / "album.wav")})
     return out
+
+
+def load_night(night, story):
+    """The choreography and the light score of one night or album."""
+    path = set_root() / "OUT" / night["map"]                 # an album's absolute path replaces the Track-ID folder
+    ch = choreo.Choreo(choreo.load(path), story=story)
+    return ch, make_show(ch, path.parent)
+
+
+def make_show(ch, folder):
+    pals = ENGINE.state["rave"].get("palettes", [])
+    if not ch.n.get("album"):
+        return setshow.Score(ch, pals)
+    try:
+        design = json.loads((Path(folder) / "lightshow.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        design = None                                        # no or a broken file: plain red embers
+    return albumshow.AlbumScore(ch, pals, design)
+
+
+async def add_album(ws, folder):
+    """SET page, on the PC: analyse a folder of audio files there (nothing leaves the PC)."""
+    loop = asyncio.get_running_loop()
+
+    async def say(text):
+        if not ws.closed:
+            await ws.send_json({"type": "toast", "text": text})
+    try:
+        out = await asyncio.to_thread(album.build, str(folder or "").strip().strip('"'), DATA / "albums",
+                                      lambda text: asyncio.run_coroutine_threadsafe(say(text), loop))
+        await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
+        await say(f"READY: {out.name}. Pick it in the list and press LOAD.")
+    except Exception as ex:
+        logt(f"ALBUM: {type(ex).__name__}: {ex}")
+        await say(f"Could not read that folder: {ex}")
 
 
 async def set_audio(request):
@@ -768,7 +809,7 @@ def groove_now():
     """What the loaded set's music does at the playing position (groove.py), for the SET page."""
     st = getattr(ENGINE, "set", None)
     sh = st and st.get("show")
-    if not sh or not getattr(sh, "groove", None):
+    if not sh or not getattr(sh, "groove", None) or st["choreo"].n.get("album"):     # an album moves by its own design
         return None
     k, f = sh.groove.at(ENGINE.set_pos(time.monotonic()))
     return {"kind": k, "half": bool(f.get("half"))}
@@ -1057,6 +1098,9 @@ async def ws_handler(request):
                 ENGINE.sync_step, ENGINE.sync_dir = (10 if done else 40), 0
             elif op == "set_list":                    # SET MODE: nights Track-ID has mapped
                 await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
+            elif op == "album_add":
+                if ws in LOCAL:                          # a folder on the PC: only the PC itself may name one
+                    asyncio.create_task(add_album(ws, m.get("folder")))
             elif op == "set_root":
                 ENGINE.state.setdefault("set", {})["root"] = str(m.get("root") or "").strip() or None
                 _dirty["t"] = time.monotonic()
@@ -1064,10 +1108,9 @@ async def ws_handler(request):
             elif op == "set_load":
                 try:
                     night = next(x for x in set_nights() if x["id"] == m.get("id"))
-                    ch = choreo.Choreo(choreo.load(set_root() / "OUT" / night["map"]),
-                                       story=ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
+                    ch, show = load_night(night, ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
                     ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night,
-                                  "show": setshow.Score(ch, ENGINE.state["rave"].get("palettes", []))}
+                                  "show": show}
                     if ENGINE.state.get("mode") != "rave":   # loading changes nothing yet: PLAY takes over the lamps
                         ENGINE.hold_mode, ENGINE.hold = "rave", dict(ENGINE.last)
                     ENGINE.state["mode"] = "rave"
@@ -1091,7 +1134,7 @@ async def ws_handler(request):
                         try:
                             ch = choreo.Choreo(st["choreo"].n, story=name)
                             st["choreo"], st["step"] = ch, None
-                            st["show"] = setshow.Score(ch, ENGINE.state["rave"].get("palettes", []))
+                            st["show"] = make_show(ch, (set_root() / "OUT" / st["night"]["map"]).parent)
                             ENGINE.exec.pop("STROBE", None)
                             night = st["night"]
                             await broadcast({"type": "set_loaded", "night": night, "summary": set_summary(), "keep": True,
@@ -1345,6 +1388,8 @@ def set_summary():
     st = ENGINE.set
     sm = st["choreo"].summary()
     if st.get("show"):
+        if st["choreo"].n.get("album"):
+            sm["stories"] = []                               # an album has its own design, no storylines
         sm["light"] = st["show"].curve()
         sm["pal_strip"] = st["show"].strip()
         sm["grid"] = st["show"].grid_check()

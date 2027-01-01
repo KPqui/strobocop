@@ -1,0 +1,152 @@
+"""ALBUM SHOW, part 1: a folder of audio files becomes one recording for SET MODE plus its map (beats, energy, hits).
+Runs on this PC; nothing leaves it. Output in DATA/albums/<name>/: album.wav (gapless, exact seeking), strobocop.json and,
+if the folder holds one, lightshow.json (colours and movements per track, see albumshow.py)."""
+
+import base64
+import json
+import re
+import shutil
+from pathlib import Path
+
+import numpy as np
+
+AUDIO = (".flac", ".wav", ".aif", ".aiff", ".mp3", ".ogg")
+FPS = 100                       # analysis frames a second
+WIN = 2048
+
+
+def tracks_in(folder):
+    """The audio files of a folder in playing order (1, 2 ... 10, not 1, 10, 2)."""
+    files = [p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in AUDIO]
+    return sorted(files, key=lambda p: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", p.name.lower())])
+
+
+def title_of(path):
+    return re.sub(r"^[\s\d._-]+", "", path.stem).strip() or path.stem
+
+
+def features(mono, sr):
+    """Per 1/100 s: loudness, bass loudness, brightness (Hz) and how much new sound starts (onset)."""
+    hop = sr / FPS
+    n = max(1, int(len(mono) / hop))
+    pad = np.concatenate([mono, np.zeros(WIN, np.float32)])
+    freq = np.fft.rfftfreq(WIN, 1 / sr)
+    low_bins, win = freq < 150, np.hanning(WIN).astype(np.float32)
+    rms, low, cen, flux = (np.zeros(n, np.float32) for _ in range(4))
+    prev = None
+    for a in range(0, n, 2000):
+        idx = (np.arange(a, min(n, a + 2000)) * hop).astype(int)
+        block = pad[idx[:, None] + np.arange(WIN)] * win
+        mag = np.abs(np.fft.rfft(block, axis=1)).astype(np.float32)
+        z = a + len(idx)
+        rms[a:z] = np.sqrt((block ** 2).mean(axis=1))
+        low[a:z] = np.sqrt((mag[:, low_bins] ** 2).sum(axis=1)) / WIN
+        cen[a:z] = (mag * freq).sum(axis=1) / (mag.sum(axis=1) + 1e-9)
+        lg = np.log1p(20 * mag)
+        d = np.diff(np.vstack([lg[:1] if prev is None else prev, lg]), axis=0)
+        flux[a:z] = np.clip(d, 0, None).mean(axis=1)
+        prev = lg[-1:]
+    return rms, low, cen, flux
+
+
+def tempo(flux, low):
+    """(beat times, how sure 0..1) of one track, assuming a steady tempo; ([], 0) when there is no pulse."""
+    x = flux - flux.mean()
+    n = len(x)
+    if n < 20 * FPS or not np.any(x):
+        return [], 0.0
+    f = np.fft.rfft(x, 2 * n)
+    ac = np.fft.irfft(f * np.conj(f))[:n]
+    best, per, strength = 0.0, 0.0, 0.0
+    for bpm in np.arange(60.0, 170.0, 0.25):
+        p = FPS * 60 / bpm
+        at = [ac[int(round(p * k))] for k in (1, 2, 4) if p * k < n - 1]
+        s = float(np.mean(at)) / float(ac[0])
+        w = s * np.exp(-0.5 * (np.log2(bpm / 100) / 0.7) ** 2)          # two answers alike: the calmer middle wins
+        if w > best:
+            best, per, strength = w, p, s
+    if not per or strength < 0.04:
+        return [], 0.0
+    grid = np.arange(0, n - 1, per)
+    off = max(range(int(per) + 1), key=lambda o: float(flux[np.clip((grid + o).astype(int), 0, n - 1)].sum()))
+    beats = (grid + off)[(grid + off) < n]
+    bar = max(range(4), key=lambda k: float(low[beats[k::4].astype(int)].sum()))
+    return [round(float(b) / FPS, 3) for b in beats[bar:]], min(1.0, max(0.0, (strength - 0.04) / 0.2))
+
+
+def sections(level, start):
+    """[start, end, label, energy] of one track from its loudness per second: quieter stretches are "break"."""
+    step, mid = 8, float(np.median(level))
+    out = []
+    for a in range(0, len(level), step):
+        e = float(np.mean(level[a:a + step]))
+        lab = "break" if e < mid - 0.12 else "groove"
+        if out and out[-1][2] == lab:
+            out[-1][1] = start + min(len(level), a + step)
+            out[-1][3] = (out[-1][3] + e) / 2
+        else:
+            out.append([start + a, start + min(len(level), a + step), lab, e])
+    return out
+
+
+def _norm(x, lo=5, hi=99):
+    a, b = np.percentile(x, lo), np.percentile(x, hi)
+    return np.clip((x - a) / max(1e-9, b - a), 0, 1)
+
+
+def build(folder, out_root, say=print):
+    """Analyse a folder; returns the folder of the finished album in out_root. say(text) reports progress."""
+    import soundfile as sf
+    folder = Path(folder)
+    files = tracks_in(folder)
+    if not files:
+        raise ValueError("no audio files (FLAC, WAV, MP3 ...) in that folder")
+    name = folder.name.strip() or "album"
+    out = Path(out_root) / (re.sub(r"[^\w .-]+", "_", name)[:60].strip(" .") or "album")
+    out.mkdir(parents=True, exist_ok=True)
+    first = sf.info(str(files[0]))
+    sr = first.samplerate
+    parts, tracks, t = [], [], 0.0
+    with sf.SoundFile(str(out / "album.wav"), "w", samplerate=sr, channels=2,
+                      subtype="PCM_24" if first.subtype == "PCM_24" else "PCM_16") as wav:     # as good as the source
+        for k, p in enumerate(files):
+            say(f"Listening to track {k + 1} of {len(files)}: {title_of(p)}")
+            x, rate = sf.read(str(p), dtype="float32", always_2d=True)
+            x = x[:, :2] if x.shape[1] > 1 else np.repeat(x, 2, axis=1)
+            if rate != sr:
+                at = np.arange(int(len(x) * sr / rate)) * rate / sr
+                x = np.stack([np.interp(at, np.arange(len(x)), x[:, c]) for c in (0, 1)], axis=1).astype(np.float32)
+            x = x[:len(x) // (sr // FPS) * (sr // FPS)]       # whole analysis frames: the clock can't drift
+            wav.write(x)
+            parts.append(features(x.mean(axis=1), sr))
+            dur = len(x) / sr
+            tracks.append({"n": k + 1, "title": title_of(p), "artist": "", "start": round(t, 3), "end": round(t + dur, 3)})
+            t += dur
+    say("Putting the album together")
+    rms, low, cen, flux = (np.concatenate([p[i] for p in parts]) for i in range(4))
+    sec = max(1, len(rms) // FPS)
+    per_s = lambda x: x[:sec * FPS].reshape(sec, FPS).mean(axis=1) if len(x) >= FPS else x[:1]
+    level = _norm(20 * np.log10(per_s(rms) + 1e-6), 2, 99)
+    bass = _norm(20 * np.log10(per_s(low) + 1e-6), 2, 99)
+    bright = _norm(np.log(per_s(cen) + 1.0), 5, 95)
+    five = len(flux) // 5
+    on20 = _norm(flux[:five * 5].reshape(five, 5).max(axis=1), 30, 99.5)
+    lo20 = _norm(low[:five * 5].reshape(five, 5).max(axis=1), 5, 99.5)
+    b64 = lambda x: base64.b64encode((x * 255).astype(np.uint8).tobytes()).decode()
+    beats, secs, pos = [], [], 0
+    for tr, (r, lw, _, fl) in zip(tracks, parts):
+        bt, sure = tempo(fl, lw)
+        beats.append({"track": tr["n"], "beats": [round(tr["start"] + b, 3) for b in bt], "downbeat_first_index": 0,
+                      "sure": round(sure, 2)})
+        a, z = int(tr["start"]), max(int(tr["start"]) + 1, min(len(level), int(tr["end"])))
+        for s0, s1, lab, e in sections(level[a:z], tr["start"]):
+            secs.append({"start": round(s0, 2), "end": round(min(s1, tr["end"]), 2), "label": lab, "energy": round(e, 3),
+                         "bars": max(1, int((s1 - s0) / 2.4))})
+    night = {"format": "strobocop-night", "album": name, "recording": name, "duration_s": round(t, 2), "tracks": tracks,
+             "beats": beats, "sections": secs, "mixes": [],
+             "energy": {"t0": 0, "level": level.round(3).tolist(), "low": bass.round(3).tolist(), "bright": bright.round(3).tolist()},
+             "sync": {"rate_hz": 20, "onset": b64(on20), "low": b64(lo20)}}
+    (out / "strobocop.json").write_text(json.dumps(night), encoding="utf-8")
+    if (folder / "lightshow.json").exists():
+        shutil.copy(folder / "lightshow.json", out / "lightshow.json")
+    return out

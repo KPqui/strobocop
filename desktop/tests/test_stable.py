@@ -18,7 +18,7 @@ FX = [{"id": i, "room": r} for i, r in (("m1", "music"), ("m2", "music"), ("m3",
                                         ("k1", "kitchen"), ("k2", "kitchen"), ("c1", "corridor"), ("c2", "corridor"))]
 SUNSET = 15.93
 LOCAL = ("server", "engine", "vacation", "drivers", "newyear", "phrase", "choreo", "setshow", "audio", "effects",
-         "psy", "directors", "groove")
+         "psy", "directors", "groove", "album", "albumshow")
 
 
 @pytest.fixture
@@ -1138,3 +1138,37 @@ def test_home_screen_icon_keeps_the_full_page(start):
             m = await (await c.get(srv.make_url("/manifest.webmanifest"))).json(content_type=None)
             assert "all=1" in m["start_url"]
     asyncio.run(go())
+
+
+def test_an_album_folder_becomes_a_show(start, tmp_path):
+    """A folder of audio files is analysed on the PC (album.py) and plays like a set, with its own colours."""
+    sf = pytest.importorskip("soundfile")
+    np = pytest.importorskip("numpy")
+    folder, sr = tmp_path / "Record", 22050
+    folder.mkdir()
+    rng = np.random.default_rng(1)
+    for n, name in ((1, "01 Opening"), (2, "02 Second Song"), (10, "10 Last One")):
+        t = np.arange(sr * 40) / sr
+        x = 0.1 * np.sin(2 * np.pi * 220 * t) * (1 + (t > 20))
+        for k in range(int(40 / 0.6)):                                  # a kick every 0.6 s: 100 BPM
+            a = int((0.3 + k * 0.6) * sr)
+            x[a:a + 2000] += 0.7 * np.sin(2 * np.pi * 60 * t[:len(x[a:a + 2000])]) * np.linspace(1, 0, len(x[a:a + 2000]))
+        sf.write(folder / (name + ".flac"), np.clip(x + 0.002 * rng.standard_normal(len(x)), -1, 1), sr)
+    (folder / "lightshow.json").write_text(json.dumps({"tracks": [
+        {"match": "second", "colours": ["#002000", "#00ff00"], "quiet": "ember", "loud": "ember", "floor": 0.3, "ceil": 1}]}))
+    s = start({"mode": "direct"})
+    out = s.album.build(folder, s.data / "albums", say=lambda text: None)
+    night = next(x for x in s.set_nights() if x["kind"] == "album")
+    ch, show = s.load_night(night, "NIGHT DRIVE")
+    assert [t["title"] for t in ch.tracks] == ["Opening", "Second Song", "Last One"] and 119 < ch.dur < 121
+    assert (out / "album.wav").stat().st_size > sr * 110 * 4
+    bpm = [60 / np.median(np.diff(ch.beats[k]["beats"])) for k in (1, 2, 10) if k in ch.beats] or []
+    bpm = [60 / np.median(np.diff(b["beats"])) for b in ch.beats.values()]
+    assert all(97 < x < 103 for x in bpm), bpm
+    lamps = [(str(i), False, p) for i, p in enumerate((-1, 0, 1))]
+    seen = [show.render(k / 4, k / 4 * 100 / 60, 100, lamps) for k in range(4 * 120)]
+    assert max(v[0] for v in seen[0].values()) == 0                              # out of the dark ...
+    green = seen[4 * 60]["1"]
+    assert green[1][1] > green[1][0] and green[0] > 0.2                           # ... track two in its own colours
+    assert all(0 <= lvl <= 1 for f in seen for lvl, _ in f.values()) and sum(any(v[0] > 0.02 for v in f.values()) for f in seen) > 300
+    assert len(show.plan(30, 60, 50, lamps)["rows"]) == 50 and len(show.curve()) == 600 and len(show.strip()) == 3

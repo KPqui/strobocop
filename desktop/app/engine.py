@@ -2139,6 +2139,8 @@ class Engine:
         """SET MODE with the light score (setshow.Score): looks and rotation are bypassed."""
         st, rv = self.set, self.state["rave"]
         lamps = self.set_lamps()
+        if hasattr(st["show"], "angles"):                   # ALBUM SHOW: movements go by where each lamp hangs
+            st["show"].angles = self.lamp_angles()
         punch = self.set_punch()
         # FLOW: every lamp glides (one-pole smoothing, up to ~0.35 s); full PUNCH: no smoothing at all.
         # A one-pole glide arrives about tau late, so the score is drawn tau ahead: the glide lands on the beat.

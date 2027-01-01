@@ -102,6 +102,12 @@ over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
   white for an hour. WiZ lamps only, with the PC or the board, during shows too.
 - VACATION has no TV flicker, so the bulbs get few commands. Uses MicroPython and aioble (both MIT).
 
+## An album with its own light
+
+ADVANCED > SET on the PC: paste the album's folder, ADD ALBUM, LOAD, PLAY. The PC listens to the files itself (tempo, loudness,
+new sounds); nothing is sent anywhere. A `lightshow.json` in the folder (see `desktop/app/albumshow.py`) says which colours and
+movements each track gets; without it the album plays in slow red embers. The converted copy lives in `desktop\DATA\albums`.
+
 ## If the phone page does not open
 
 1. The phone must be on the home Wi-Fi, with any VPN off (Proton VPN: turn on "Allow LAN connections").

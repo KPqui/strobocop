@@ -1,6 +1,7 @@
 aiohttp>=3.9
 bleak>=0.22
 numpy>=1.26
+soundfile>=0.12
 soundcard>=0.4.3
 segno>=1.6
 pystray>=0.19; sys_platform == "win32"

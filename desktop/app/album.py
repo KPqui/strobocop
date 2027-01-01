@@ -1,6 +1,7 @@
 """ALBUM SHOW, part 1: a folder of audio files becomes one recording for SET MODE plus its map (beats, energy, hits).
 A continuous mix (one file) is split into its tracks
-when lightshow.json gives each track a "start" ("4:05"). Runs on this PC; nothing leaves it. Output in DATA/albums/<name>/: album.wav (gapless, exact seeking), strobocop.json and,
+at the "start" ("4:05") each track has in lightshow.json, or, with the single tracks in a subfolder "tracks", where this
+PC finds them in the mix. Runs on this PC; nothing leaves it. Output in DATA/albums/<name>/: album.wav (gapless, exact seeking), strobocop.json and,
 if the folder holds one, lightshow.json (colours and movements per track, see albumshow.py)."""
 
 import base64
@@ -38,6 +39,55 @@ def mix_marks(folder):
             marks.append((at, str(r.get("title") or r.get("match") or f"Part {k + 1}")))
     except (OSError, ValueError, KeyError, TypeError):
         return []
+    return marks if marks == sorted(marks) else []
+
+
+def fingerprint(mono, sr):
+    """10 values a second in 12 frequency bands: enough to find a piece of a track inside a mix."""
+    hop, win = sr / 10, 4096
+    n = max(1, int(len(mono) / hop))
+    pad = np.concatenate([mono, np.zeros(win, np.float32)])
+    freq = np.fft.rfftfreq(win, 1 / sr)
+    edges = np.geomspace(40, min(8000, sr / 2 - 1), 13)
+    bands = [(freq >= a) & (freq < b) for a, b in zip(edges, edges[1:])]
+    out = np.zeros((n, len(bands)), np.float32)
+    for a in range(0, n, 500):
+        at = (np.arange(a, min(n, a + 500)) * hop).astype(int)
+        mag = np.abs(np.fft.rfft(pad[at[:, None] + np.arange(win)] * np.hanning(win), axis=1))
+        out[a:a + len(at)] = np.log1p(np.stack([mag[:, b].sum(axis=1) for b in bands], axis=1))
+    return out
+
+
+def where(mix, piece):
+    """(position in mix, likeness -1..1) of the best match of a piece, both fingerprints."""
+    m, n = len(piece), len(mix)
+    if m < 50 or m > n:
+        return 0, 0.0
+    p = piece - piece.mean(axis=0)
+    size = 2 ** int(np.ceil(np.log2(n + m)))
+    num = np.fft.irfft(np.fft.rfft(mix, size, axis=0) * np.conj(np.fft.rfft(p, size, axis=0)), size, axis=0)[:n - m + 1].sum(axis=1)
+    run = lambda x: np.concatenate([np.zeros((1, x.shape[1])), np.cumsum(x, axis=0, dtype=np.float64)])
+    s1, s2 = run(mix), run(mix.astype(np.float64) ** 2)
+    var = ((s2[m:] - s2[:-m]) - (s1[m:] - s1[:-m]) ** 2 / m).sum(axis=1)
+    like = num / np.sqrt(np.maximum(var, 1e-9) * max(1e-9, float((p ** 2).sum())))
+    k = int(np.argmax(like))
+    return k, float(like[k])
+
+
+def find_in_mix(singles, mono, sr, say):
+    """[(seconds, title)] where each single track starts in the mix; [] unless every one is found, in this order."""
+    import soundfile as sf
+    mix, marks = fingerprint(mono, sr), []
+    for p in singles:
+        say(f"Looking for {title_of(p)} in the mix")
+        x, rate = sf.read(str(p), dtype="float32", always_2d=True)
+        f = fingerprint(x.mean(axis=1), rate)
+        a = max(0, len(f) // 2 - 300)                      # a minute from the middle: the ends are blended away
+        k, like = where(mix, f[a:a + 600])
+        if like < 0.5:
+            say(f"{title_of(p)}: not found in the mix")
+            return []
+        marks.append((max(0.0, (k - a) / 10), title_of(p)))
     return marks if marks == sorted(marks) else []
 
 
@@ -134,7 +184,12 @@ def build(folder, out_root, say=print):
                 x = np.stack([np.interp(at, np.arange(len(x)), x[:, c]) for c in (0, 1)], axis=1).astype(np.float32)
             x = x[:len(x) // (sr // FPS) * (sr // FPS)]       # whole analysis frames: the clock can't drift
             wav.write(x)
-            marks = [m for m in mix_marks(folder) if m[0] * sr < len(x) - 10 * sr] if len(files) == 1 else []
+            marks = []
+            if len(files) == 1:
+                marks = mix_marks(folder)
+                if not marks and (folder / "tracks").is_dir():
+                    marks = find_in_mix(tracks_in(folder / "tracks"), x.mean(axis=1), sr, say)
+                marks = [m for m in marks if m[0] * sr < len(x) - 10 * sr]
             cuts = [0] + [int(round(a * sr)) for a, _ in marks[1:]] + [len(x)]
             names = [m[1] for m in marks] or [title_of(p)]
             for name_, a, z in zip(names, cuts, cuts[1:]):

@@ -1193,3 +1193,32 @@ def test_a_continuous_mix_is_split_where_the_design_says(start, tmp_path):
     out = s.album.build(folder, s.data / "albums", say=lambda text: None)
     night = json.loads((out / "strobocop.json").read_text())
     assert [(x["title"], x["start"], round(x["end"])) for x in night["tracks"]] == [("One", 0, 30), ("Two", 30, 60), ("Three", 60, 90)]
+
+
+def test_the_single_tracks_are_found_inside_the_mix(start, tmp_path):
+    sf = pytest.importorskip("soundfile")
+    np = pytest.importorskip("numpy")
+    folder, sr = tmp_path / "Mix", 22050
+    (folder / "tracks").mkdir(parents=True)
+    rng = np.random.default_rng(5)
+    mix, starts = np.zeros(0), []
+    for n in range(1, 4):                                            # three different tracks, blended over 8 s
+        x = np.zeros(sr * 100)
+        for k in range(400):
+            a, f = int(rng.uniform(0, 99) * sr), rng.uniform(60, 5000)
+            m = int(rng.uniform(0.05, 0.8) * sr)
+            x[a:a + m] += 0.2 * np.sin(2 * np.pi * f * np.arange(len(x[a:a + m])) / sr)
+        x = np.clip(x, -1, 1)
+        sf.write(folder / "tracks" / f"{n} Part{n}.flac", x, sr)
+        over = 8 * sr if len(mix) else 0
+        starts.append((len(mix) - over) / sr)
+        if over:
+            ramp = np.linspace(0, 1, over)
+            mix[-over:] = mix[-over:] * (1 - ramp) + x[:over] * ramp
+        mix = np.concatenate([mix, x[over:]])
+    sf.write(folder / "mix.flac", mix, sr)
+    s = start()
+    out = s.album.build(folder, s.data / "albums", say=lambda text: None)
+    night = json.loads((out / "strobocop.json").read_text())
+    assert [x["title"] for x in night["tracks"]] == ["Part1", "Part2", "Part3"]
+    assert [x["start"] for x in night["tracks"]] == pytest.approx(starts, abs=0.3)

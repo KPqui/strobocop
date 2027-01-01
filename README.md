@@ -107,7 +107,7 @@ over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
 ADVANCED > SET on the PC: paste the album's folder, ADD ALBUM, LOAD, PLAY. The PC listens to the files itself (tempo, loudness,
 new sounds); nothing is sent anywhere. A `lightshow.json` in the folder (see `desktop/app/albumshow.py`) says which colours and
 movements each track gets; without it the album plays in slow red embers. A continuous mix (one file) gets its parts from a
-`"start": "4:05"` on each track in that file. The converted copy lives in `desktop\DATA\albums`.
+`"start": "4:05"` on each track in that file, or from the single tracks in a subfolder `tracks` (the PC finds them). The converted copy lives in `desktop\DATA\albums`.
 
 ## If the phone page does not open
 

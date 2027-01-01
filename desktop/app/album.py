@@ -1,5 +1,6 @@
 """ALBUM SHOW, part 1: a folder of audio files becomes one recording for SET MODE plus its map (beats, energy, hits).
-Runs on this PC; nothing leaves it. Output in DATA/albums/<name>/: album.wav (gapless, exact seeking), strobocop.json and,
+A continuous mix (one file) is split into its tracks
+when lightshow.json gives each track a "start" ("4:05"). Runs on this PC; nothing leaves it. Output in DATA/albums/<name>/: album.wav (gapless, exact seeking), strobocop.json and,
 if the folder holds one, lightshow.json (colours and movements per track, see albumshow.py)."""
 
 import base64
@@ -23,6 +24,21 @@ def tracks_in(folder):
 
 def title_of(path):
     return re.sub(r"^[\s\d._-]+", "", path.stem).strip() or path.stem
+
+
+def mix_marks(folder):
+    """[(seconds, title)] of a continuous mix, from the "start" of every track in lightshow.json; [] without."""
+    try:
+        rows = json.loads((Path(folder) / "lightshow.json").read_text(encoding="utf-8"))["tracks"]
+        marks = []
+        for k, r in enumerate(rows):
+            at = 0.0
+            for part in str(r["start"]).split(":"):
+                at = at * 60 + float(part)
+            marks.append((at, str(r.get("title") or r.get("match") or f"Part {k + 1}")))
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return marks if marks == sorted(marks) else []
 
 
 def features(mono, sr):
@@ -118,10 +134,15 @@ def build(folder, out_root, say=print):
                 x = np.stack([np.interp(at, np.arange(len(x)), x[:, c]) for c in (0, 1)], axis=1).astype(np.float32)
             x = x[:len(x) // (sr // FPS) * (sr // FPS)]       # whole analysis frames: the clock can't drift
             wav.write(x)
-            parts.append(features(x.mean(axis=1), sr))
-            dur = len(x) / sr
-            tracks.append({"n": k + 1, "title": title_of(p), "artist": "", "start": round(t, 3), "end": round(t + dur, 3)})
-            t += dur
+            marks = [m for m in mix_marks(folder) if m[0] * sr < len(x) - 10 * sr] if len(files) == 1 else []
+            hop = sr // FPS
+            cuts = [0] + [int(a * FPS) * hop for a, _ in marks[1:]] + [len(x)]
+            names = [m[1] for m in marks] or [title_of(p)]
+            for name_, a, z in zip(names, cuts, cuts[1:]):
+                parts.append(features(x[a:z].mean(axis=1), sr))
+                dur = (z - a) / sr
+                tracks.append({"n": len(tracks) + 1, "title": name_, "artist": "", "start": round(t, 3), "end": round(t + dur, 3)})
+                t += dur
     say("Putting the album together")
     rms, low, cen, flux = (np.concatenate([p[i] for p in parts]) for i in range(4))
     sec = max(1, len(rms) // FPS)

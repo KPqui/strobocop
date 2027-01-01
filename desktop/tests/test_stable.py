@@ -1177,3 +1177,19 @@ def test_an_album_folder_becomes_a_show(start, tmp_path):
     assert early["0"][1][0] > early["0"][1][2] and late["0"][1][2] > late["0"][1][0]
     assert early["1"][1] == late["1"][1] == (255, 255, 0) and 0.3 < late["1"][0] < 0.42     # ... while the keeper holds
     assert len(show.plan(30, 60, 50, lamps)["rows"]) == 50 and len(show.curve()) == 600 and len(show.strip()) == 3
+
+
+def test_a_continuous_mix_is_split_where_the_design_says(start, tmp_path):
+    sf = pytest.importorskip("soundfile")
+    np = pytest.importorskip("numpy")
+    folder, sr = tmp_path / "Mix", 22050
+    folder.mkdir()
+    t = np.arange(sr * 90) / sr
+    sf.write(folder / "whole.flac", 0.3 * np.sin(2 * np.pi * 220 * t) * (1 + (t % 30 > 15)) / 2, sr)
+    (folder / "lightshow.json").write_text(json.dumps({"tracks": [
+        {"title": "One", "match": "one", "start": "0:00"}, {"title": "Two", "match": "two", "start": "0:30"},
+        {"title": "Three", "match": "three", "start": "1:00"}]}))
+    s = start()
+    out = s.album.build(folder, s.data / "albums", say=lambda text: None)
+    night = json.loads((out / "strobocop.json").read_text())
+    assert [(x["title"], x["start"], x["end"]) for x in night["tracks"]] == [("One", 0, 30), ("Two", 30, 60), ("Three", 60, 90)]

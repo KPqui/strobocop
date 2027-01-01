@@ -1225,6 +1225,13 @@ def test_the_single_tracks_are_found_inside_the_mix(start, tmp_path):
     night = json.loads((out / "strobocop.json").read_text())
     assert [x["title"] for x in night["tracks"]] == ["Part1", "Part2", "Part3"]
     assert [x["start"] for x in night["tracks"]] == pytest.approx(starts, abs=0.3)
+    # the same with everything in one folder, files not named in playing order
+    for k, p in enumerate(sorted((folder / "tracks").iterdir())):
+        shutil.copy(p, folder / f"{'cab'[k]} {p.stem[2:]}.flac")
+    shutil.rmtree(folder / "tracks")
+    out = s.album.build(folder, s.data / "albums", say=lambda text: None)
+    night = json.loads((out / "strobocop.json").read_text())
+    assert [x["title"][2:] for x in night["tracks"]] == ["Part1", "Part2", "Part3"]      # in playing order
 
 
 def test_every_album_movement_stays_in_range(start):

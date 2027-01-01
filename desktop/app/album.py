@@ -1,7 +1,7 @@
 """ALBUM SHOW, part 1: a folder of audio files becomes one recording for SET MODE plus its map (beats, energy, hits).
-A continuous mix (one file) is split into its tracks
-at the "start" ("4:05") each track has in lightshow.json, or, with the single tracks in a subfolder "tracks", where this
-PC finds them in the mix. Runs on this PC; nothing leaves it. Output in DATA/albums/<name>/: album.wav (gapless, exact seeking), strobocop.json and,
+A continuous mix is split into its tracks
+at the "start" ("4:05") each track has in lightshow.json, or where this PC finds the single tracks in it (they may lie
+in the same folder as the mix, or in a subfolder "tracks"). Runs on this PC; nothing leaves it. Output in DATA/albums/<name>/: album.wav (gapless, exact seeking), strobocop.json and,
 if the folder holds one, lightshow.json (colours and movements per track, see albumshow.py)."""
 
 import base64
@@ -88,7 +88,20 @@ def find_in_mix(singles, mono, sr, say):
             say(f"{title_of(p)}: not found in the mix")
             return []
         marks.append((max(0.0, (k - a) / 10), title_of(p)))
-    return marks if marks == sorted(marks) else []
+    return sorted(marks)                                   # in the order they play, whatever the files are called
+
+
+def split_off_mix(files):
+    """A folder holding a continuous mix next to its own single tracks: ([the mix], [the singles]); else (files, [])."""
+    import soundfile as sf
+    if len(files) < 3:
+        return files, []
+    secs = [sf.info(str(p)).duration for p in files]
+    k = max(range(len(files)), key=secs.__getitem__)
+    others = secs[:k] + secs[k + 1:]
+    if secs[k] >= 2 * max(others) and 0.6 * sum(others) <= secs[k] <= 1.1 * sum(others):
+        return [files[k]], files[:k] + files[k + 1:]
+    return files, []
 
 
 def features(mono, sr):
@@ -167,8 +180,11 @@ def build(folder, out_root, say=print):
     files = tracks_in(folder)
     if not files:
         raise ValueError("no audio files (FLAC, WAV, MP3 ...) in that folder")
+    files, singles = split_off_mix(files)
     name = folder.name.strip() or "album"
     out = Path(out_root) / (re.sub(r"[^\w .-]+", "_", name)[:60].strip(" .") or "album")
+    if out.resolve() == folder.resolve():                  # the sources were put where the copies go: keep them apart
+        out = out.with_name(out.name + " show")
     out.mkdir(parents=True, exist_ok=True)
     first = sf.info(str(files[0]))
     sr = first.samplerate
@@ -187,8 +203,10 @@ def build(folder, out_root, say=print):
             marks = []
             if len(files) == 1:
                 marks = mix_marks(folder)
-                if not marks and (folder / "tracks").is_dir():
-                    marks = find_in_mix(tracks_in(folder / "tracks"), x.mean(axis=1), sr, say)
+                if not singles and (folder / "tracks").is_dir():
+                    singles = tracks_in(folder / "tracks")
+                if not marks and singles:
+                    marks = find_in_mix(singles, x.mean(axis=1), sr, say)
                 marks = [m for m in marks if m[0] * sr < len(x) - 10 * sr]
             cuts = [0] + [int(round(a * sr)) for a, _ in marks[1:]] + [len(x)]
             names = [m[1] for m in marks] or [title_of(p)]

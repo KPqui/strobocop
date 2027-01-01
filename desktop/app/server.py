@@ -447,7 +447,8 @@ async def add_album(ws, folder):
         out = await asyncio.to_thread(album.build, str(folder or "").strip().strip('"'), DATA / "albums",
                                       lambda text: asyncio.run_coroutine_threadsafe(say(text), loop))
         await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
-        await say(f"READY: {out.name}. Pick it in the list and press LOAD.")
+        parts = len(json.loads((out / "strobocop.json").read_text(encoding="utf-8"))["tracks"])
+        await say(f"READY: {out.name}, {parts} part{'s' if parts > 1 else ''}. Pick it in the list and press LOAD.")
     except Exception as ex:
         logt(f"ALBUM: {type(ex).__name__}: {ex}")
         await say(f"Could not read that folder: {ex}")

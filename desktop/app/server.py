@@ -1321,6 +1321,8 @@ async def ws_handler(request):
                     patch["room"] = str(m["room"] or "music").strip().lower()[:24] or "music"
                 if "max_hz" in m:
                     patch["max_hz"] = max(0.5, min(12.0, float(m["max_hz"])))
+                if "spot" in m:                       # where the lamp hangs, seen from the listener ("" = by its name)
+                    patch["spot"] = str(m["spot"]) if m["spot"] in ENGINE.SPOTS else ""
                 if "tint" in m:                       # WARM TINT per lamp (WiZ): warm-white light partly as copper
                     patch["tint"] = max(0, min(100, int(m["tint"])))
                 if "gain" in m:                       # COLOUR BALANCE per lamp: [red, green, blue] in %
@@ -1808,7 +1810,7 @@ async def board_back():
 
 LIGHT_OPS = {"quick", "cook", "house", "hit", "follow_me", "go", "rot_go", "arr_go", "bed_now", "bed_shift", "preset", "sync", "vacation", "vac_preview", "set_cmd", "board_back", "newyear"}
 LIGHT_PATHS = {"mode", "direct", "rave", "mood", "sleep", "power", "lamp_off", "blackout", "vacation", "master", "boost", "home_scene", "work",
-               "room_level", "room_hold"}
+               "room_level", "room_hold", "set_rooms"}
 
 
 async def device_hello():

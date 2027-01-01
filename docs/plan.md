@@ -25,7 +25,10 @@ Shared notes for anyone working on StroboCop. Decisions with reasons live in dec
   there is no other way, and says so first. Rather run a check on the home PC than send its data somewhere.
 - New ideas go into an existing page, never a new tab.
 - Daily light must be dependable; shows may stay a hobby tool.
-- Fades are smooth, never a visible jump.
+- Fades are smooth, never a visible jump. A change nobody asked for (a fallback, a timer running out, the source
+  changing) takes about 5 seconds; a pick by hand is there at once.
+- A recorded set or album plays in the music room unless more rooms are picked for it. Where a lamp hangs (SETUP, HANGS)
+  beats what its name says; a far-corner lamp stays out of sets and joins at the big moments.
 - Every show follows the music's long shape (crescendos, decrescendos, breaks, sudden stops), not only the beat: albums, DJ sets and
   live music alike.
 - An effect is there because of what the music does at that very moment, never as a style repeated.

@@ -79,6 +79,7 @@ def default_state():
         "room_level": {},         # per room, %: the slider on a room card, on every lamp of the room, lit or not (Engine._rooms)
         "work": {"ids": [], "level": 100, "kelvin": 3600},   # WORK LIGHT lamps: bright cooler white, out of every show
         "show_rooms": ["music"],
+        "set_rooms": ["music"],   # the rooms a recorded set or album plays in: its own choice, music room only unless picked
         "rooms_mode": "COPY",     # COPY: every room gets the main room's show by place; FLAT: one show over all of them  # rooms the RAVE / SET shows play in (others copy the main room); lamps elsewhere keep DIRECT / SUNDOWN light           # ids of single lamps switched off on the PLAY stage
         "sleep": {
             "auto": False,                          # SUNDOWN ACTIVE: takes over the lamps every evening
@@ -864,11 +865,12 @@ class Engine:
         self.rest_out = None
         ids = self.show_ids()
         allf = self.all_fixtures
-        on_rooms = set(self.state.get("show_rooms") or []) | {(f.get("room") or self.MAIN_ROOM) for f in allf if f["id"] in ids}
         flat = self.state.get("rooms_mode") == "FLAT"  # WHOLE FLAT: one show over every lamp of the rooms that are on
         st = getattr(self, "set", None)
-        choreo = self.state["rave"].get("show") in DIR.DIRECTORS or self.set_playing() or bool(
-            st and st.get("show") and not st.get("parked"))
+        in_set = self.set_playing() or bool(st and st.get("show") and not st.get("parked"))
+        choreo = in_set or self.state["rave"].get("show") in DIR.DIRECTORS
+        on_rooms = set(self.state.get("set_rooms" if in_set else "show_rooms") or []) | {
+            (f.get("room") or self.MAIN_ROOM) for f in allf if f["id"] in ids}
         if flat or not choreo:
             ids = {f["id"] for f in allf if (f.get("room") or self.MAIN_ROOM) in on_rooms}
         self.per_room = not flat and not choreo
@@ -2066,6 +2068,10 @@ class Engine:
         st["cue_t"] = tl
         return b, ch.level_at(tl)
 
+    # where a lamp hangs, seen from the listener, when its name doesn't say it right (SETUP): (place, degrees)
+    SPOTS = {"front": (0, 0.0), "front left": (-1, -40.0), "front right": (1, 40.0), "behind left": (DIR.BACK, -140.0),
+             "behind": (DIR.BACK, 180.0), "behind right": (DIR.BACK, 140.0), "far corner": (1, 75.0)}
+
     def set_lamps(self, fixtures=None):
         """[(id, fast, place)] for the light score: place -1 left, 0 middle, 1 right, DIR.BACK = behind the listener."""
         fixtures = self.fixtures if fixtures is None else fixtures
@@ -2073,6 +2079,9 @@ class Engine:
         lamps = []
         for i, f in enumerate(fixtures):
             nm = (f.get("name", "") + " " + f.get("id", "")).lower()
+            if f.get("spot") in self.SPOTS:
+                lamps.append((f["id"], self.lamp_grid(f, rv["bpm"]) <= 0.25, self.SPOTS[f["spot"]][0]))
+                continue
             front = [g for g in fixtures if not DIR.is_back(g.get("name", "") + " " + g.get("id", ""))]
             k = front.index(f) if f in front else 0
             nf = len(front)
@@ -2093,6 +2102,10 @@ class Engine:
             for fid, _, place in self.set_lamps(fx):
                 nm = names[fid]
                 out[fid] = 40.0 * place if place != DIR.BACK else -140.0 if "left" in nm else 140.0 if "right" in nm else 180.0
+            for f in fx:
+                if f.get("spot") in self.SPOTS:
+                    deg = self.SPOTS[f["spot"]][1]
+                    out[f["id"]] = -deg if f["spot"] == "far corner" and "left" in names[f["id"]] else deg
         return out
 
     def to_next_line(self):
@@ -2206,8 +2219,19 @@ class Engine:
         # A one-pole glide arrives about tau late, so the score is drawn tau ahead: the glide lands on the beat.
         tau = 0.35 * (1 - punch) ** 1.5
         lead = tau if tau > 0.01 else 0.0
-        res = st["show"].render(st["t_light"] + lead, b + lead * rv["bpm"] / 60, rv["bpm"], lamps,
+        # a lamp off in a far corner only adds the room, not the show: it stays out and joins at the big moments
+        far = {f["id"] for f in self.fixtures if f.get("spot") == "far corner"}
+        near = [x for x in lamps if x[0] not in far] or lamps
+        res = st["show"].render(st["t_light"] + lead, b + lead * rv["bpm"] / 60, rv["bpm"], near,
                                 flicker=bool(self.state.get("set", {}).get("flicker")), punch=punch)
+        if len(near) < len(lamps):
+            shape = getattr(st["show"], "shape", None)
+            rise = st["show"]._lerp(shape, st["t_light"]) if shape else 0.0
+            k = max(0.0, min(1.0, (rise - 0.65) / 0.3))
+            lvl, col = res[min(near, key=lambda x: abs(x[2]))[0]]                 # what the front lamp shows
+            for fid, _, _ in lamps:
+                if fid in far:
+                    res[fid] = (lvl * 0.7 * k * k * (3 - 2 * k), col)
         hit = st["show"].render(st["t_light"], b, rv["bpm"], lamps, flicker=bool(self.state.get("set", {}).get("flicker")),
                                 punch=punch) if lead else res       # hits are not smoothed, so they use the real time
         now = time.perf_counter()

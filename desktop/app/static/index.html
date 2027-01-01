@@ -571,6 +571,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
    <button class="b" id="setLoad" style="background:#FF2E88;color:#050607;border-color:#FF2E88">LOAD</button>
    <button class="b" id="setRefresh">↻</button></div>
   <span class="help" id="setRootInfo"></span>
+  <div class="row" id="setRoomsBox" style="gap:6px;flex-wrap:wrap;justify-content:flex-start"></div>
   <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:flex-start">
    <input id="albumDir" placeholder="folder with an album (paste it from the PC's file window)" style="flex:1;min-width:260px;background:var(--p2);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:10px;font:14px var(--mono)">
    <button class="b" id="albumAdd">ADD ALBUM</button></div>
@@ -1047,6 +1048,7 @@ function renderDelays(){
       <div class="grid" style="grid-template-columns:repeat(6,1fr)" data-hz></div>
       <label class="row" style="justify-content:flex-start;gap:8px;cursor:pointer"><input type="checkbox" data-keep ${f.keep_on ? 'checked' : ''}> KEEP ON · never below <input type="number" data-keepv min="1" max="100" step="5" value="${f.keep_on || f.keep_level || 25}" style="width:56px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> % (e.g. light over the DJ setup)</label>
       <div class="row" style="gap:6px;flex-wrap:wrap" data-gain><span class="mu" style="font:11px var(--mono)" title="if this lamp looks warmer/cooler than the others (other shade, no shade), pull a colour down here">COLOUR BALANCE</span></div>
+      <label class="row" style="justify-content:flex-start;gap:8px" title="seen from where you listen. By name = left / middle / right / wall from the lamp's name. FAR CORNER: only joins a set or album at its big moments">HANGS <select data-spot style="font:14px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)">${['', 'front', 'front left', 'front right', 'behind left', 'behind', 'behind right', 'far corner'].map(v => `<option value="${v}" ${(f.spot || '') === v ? 'selected' : ''}>${v ? v.toUpperCase() : 'by name'}</option>`).join('')}</select></label>
       <span class="mu" style="font:11px var(--mono)" data-wf="${f.id}"></span>
       <span class="mu" style="font:11px var(--mono)">hits clean up to ${lampHz(f)}/s · colour changes ~1/s → at ${S.rave.bpm} BPM hits every ${gl} note</span>`;
     const kv = () => Math.max(1, Math.min(100, +r.querySelector('[data-keepv]').value || 25));
@@ -1071,6 +1073,7 @@ function renderDelays(){
       if (CFG.fixtures.some(x => x.id !== f.id && (x.room || 'music') === (f.room || 'music') && String(x.name || '').toLowerCase() === v.toLowerCase())) { alert('Another lamp in this room is already called "' + v + '". Rename that one first, or pick another name.'); e.target.value = f.name; return; }
       if (v) { f.name = v; send({op:'fixture', id:f.id, name:v}); } };
     r.querySelector('[data-roomin]').onchange = e => { f.room = e.target.value.trim().toLowerCase() || 'music'; send({op:'fixture', id:f.id, room:f.room}); };
+    r.querySelector('[data-spot]').onchange = e => { f.spot = e.target.value; send({op:'fixture', id:f.id, spot:f.spot}); e.target.blur(); };
     r.querySelector('[data-delayin]').onchange = e => { f.delay_ms = Math.max(0, Math.min(400, +e.target.value || 0)); send({op:'fixture', id:f.id, delay_ms:f.delay_ms}); };
     buttons(r.querySelector('[data-hz]'), HZ.map(h => h + '/S'), HZ.indexOf(lampHz(f)), i => { f.max_hz = HZ[i]; send({op:'fixture', id:f.id, max_hz:HZ[i]}); render(); }, '#35E0FF');
     box.appendChild(r); });
@@ -1127,18 +1130,19 @@ function renderMaster(){
   $('mstV').textContent = v + '%';
   $('mstLbl').textContent = 'MASTER' + (!anyLit() ? ' · LIGHTS OFF' : vac && (S.master ?? 100) < 40 ? ' · VACATION USES 40%' : S.boost && S.mode === 'rave' ? ' · SHOWS ARE AT FULL ALREADY' : '');
   $('mstC').classList.toggle('at', v === COMFORT); }
-function renderRooms(){
-  const box = $('roomsBox'); if (!box || !CFG) return;
+function renderRooms(){ roomPick($('roomsBox'), 'show_rooms', 'SHOW IN', true); roomPick($('setRoomsBox'), 'set_rooms', 'PLAYS IN', false); }
+function roomPick(box, key_, label, mode){
+  if (!box || !CFG) return;
   const rooms = [...new Set(CFG.fixtures.map(f => f.room || 'music'))];
   if (rooms.length < 2) { box.innerHTML = ''; return; }
-  const main = rooms.includes('music') ? 'music' : rooms[0], on = S.show_rooms || ['music'], flat = S.rooms_mode === 'FLAT';
+  const main = rooms.includes('music') ? 'music' : rooms[0], on = S[key_] || ['music'], flat = S.rooms_mode === 'FLAT';
   const key = rooms.join() + '|' + on.join() + '|' + flat;
   if (box.dataset.k === key) return; box.dataset.k = key;
-  box.innerHTML = `<span class="lbl">SHOW IN</span>` + rooms.map(r => `<button class="b" style="${r === main || on.includes(r) ? 'background:var(--am);color:#050607;border-color:var(--am)' : ''}" data-room="${r}" ${r === main ? 'disabled title="the show is designed for this room"' : 'title="play the show in this room too"'}>${r.toUpperCase()}</button>`).join('')
-    + `<button class="b" id="roomsMode" title="COPY: every room runs the look on its own lamps, all on the same beat (live SHOWS and sets copy the music room by place). WHOLE FLAT: one show runs through all rooms that are on, e.g. chases around the flat">${flat ? 'WHOLE FLAT' : 'COPY PER ROOM'}</button>`;
-  box.querySelectorAll('[data-room]').forEach(b => b.onclick = () => { const r = b.dataset.room, a = (S.show_rooms || ['music']).slice(), i = a.indexOf(r);
-    if (i >= 0) a.splice(i, 1); else a.push(r); set(['show_rooms'], a); });
-  $('roomsMode').onclick = () => set(['rooms_mode'], flat ? 'COPY' : 'FLAT');
+  box.innerHTML = `<span class="lbl">${label}</span>` + rooms.map(r => `<button class="b" style="${r === main || on.includes(r) ? 'background:var(--am);color:#050607;border-color:var(--am)' : ''}" data-room="${r}" ${r === main ? 'disabled title="the show is designed for this room"' : 'title="play the show in this room too"'}>${r.toUpperCase()}</button>`).join('')
+    + (mode ? `<button class="b" data-roomsmode title="COPY: every room runs the look on its own lamps, all on the same beat (live SHOWS and sets copy the music room by place). WHOLE FLAT: one show runs through all rooms that are on, e.g. chases around the flat">${flat ? 'WHOLE FLAT' : 'COPY PER ROOM'}</button>` : '');
+  box.querySelectorAll('[data-room]').forEach(b => b.onclick = () => { const r = b.dataset.room, a = (S[key_] || ['music']).slice(), i = a.indexOf(r);
+    if (i >= 0) a.splice(i, 1); else a.push(r); set([key_], a); });
+  const rm = box.querySelector('[data-roomsmode]'); if (rm) rm.onclick = () => set(['rooms_mode'], flat ? 'COPY' : 'FLAT');
 }
 function renderTop(){
   if (!S) return;

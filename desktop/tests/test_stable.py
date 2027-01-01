@@ -1410,3 +1410,39 @@ def test_what_changes_by_itself_changes_slowly(start, monkeypatch):
     en.fresh()
     en.state["direct"]["assign"] = assign("#0000ff")
     assert red() == 0                                     # picked by hand: at once
+
+
+def test_a_set_plays_in_the_music_room_unless_picked(start):
+    s = start({"mode": "rave", "show_rooms": ["music", "kitchen"]})
+    en = s.ENGINE
+    en.fixtures[:] = [{"id": "m", "room": "music"}, {"id": "k", "room": "kitchen"}]
+    en.all_fixtures = en.fixtures
+    show = lambda: en._show_only(lambda: {f["id"]: (9, 9, 9) for f in en.fixtures}, EVENING)
+    assert "k" in show() and not en.rest_out                          # the live show: kitchen takes part
+    en.set = {"show": object(), "playing": True}
+    show()
+    assert set(en.rest_out) == {"k"}                                  # a set: music room only, by default
+    en.state["set_rooms"] = ["music", "kitchen"]
+    assert show()["k"] == (9, 9, 9) and not en.rest_out
+
+
+def test_lamps_hang_where_setup_says(start):
+    s = start()
+    en = s.ENGINE
+    en.fixtures[:] = [{"id": "a", "name": "window left", "spot": "front"}, {"id": "b", "name": "window right", "spot": "far corner"},
+                      {"id": "c", "name": "wall left"}, {"id": "d", "name": "wall right"}]
+    assert en.lamp_angles() == {"a": 0.0, "b": 75.0, "c": -140.0, "d": 140.0}
+    assert [p for _, _, p in en.set_lamps()] == [0, 1, s.E.DIR.BACK, s.E.DIR.BACK]
+    night = {"format": "strobocop-night", "album": "x", "duration_s": 100, "mixes": [], "beats": [],
+             "sections": [{"start": 0, "end": 100, "label": "groove", "energy": 0.5, "bars": 8}],
+             "tracks": [{"n": 1, "title": "one", "start": 0, "end": 100}],
+             "energy": {"t0": 0, "level": [0.1] * 50 + [0.9] * 50, "low": [0.1] * 50 + [0.9] * 50}}
+    ch = s.choreo.Choreo(night)
+    en.state["mode"] = "rave"
+    en.state["set"] = {"punch": {ch.story_name: 1.0}}                  # no soft glide: read the show as it is
+    en.set = {"choreo": ch, "show": s.albumshow.AlbumScore(ch, [], None), "t": 0.0, "t_at": 0.0, "playing": False, "night": night}
+    far = {}
+    for t in (20.0, 80.0):
+        en.set["t_light"] = t
+        far[t] = max(en._set_show(t, 1.0)["b"])
+    assert far[20.0] == 0 and far[80.0] > 0                           # the corner lamp joins only when the music is big

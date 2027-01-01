@@ -135,8 +135,7 @@ def build(folder, out_root, say=print):
             x = x[:len(x) // (sr // FPS) * (sr // FPS)]       # whole analysis frames: the clock can't drift
             wav.write(x)
             marks = [m for m in mix_marks(folder) if m[0] * sr < len(x) - 10 * sr] if len(files) == 1 else []
-            hop = sr // FPS
-            cuts = [0] + [int(a * FPS) * hop for a, _ in marks[1:]] + [len(x)]
+            cuts = [0] + [int(round(a * sr)) for a, _ in marks[1:]] + [len(x)]
             names = [m[1] for m in marks] or [title_of(p)]
             for name_, a, z in zip(names, cuts, cuts[1:]):
                 parts.append(features(x[a:z].mean(axis=1), sr))

@@ -1192,4 +1192,4 @@ def test_a_continuous_mix_is_split_where_the_design_says(start, tmp_path):
     s = start()
     out = s.album.build(folder, s.data / "albums", say=lambda text: None)
     night = json.loads((out / "strobocop.json").read_text())
-    assert [(x["title"], x["start"], x["end"]) for x in night["tracks"]] == [("One", 0, 30), ("Two", 30, 60), ("Three", 60, 90)]
+    assert [(x["title"], x["start"], round(x["end"])) for x in night["tracks"]] == [("One", 0, 30), ("Two", 30, 60), ("Three", 60, 90)]

@@ -1155,7 +1155,9 @@ def test_an_album_folder_becomes_a_show(start, tmp_path):
             x[a:a + 2000] += 0.7 * np.sin(2 * np.pi * 60 * t[:len(x[a:a + 2000])]) * np.linspace(1, 0, len(x[a:a + 2000]))
         sf.write(folder / (name + ".flac"), np.clip(x + 0.002 * rng.standard_normal(len(x)), -1, 1), sr)
     (folder / "lightshow.json").write_text(json.dumps({"tracks": [
-        {"match": "second", "colours": ["#002000", "#00ff00"], "quiet": "ember", "loud": "ember", "floor": 0.3, "ceil": 1}]}))
+        {"match": "second", "colours": ["#002000", "#00ff00"], "quiet": "ember", "loud": "ember", "floor": 0.3, "ceil": 1},
+        {"match": "last", "colours": ["#ff0000"], "to": ["#0000ff"], "keeper": {"colour": "#ffff00", "level": 0.4},
+         "quiet": "ember", "loud": "ember", "floor": 0.3, "ceil": 1}]}))
     s = start({"mode": "direct"})
     out = s.album.build(folder, s.data / "albums", say=lambda text: None)
     night = next(x for x in s.set_nights() if x["kind"] == "album")
@@ -1171,4 +1173,7 @@ def test_an_album_folder_becomes_a_show(start, tmp_path):
     green = seen[4 * 60]["1"]
     assert green[1][1] > green[1][0] and green[0] > 0.2                           # ... track two in its own colours
     assert all(0 <= lvl <= 1 for f in seen for lvl, _ in f.values()) and sum(any(v[0] > 0.02 for v in f.values()) for f in seen) > 300
+    early, late = seen[4 * 86], seen[4 * 111]                                     # the last track turns from red to blue ...
+    assert early["0"][1][0] > early["0"][1][2] and late["0"][1][2] > late["0"][1][0]
+    assert early["1"][1] == late["1"][1] == (255, 255, 0) and 0.3 < late["1"][0] < 0.42     # ... while the keeper holds
     assert len(show.plan(30, 60, 50, lamps)["rows"]) == 50 and len(show.curve()) == 600 and len(show.strip()) == 3

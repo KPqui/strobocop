@@ -1,8 +1,10 @@
 """ALBUM SHOW, part 2: the light of a whole album, written track by track, timed by what this PC measured (album.py).
 
-lightshow.json in the album folder says, per track: "match" (words of the title), "colours" (dark to bright), "quiet" and
-"loud" (a movement each), "floor" and "ceil" (0..1), "period" (seconds), "spark" (new sounds flicker), "pulse" (breathes
-with the beat). No strobes and no white hits: this is for sitting and listening. Without the file: slow embers in red."""
+lightshow.json in the album folder says, per track: "match" (words of the title), "colours" (dark to bright), "to" (the
+colours it has turned into by the end of the track), "quiet" and "loud" (a movement each), "floor" and "ceil" (0..1),
+"period" (seconds), "spark" (new sounds flicker), "pulse" (breathes with the beat), "keeper" ({"colour", "level"}: the front
+lamp holds this one steady). No strobes and no white hits: this is for sitting and listening. Without the file: slow embers
+in red."""
 
 import math
 import re
@@ -99,6 +101,15 @@ def rise(c):
 MOVES = {f.__name__: f for f in (ember, flames, tide, orbit, heartbeat, answer, bloom, beacon, steps, collapse, rise)}
 
 
+def shade(cols, x):
+    """The colour at x (0 dark end .. 1 bright end) of a palette."""
+    if len(cols) == 1:
+        return cols[0]
+    x = clamp(x) * (len(cols) - 1)
+    k = min(len(cols) - 2, int(x))
+    return setshow._mix(cols[k], cols[k + 1], x - k)
+
+
 def match(design, tracks):
     """One design entry per track: by the words of its title, else by its place in the list, else plain."""
     norm = lambda s: re.sub(r"[^a-z0-9]", "", str(s).lower())
@@ -109,7 +120,11 @@ def match(design, tracks):
         d = next((r for r in rows if norm(r.get("match")) and norm(r.get("match")) in title), None)
         d = d or (rows[k] if k < len(rows) else dict(PLAIN))
         cols = [FXE.hex_rgb(x) for x in d.get("colours", [])] or [FXE.hex_rgb(x) for x in PLAIN["colours"]]
-        out.append(dict(d, rgb=cols, quiet=MOVES.get(d.get("quiet"), ember), loud=MOVES.get(d.get("loud"), tide)))
+        to = [FXE.hex_rgb(x) for x in d.get("to", [])] or cols
+        keep = d.get("keeper")
+        if keep:
+            keep = (FXE.hex_rgb(keep["colour"]), clamp(float(keep.get("level", 0.3))))
+        out.append(dict(d, rgb=cols, to=to, keep=keep, quiet=MOVES.get(d.get("quiet"), ember), loud=MOVES.get(d.get("loud"), tide)))
     return out
 
 
@@ -155,7 +170,7 @@ class AlbumScore(setshow.Score):
         spb = 60 / max(30.0, 100.0 if not beat else 60 / max(0.2, bg["beats"][1] - bg["beats"][0]))
         on = self.onset_at(t)
         who = int(FXE._hash(int(t * 4), 7) * n)
-        cols, out = d["rgb"], {}
+        turn, out = u * u * (3 - 2 * u), {}                       # how far the colours have travelled to "to"
         for fid, _, _ in lamps:
             c = {"t": t, "b": b, "u": u, "per": float(d["period"]), "n": n, "i": circle.index(fid), "far": front.index(fid),
                  "ang": angle[fid], "beat": beat, "p": circle.index(fid) / n}
@@ -167,9 +182,10 @@ class AlbumScore(setshow.Score):
                 lvl *= 1 - k + k * math.exp(-(b % 1.0) * spb / 0.3)
             if d["spark"] and on > 0:
                 lvl += d["spark"] * on * d["ceil"] * (0.8 if c["i"] == who else 0.15)
-            x = clamp(pos + 0.3 * (e - 0.5) + 0.2 * (self._lerp(self.pos, t) - 0.5)) * (len(cols) - 1)
-            k = min(len(cols) - 2, int(x)) if len(cols) > 1 else 0
-            col = setshow._mix(cols[k], cols[k + 1], x - k) if len(cols) > 1 else cols[0]
+            x = pos + 0.3 * (e - 0.5) + 0.2 * (self._lerp(self.pos, t) - 0.5)
+            col = setshow._mix(shade(d["rgb"], x), shade(d["to"], x), turn)
+            if d["keep"] and c["far"] == 0:                       # the keeper: one lamp, its own colour, barely breathing
+                col, lvl = d["keep"][0], d["keep"][1] * (0.85 + 0.15 * noise(t / 3, 99))
             out[fid] = (clamp(lvl), col)
         return out
 

@@ -187,6 +187,28 @@ def _norm(x, lo=5, hi=99):
     return np.clip((x - a) / max(1e-9, b - a), 0, 1)
 
 
+def stops(rms):
+    """[[stopped, sound again]] in seconds: loud music breaking off at once, with nothing after it for most of a second."""
+    db = 20 * np.log10(np.asarray(rms) + 1e-6)
+    out, back, w = [], 3 * FPS, FPS * 3 // 20
+    if len(db) <= back:
+        return out
+    recent = np.lib.stride_tricks.sliding_window_view(db, w).max(axis=1)[:-1]      # loudest of the 0.15 s before
+    for i in np.flatnonzero(db[w:] < recent - 12) + w:
+        if i < back:
+            continue
+        before = float(np.median(db[i - 3 * FPS:i]))           # what had been playing, not one lone hit
+        after = db[i + FPS // 10:i + FPS * 7 // 10].max(initial=-120)
+        if before < -45 or recent[i - w] < before - 6 or after > before - 18:
+            continue
+        heard = np.flatnonzero(db[i + FPS * 7 // 10:i + 6 * FPS] > before - 24)
+        back = i + FPS * 7 // 10 + int(heard[0]) if len(heard) else i + 6 * FPS
+        if not len(heard) and back >= len(db):
+            back = len(db) + 10 * FPS                          # the end: nothing comes back
+        out.append([round(int(i) / FPS, 2), round(int(back) / FPS, 2)])
+    return out
+
+
 def level_of(files):
     """(highest level in the files, where 1.0 is full; places where the file itself is already flat at full level)."""
     import soundfile as sf
@@ -279,13 +301,15 @@ def render(files, out, name, folder, singles, say):
         for s0, s1, lab, e in sections(level[a:z], tr["start"]):
             secs.append({"start": round(s0, 2), "end": round(min(s1, tr["end"]), 2), "label": lab, "energy": round(e, 3),
                          "bars": max(1, int((s1 - s0) / 2.4))})
-    note = []
+    note, cuts_ = [], stops(rms)
+    if cuts_:
+        note.append(f"Found {len(cuts_)} sudden stop{'s' if len(cuts_) > 1 else ''}: the light cuts with the music.")
     if gain != 1.0:
         note.append(f"Your file goes above full level: this copy is {-20 * np.log10(gain):.1f} dB quieter so nothing clips.")
     if flat:
         note.append(f"The file itself is already flat at full level in {flat} places.")
     night = {"format": "strobocop-night", "album": name, "recording": name, "duration_s": round(t / sr, 2), "tracks": tracks,
-             "beats": beats, "sections": secs, "mixes": [], "note": " ".join(note),
+             "beats": beats, "sections": secs, "mixes": [], "note": " ".join(note), "stops": cuts_,
              "energy": {"t0": 0, "level": level.round(3).tolist(), "low": bass.round(3).tolist(), "bright": bright.round(3).tolist()},
              "sync": {"rate_hz": 20, "onset": b64(on20), "low": b64(lo20)}}
     (out / "strobocop.json").write_text(json.dumps(night), encoding="utf-8")

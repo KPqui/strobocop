@@ -156,7 +156,15 @@ class AlbumScore(setshow.Score):
         self.design = match(design, ch.tracks)                    # first: Score already asks for colours
         self.starts = [t["start"] for t in ch.tracks]
         super().__init__(ch, palettes)
+        self.stops = ch.n.get("stops") or []                      # where the music breaks off at once (album.py)
         self.angles = {}                                          # lamp id -> degrees, set by the engine
+
+    def _cut(self, t):
+        """The music broke off at once: so does the light, and it comes back with the sound."""
+        for s, e in self.stops:
+            if s <= t < e + 1.5:
+                return max(0.0, 1 - (t - s) / 0.12) if t < e else (t - e) / 1.5
+        return 1.0
 
     def _ti(self, t):
         return max(0, sum(1 for s in self.starts if s <= t) - 1)
@@ -233,5 +241,6 @@ class AlbumScore(setshow.Score):
             k = clamp(u)
             old = self._track(i - 1, t, b, lamps)
             res = {f: (old[f][0] + (lvl - old[f][0]) * k, setshow._mix(old[f][1], col, k)) for f, (lvl, col) in res.items()}
-        ends = clamp(min(t / 3.0, (self.ch.dur - t) / 8.0))       # out of the dark, back into it
+        gone = bool(self.stops) and self.stops[-1][1] > self.ch.dur      # it ends on a stop: no slow fade ahead of that
+        ends = clamp(min(t / 3.0, 1.0 if gone else (self.ch.dur - t) / 8.0)) * self._cut(t)    # out of the dark, back into it
         return {f: (lvl * ends, tuple(int(x) for x in col)) for f, (lvl, col) in res.items()}

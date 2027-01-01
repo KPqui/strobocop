@@ -1288,6 +1288,35 @@ def test_the_album_light_follows_a_crescendo(start):
     assert lit(12) <= 2 and lit(100) == 5 and lit(185) <= 2 and total(100) > 5 * total(12)
 
 
+def test_the_album_light_cuts_where_the_music_stops_at_once(start):
+    np = pytest.importorskip("numpy")
+    s = start()
+    import album
+    f, db = album.FPS, lambda x: 10 ** (x / 20)
+    loud = np.full(20 * f, db(-12), np.float32)
+    loud[::f // 2] = db(-6)                                              # a beat on top
+    quiet = np.full(4 * f, db(-70), np.float32)
+    fade = np.linspace(db(-12), 0, 8 * f).astype(np.float32)             # a slow ending is no stop
+    sparse = np.tile(np.r_[np.full(f // 5, db(-10)), np.full(f * 4 // 5, db(-70))], 12).astype(np.float32)   # lone hits
+    assert album.stops(fade) == [] and album.stops(np.r_[loud, fade]) == [] and album.stops(sparse) == []
+    got = album.stops(np.r_[loud, quiet, loud])                          # breaks off, 4 s of nothing, on again
+    assert len(got) == 1 and abs(got[0][0] - 20) < 0.1 and abs(got[0][1] - 24) < 0.1
+    got = album.stops(np.r_[loud, quiet[:f]])                            # the album ends on it
+    assert len(got) == 1 and got[0][1] > 21 + 5
+    night = {"format": "strobocop-night", "album": "x", "duration_s": 44, "stops": [[20.0, 24.0]], "mixes": [], "beats": [],
+             "sections": [{"start": 0, "end": 44, "label": "groove", "energy": 0.8, "bars": 8}],
+             "tracks": [{"n": 1, "title": "one", "start": 0, "end": 44}],
+             "energy": {"t0": 0, "level": [0.8] * 44, "low": [0.8] * 44}}
+    sh = s.albumshow.AlbumScore(s.choreo.Choreo(night), [], None)
+    lamps = [(str(i), False, p) for i, p in enumerate((-1, 0, 1))]
+    top = lambda t: max(v[0] for v in sh.render(t, t, 100, lamps).values())
+    assert top(10) > 0.4                                                 # loud all the way through: bright, not dim
+    assert top(19.9) > 0.05 and top(20.2) == top(23.9) == 0.0 and top(30) > 0.05 and 0 < top(24.7) < top(27)
+    night["stops"] = [[40.0, 54.0]]                                      # ends on a stop: full until then, then dark
+    sh = s.albumshow.AlbumScore(s.choreo.Choreo(night), [], None)
+    assert top(39.5) > 0.05 and top(40.5) == top(43) == 0.0
+
+
 def test_live_light_follows_the_long_swell(start, monkeypatch):
     s = start()
     en, now = s.ENGINE, [10.0]
@@ -1306,6 +1335,14 @@ def test_live_light_follows_the_long_swell(start, monkeypatch):
         en.live_db = -20.0 + (k % 7) * 0.3                                 # level music: left alone
         en.audio = {"active": True, "sound_t": now[0], "beat_t": None}
         assert en._long_shape(now[0]) == 1.0
+    t0, got = now[0], []
+    for k in range(40 * 3):                                            # the music breaks off: dim at once, not bright again
+        now[0] = t0 + k / 40
+        en.live_db = -120.0
+        got.append(en._long_shape(now[0]))
+    assert got[40] == got[-1] == 0.12 and got[10] == 1.0
+    en.live_db = -20.0
+    assert en._long_shape(now[0] + 0.1) == 1.0                          # and back with the first sound
 
 
 def test_a_set_shows_crate_boys_track_names(start):

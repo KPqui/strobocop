@@ -26,7 +26,8 @@ Shared notes for anyone working on StroboCop. Decisions with reasons live in dec
 - New ideas go into an existing page, never a new tab.
 - Daily light must be dependable; shows may stay a hobby tool.
 - Fades are smooth, never a visible jump.
-- Every show follows the music's long shape (crescendos, decrescendos, breaks), not only the beat: albums, DJ sets and
+- Every show follows the music's long shape (crescendos, decrescendos, breaks, sudden stops), not only the beat: albums, DJ sets and
+- An effect is there because of what the music does at that very moment, never as a style repeated.
   live music alike.
 - Whatever was picked last wins: a new scene, look, colour or Start clears anything left on (sync check, freeze, held strobe,
   pause light). A new switch that takes over the lamps goes into Engine.fresh() and into test_the_last_choice_wins.

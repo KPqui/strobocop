@@ -76,8 +76,9 @@ def contour(level, low, tracks):
         a, b = int(tr["start"]), min(len(mix), int(math.ceil(tr["end"])))
         seg = _smooth(mix[a:b], 4)
         lo, hi = _pct(seg, 0.03), _pct(seg, 0.97)
+        lo -= max(0.0, 0.12 - (hi - lo)) * (lo + hi) / 2         # a level track sits as high as it is loud: no invented drama
         for i, v in enumerate(seg):
-            out[a + i] = max(0.0, min(1.0, (v - lo) / max(0.12, hi - lo)))            # a level track stays level: no invented drama
+            out[a + i] = max(0.0, min(1.0, (v - lo) / max(0.12, hi - lo)))
     return out
 
 

@@ -2076,14 +2076,21 @@ class Engine:
         db, a = getattr(self, "live_db", None), getattr(self, "audio", None) or {}
         dt = min(0.5, max(0.0, now - getattr(self, "ls_t", now)))
         self.ls_t = now
-        if db is None or not a.get("active") or not a.get("sound_t") or now - a["sound_t"] > 2:
+        if db is None or not a.get("active") or not a.get("sound_t"):
             return 1.0
         slow = getattr(self, "ls", db)
+        if db > slow - 24:
+            self.heard_t = now
+        elif now - getattr(self, "heard_t", now) < 8:      # it broke off at once: so does the light, until it is back
+            return 0.12 if now - self.heard_t > 0.6 else getattr(self, "ls_out", 1.0)
+        if now - a["sound_t"] > 2:
+            return 1.0
         slow += (db - slow) * min(1.0, dt / 4.0)                   # 4 s: a crescendo, not a drum hit
         hi = max(slow, getattr(self, "ls_hi", slow) - dt / 20)     # the range of the last minutes, forgotten slowly
         lo = min(slow, getattr(self, "ls_lo", slow) + dt / 20)
         self.ls, self.ls_hi, self.ls_lo = slow, hi, lo
-        return 1.0 if hi - lo < 6 else 0.55 + 0.45 * (slow - lo) / (hi - lo)
+        self.ls_out = 1.0 if hi - lo < 6 else 0.55 + 0.45 * (slow - lo) / (hi - lo)
+        return self.ls_out
 
     def _live_show(self, b, now, pal, best):
         """Live RAVE with one of the five SET MODE directors: sections from AUTO DJ (no beat = break,

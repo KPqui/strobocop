@@ -42,7 +42,7 @@ if exist "%VENV%" rmdir /s /q "%VENV%"
 echo   Installing the parts STROBOCOP needs...
 "%VENV%\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 (
-  echo   Installing failed. Screenshot this window and send it to Claude.
+  echo   Installing failed. Check the internet connection, then start Strobocop.bat again.
   pause
   exit /b 1
 )

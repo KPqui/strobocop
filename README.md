@@ -8,8 +8,6 @@ No Govee app, no cloud, no account. A PC app plus a phone remote with the same c
   triggered by kick / snare / hat / bar, synced across fixtures serial, parallel, bounce or random,
   with phase spread and stab-to-smooth decay. Executors for hits (white hit, blackout, ...).
 
-Design mockup: https://claude.ai/artifact/EfeLPNRMZ72GEwmJAX3DRK
-
 ## Run it (Windows)
 
 1. Download this repo (green **Code** button > Download ZIP) and unzip it somewhere, e.g. `Documents\Strobocop`.

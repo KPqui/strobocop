@@ -98,7 +98,7 @@ async def main():
     for r in results:
         print(f"  {r['name']:<16} {r['model']}  {r['address']}  works: {', '.join(r['works']) or 'nothing'}")
     if not ok:
-        print("\nNo lamp changed colour. Send this window to Claude; fixtures.json was not changed.")
+        print("\nNo lamp changed colour; fixtures.json was not changed.")
         return
     DATA.mkdir(exist_ok=True)
     fixtures = []
@@ -130,7 +130,7 @@ async def main():
     cfg = {"driver": "govee_ble", "fixtures": fixtures, "groups": groups}
     (DATA / "fixtures.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     print(f"\nSaved {len(fixtures)} lamp(s) to {DATA / 'fixtures.json'}.")
-    print("Start Strobocop.bat again: it now drives the real lamps. Send this window to Claude too.")
+    print("Start Strobocop.bat again: it now drives the real lamps.")
 
 
 if __name__ == "__main__":

@@ -20,6 +20,9 @@ Shared notes for anyone working on StroboCop. Decisions with reasons live in dec
 
 ## Rules
 - Nothing that costs money per use. Local only, no cloud.
+- Keep everything possible off AI services: the app sends nothing to Claude or Anthropic and has no button, hint or feature that
+  asks to paste or send something there. Everything works without Claude. A chat asks for no photos, files or private details unless
+  there is no other way, and says so first. Rather run a check on the home PC than send its data somewhere.
 - New ideas go into an existing page, never a new tab.
 - Daily light must be dependable; shows may stay a hobby tool.
 - Fades are smooth, never a visible jump.

@@ -215,7 +215,7 @@ def load_state():
             ny = base.get("newyear")
             if ny and time.localtime(ny.get("at", 0))[1:3] != (1, 1):      # 0.62 armed it for the next midnight
                 ny["at"] = newyear.next_new_year()
-            if not rv.get("dark_checked"):          # film test: colour black is the darkest that works -> new default
+            if not rv.get("dark_checked"):          # measured on film: colour black is the darkest that works -> new default
                 rv["dark"], rv["dark_checked"] = "BLACK", True
             have = {pp.get("name") for pp in rv.get("palettes", [])}
             for pp in drv["palettes"]:                # new palettes in an update are added at the end (indices stay)
@@ -1031,9 +1031,6 @@ async def ws_handler(request):
                 set_delay(get_delay() + int(m.get("ms", 0)))
                 _dirty["t"] = time.monotonic()
                 await broadcast({"type": "state", "state": ENGINE.state})
-            elif op == "rec_save":                    # SOUND: save the last 30 s heard, for checking the tempo finder
-                sec = AUDIO.save_recent(DATA / "last30s.wav")
-                await ws.send_json({"type": "rec_saved", "seconds": round(sec, 1), "path": str(DATA / "last30s.wav")})
             elif op == "sync":                        # SYNC TOOL on / off
                 if not m.get("on"):
                     end_sync("sync check done")
@@ -1502,9 +1499,6 @@ async def show_loop(app):
             try:
                 if BOARD["has"]:
                     pass
-                elif test and ENGINE.test_kind == "FILM":
-                    h = ENGINE.film_hint
-                    await DRIVER.send(frame, fast=h["fast"], keep_on=h["keep_on"], unlimited=True)
                 else:
                     await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
                                       keep_on=test or (rave and dark != "OFF"), unlimited=test,

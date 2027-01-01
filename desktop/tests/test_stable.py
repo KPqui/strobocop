@@ -1057,7 +1057,7 @@ def test_new_year_preview_and_the_last_pick(start, monkeypatch):
 
 
 def test_a_countdown_armed_for_the_wrong_night_moves_to_new_year(start):
-    s = start({"newyear": {"at": time.time() + 3600 * 5 + 17, "finale": "sky"}})
+    s = start({"newyear": {"at": time.mktime((2027, 6, 15, 0, 0, 17, 0, 0, -1)), "finale": "sky"}})      # any day but 1 January
     assert time.localtime(s.ENGINE.state["newyear"]["at"])[1:5] == (1, 1, 0, 0)
 
 

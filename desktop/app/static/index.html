@@ -712,7 +712,6 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     </div>
     <div class="meter" style="height:22px;position:relative"><i id="meter2"></i><span style="position:absolute;left:25%;top:0;bottom:0;width:2px;background:#FFB000"></span></div>
     <span class="help">Kicks should reach well past the amber line.</span>
-    <div class="row"><button class="b" id="recSave">SAVE LAST 30 S FOR CLAUDE</button><span class="help" id="recInfo">If the tempo is wrong, press this right away: it saves what the input just heard.</span></div>
     <div class="row"><span>Gain</span><b class="ro" id="gainV"></b></div><input type="range" id="gain" min="-20" max="40" step="1">
     <div class="row"><span>Kick sensitivity</span><b class="ro" id="sensV"></b></div><input type="range" id="sens" min="0" max="100">
    </div>
@@ -761,7 +760,6 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <span class="lbl">LAMP TEST · 1 → 8 CHANGES A SECOND, 4 S EACH (TAP AGAIN TO STOP)</span>
     <div class="grid" style="grid-template-columns:1fr 1fr 1fr"><button class="b" id="testCol">RED / BLUE</button><button class="b" id="testHit">WHITE / BLACK</button><button class="b" id="testDip" title="red / blue with a short black moment before every change: does the colour pop in clean?">RED / BLUE + DIP</button></div>
     <div class="ro" id="testNow" style="text-align:center;min-height:22px;font-size:14px"></div>
-    <button class="b" id="testFilm" style="color:#FFB000">FILM TEST · 40 S SCRIPT TO FILM AND SEND TO CLAUDE</button>
     <div class="row"><span>Snappy (faster, less exact when dim)</span><button class="b" id="snappy" style="width:90px">OFF</button></div>
     <span class="lbl">PHONE REMOTE · SCAN WITH YOUR PHONE (SAME WI-FI)</span>
     <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><img id="qr" alt="QR code of the phone link" style="width:150px;height:150px;border-radius:8px;image-rendering:pixelated" onerror="this.style.display='none'">
@@ -777,12 +775,6 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
   <div class="row"><span class="ro" id="wHex">#------</span><span id="wSw" style="width:60px;height:24px;border-radius:4px"></span></div>
 </div>
 
-<div id="filmOv" class="hide" style="position:fixed;inset:0;background:#050607;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px">
-  <div id="filmSec" style="font:900 44px var(--mono);color:#FFB000;text-align:center"></div>
-  <div id="filmBox" style="width:260px;height:260px;border:4px solid #3A4552;background:#000"></div>
-  <div id="filmT" style="font:28px var(--mono);color:#8796A5"></div>
-  <button class="b" id="filmStop">STOP</button>
-</div>
 <script>
 const $ = id => document.getElementById(id);
 let S = null, CFG = null, L = null, sel = 0, ws, lastKicks = null, kickT = null;
@@ -1836,7 +1828,6 @@ function buildStatic(){
   document.querySelectorAll('#views button').forEach(b => b.onclick = () => { if (!unlocked(b.dataset.view)) return; if (VIEW === 'set') send({op:'set_park'}); VIEW = b.dataset.view; localStorage.setItem('sc_view', VIEW); PVkey = ''; render(); });
   document.querySelectorAll('#tapModes button').forEach(b => b.onclick = () => { tapCue = b.dataset.tap === '1'; render(); });
   $('oneBtn').onclick = () => send({op:'one'});
-  $('recSave').onclick = () => { send({op:'rec_save'}); $('recInfo').textContent = 'saving...'; };
   $('syncBtn').onclick = () => send({op:'sync', on: $('syncBox').classList.contains('hide')});
   document.querySelectorAll('[data-syncdiv]').forEach(b => b.onclick = () => send({op:'sync_div', div: +b.dataset.syncdiv}));
   document.querySelectorAll('[data-sync]').forEach(b => b.onclick = () => send({op:'sync_answer', ans: b.dataset.sync}));
@@ -1881,8 +1872,6 @@ function buildStatic(){
   $('testCol').onclick = () => send({op:'hit', name:'TEST COLOUR'});
   $('testDip').onclick = () => send({op:'hit', name:'TEST DIP'});
   $('testHit').onclick = () => send({op:'hit', name:'TEST HIT'});
-  $('testFilm').onclick = () => send({op:'hit', name:'FILM TEST'});
-  $('filmStop').onclick = () => send({op:'hit', name:'FILM TEST'});
   $('bpmMode').onclick = () => set(['rave','bpm_lock'], !S.rave.bpm_lock);
   $('dI').oninput = e => dApply({intensity:+e.target.value});
   [['mPer','period'],['mDep','depth'],['mSpr','spread'],['mRat','ratio'],['mIdx','index'],['mSts','step_s'],['mHit','hits'],['mStp','steps']]
@@ -2206,7 +2195,6 @@ function connect(){
     else if (m.type === 'preview') drawPreview(m);
     else if (m.type === 'vac_plan') drawVac(m);
     else if (m.type === 'sun_curve') { SUNC = m; drawSun($('sunSetup')); drawSun($('sunPlay')); homeSun(); }
-    else if (m.type === 'rec_saved') $('recInfo').textContent = m.seconds ? 'Saved ' + m.seconds + ' s to DATA\\last30s.wav. Tell Claude.' : 'Nothing heard yet: is an input on?';
     else if (m.type === 'frame') {
       homeFrame(m);
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = `radial-gradient(circle, ${c} 0%, ${c}99 30%, ${c}00 70%)`; } }
@@ -2243,11 +2231,7 @@ function connect(){
       const on = Object.values(m.status||{}).filter(s => s.startsWith('online') || s==='sim').length;
       if (m.kicks !== lastKicks) { lastKicks = m.kicks; $('kickLed').style.background = $('kickTop').style.background = '#FF2E88'; $('kickTop').style.boxShadow = '0 0 12px #FF2E88'; clearTimeout(kickT); kickT = setTimeout(() => { $('kickLed').style.background = $('kickTop').style.background = '#1C242C'; $('kickTop').style.boxShadow = ''; }, 110); }
       document.querySelectorAll('[data-ex]').forEach(b => b.classList.toggle('act', (m.execs||[]).includes(b.dataset.ex) || (b.dataset.ex === 'BLACKOUT' && m.blackout)));
-      const film = m.test && m.test.kind === 'FILM';
-      $('filmOv').classList.toggle('hide', !film);
-      if (film) { $('filmSec').textContent = m.test.section; $('filmT').textContent = 'T = ' + m.test.t.toFixed(1) + ' S';
-        const c0 = Object.values(m.rgb)[0]; $('filmBox').style.background = c0; }
-      $('testNow').textContent = film ? '' : m.test ? `NOW ${m.test.rate} CHANGES/S · ${m.test.left} S LEFT · ${m.test.kind === 'HIT' ? 'clean = full white and real black' : m.test.kind === 'DIP' ? 'clean = black, then pure red or pure blue popping in, no purple' : 'clean = pure red and pure blue, no purple'}` : '';
+      $('testNow').textContent = m.test ? `NOW ${m.test.rate} CHANGES/S · ${m.test.left} S LEFT · ${m.test.kind === 'HIT' ? 'clean = full white and real black' : m.test.kind === 'DIP' ? 'clean = black, then pure red or pure blue popping in, no purple' : 'clean = pure red and pure blue, no purple'}` : '';
       for (const [id,ms] of Object.entries(m.lag || {})) { const el = $('st_'+id); if (el) el.title = (el.dataset.s || '') + ' · ' + ms + ' ms'; }
       $('link').textContent = on + '/' + Object.keys(m.status||{}).length;
       $('link').style.color = on === Object.keys(m.status||{}).length ? '#2EE06A' : '#FF3B30';

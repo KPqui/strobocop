@@ -613,12 +613,28 @@ def test_a_lamp_that_changes_by_itself_does_it_softly(tmp_path, monkeypatch, a, 
     hw.gone = {export.lamps(WIZ)[0][1]["mac"]}
     assert asyncio.run(p.soften([(0, b), (1, b)], p.taps))
     levels = [j[p.lamps[0]["mac"]]["dimming"] for _, j in hw.sent]
-    assert 2.5 < hw.t - 1000 < 3.5 and len(levels) == 9 and levels == sorted(levels, reverse=b == player.OFF)
+    assert 4.5 < hw.t - 1000 < 5.5 and len(levels) == 16 and levels == sorted(levels, reverse=b == player.OFF)
     assert sum(p.lamps[1]["mac"] in j for _, j in hw.sent) == 1                                 # the silent one isn't asked again
     p.told, hw.sent, hw.words = {0: (a, 1000)}, [], [None, b"mine"]
     assert not asyncio.run(p.soften([(0, b)], p.taps)) and len(hw.sent) < 3                    # the PC takes the lamps: stop
     p.pc, p.told, hw.sent = None, {0: (a, 1000)}, []
     assert asyncio.run(p.soften([(0, player.SHOTS[0])], p.taps)) and not hw.sent               # TV pictures cut
+
+
+def test_what_the_pc_left_on_the_lamps_is_faded_from(tmp_path, monkeypatch):
+    import asyncio
+    for light in ((70, player.WARM), (30, (255, 0, 96)), (100, (255, 200, 145, 3600)), player.OFF):
+        got = player.shown_as(player.wiz_params({"kind": "wiz"}, light))
+        assert abs(got[0] - light[0]) <= 3 and (not light[0] or max(abs(p - q) for p, q in zip(got[1], light[1])) <= 12), (light, got)
+    p, hw = vacation(tmp_path, monkeypatch, "2000 0 70\n")
+    blue = player.wiz_params({"kind": "wiz"}, (80, (0, 0, 255)))
+
+    async def shines(macs):
+        return {m: blue for m in macs}
+    hw.shines, p.picked = shines, {1}
+    asyncio.run(p.catch_up())
+    assert p.told[0][0][1] == (0, 0, 255) and 1 not in p.told                      # a lamp just tapped keeps no "from"
+    assert player.far_apart(p.told[0][0], (80, (255, 0, 0))) and not player.far_apart((50, player.WARM), (55, player.WARM))
 
 
 def test_vacation_says_when_and_survives_the_pc(tmp_path, monkeypatch):

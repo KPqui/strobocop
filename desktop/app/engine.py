@@ -79,6 +79,7 @@ def default_state():
         "room_level": {},         # per room, %: the slider on a room card, on every lamp of the room, lit or not (Engine._rooms)
         "work": {"ids": [], "level": 100, "kelvin": 3600},   # WORK LIGHT lamps: bright cooler white, out of every show
         "show_rooms": ["music"],
+        "set_rooms": ["music"],   # the rooms a recorded set or album plays in: its own choice, music room only unless picked
         "rooms_mode": "COPY",     # COPY: every room gets the main room's show by place; FLAT: one show over all of them  # rooms the RAVE / SET shows play in (others copy the main room); lamps elsewhere keep DIRECT / SUNDOWN light           # ids of single lamps switched off on the PLAY stage
         "sleep": {
             "auto": False,                          # SUNDOWN ACTIVE: takes over the lamps every evening
@@ -453,7 +454,7 @@ class Engine:
         self.work_full = set()
         self.groups = groups                           # {"A": {"fixtures": [...]}, ...}
         self.state = state or default_state()
-        self.t0 = time.monotonic()
+        self.t0 = time.perf_counter()
         self.step = -1
         self.flash_until = 0.0
         self.beat = 0.0                                # beat clock: beats since start, runs smoothly at the BPM
@@ -471,7 +472,7 @@ class Engine:
     # ---- inputs -------------------------------------------------------------
     def beat_now(self, now=None):
         """Advance the beat clock to now. Tempo changes never make it jump."""
-        now = now or time.monotonic()
+        now = now or time.perf_counter()
         bpm = max(30.0, float(self.state["rave"]["bpm"]))
         self.beat += (now - self.beat_t) * bpm / 60
         self.beat_t = now
@@ -484,7 +485,7 @@ class Engine:
         if self.set_playing():
             return                                    # SET MODE: the recording's beat grid is the clock
         prev = getattr(self, "kick_t", None)
-        self.kick_t = when or time.monotonic()
+        self.kick_t = when or time.perf_counter()
         if prev and self.kick_t - prev < 2.2 * 60 / max(60.0, float(self.state["rave"]["bpm"])):
             self.kick2_t = self.kick_t                # two kicks in a row = a real beat (not one stray bass hit)
             self.kick2_first = prev                   # ...and the first of them is where it started
@@ -528,7 +529,7 @@ class Engine:
         """TAP = 'this is beat one'. Tapping several times also sets the tempo (and switches to MANUAL).
         Taps may come on every beat, every 2 beats or on every 1 (every bar): the tempo is read from the steps
         between them (the one that fits 90-180 BPM nearest the current tempo). A tap far off the others starts over."""
-        now = time.monotonic()
+        now = time.perf_counter()
         taps = [t for t in self.taps if now - t < 9.0]
         if len(taps) >= 2:
             iv = [b - a for a, b in zip(taps, taps[1:])]
@@ -553,7 +554,7 @@ class Engine:
 
     def bed_now(self, minutes=None):
         mins = minutes or self.state["sleep"].get("fade_min", 25)
-        self.fade = (time.monotonic(), mins * 60, dict(self.last))
+        self.fade = (time.perf_counter(), mins * 60, dict(self.last))
 
     def bed_shift(self, minutes=0, reset=False):
         """LATER / EARLIER TONIGHT: move tonight's bedtime by minutes (or back to the usual one). The curve from now
@@ -591,14 +592,14 @@ class Engine:
     TEST_RATES = [1, 2, 3, 4, 6, 8]          # changes per second, 4 s each
 
     def testing(self):
-        return time.monotonic() < getattr(self, "test_until", 0)
+        return time.perf_counter() < getattr(self, "test_until", 0)
 
     def test_info(self):
         if not self.testing():
             return None
-        el = time.monotonic() - self.test_t0
+        el = time.perf_counter() - self.test_t0
         return {"rate": self.TEST_RATES[min(len(self.TEST_RATES) - 1, int(el // 4))], "kind": self.test_kind,
-                "left": int(self.test_until - time.monotonic()) + 1}
+                "left": int(self.test_until - time.perf_counter()) + 1}
 
     # measured 2026-12-06 with LAMP TEST: every Govee bulb crossfades colour changes over ~1 s;
     # on/off hits: the E14 (H600C) stays clean up to 8 a second, the E27 (H6008) only 1 a second
@@ -626,7 +627,7 @@ class Engine:
             if self.testing():
                 self.test_until = 0                 # pressing again stops it
             else:
-                self.test_t0 = time.monotonic()
+                self.test_t0 = time.perf_counter()
                 self.test_kind = {"TEST HIT": "HIT", "TEST DIP": "DIP"}.get(name, "COLOUR")
                 self.test_until = self.test_t0 + 4 * len(self.TEST_RATES)
         elif name == "STAB":
@@ -656,7 +657,7 @@ class Engine:
         elif name == "FREEZE":
             self.frozen = None if self.frozen else dict(self.last)
         if name == "WHITE HIT":
-            self.flash_until = time.monotonic() + 0.12
+            self.flash_until = time.perf_counter() + 0.12
         elif name == "BLACKOUT":
             self.state["blackout"] = not self.state["blackout"]
 
@@ -672,7 +673,7 @@ class Engine:
         onto the presses; that correction stays until the tempo changes. A press that disagrees with the
         earlier ones (you corrected yourself) starts a new series instead of being averaged with them.
         After a press the automatic phrase finder leaves the 1 alone for 32 bars."""
-        when = when or time.monotonic()
+        when = when or time.perf_counter()
         spb = 60 / max(30.0, float(self.state["rave"]["bpm"]))
         taps = [t for t in getattr(self, "one_taps", []) if when - t < 4.5 * 4 * spb]
         # keep only earlier presses that sit on the same beat position as this one (within 1/4 beat)
@@ -785,7 +786,7 @@ class Engine:
         if self.beat_now() < getattr(self, "one_hold", -1e9):
             return False
         self.beat += d
-        self.one_moved = (time.monotonic(), d)
+        self.one_moved = (time.perf_counter(), d)
 
     def _fire_drop(self, at):
         self.drop_at = None
@@ -864,11 +865,12 @@ class Engine:
         self.rest_out = None
         ids = self.show_ids()
         allf = self.all_fixtures
-        on_rooms = set(self.state.get("show_rooms") or []) | {(f.get("room") or self.MAIN_ROOM) for f in allf if f["id"] in ids}
         flat = self.state.get("rooms_mode") == "FLAT"  # WHOLE FLAT: one show over every lamp of the rooms that are on
         st = getattr(self, "set", None)
-        choreo = self.state["rave"].get("show") in DIR.DIRECTORS or self.set_playing() or bool(
-            st and st.get("show") and not st.get("parked"))
+        in_set = self.set_playing() or bool(st and st.get("show") and not st.get("parked"))
+        choreo = in_set or self.state["rave"].get("show") in DIR.DIRECTORS
+        on_rooms = set(self.state.get("set_rooms" if in_set else "show_rooms") or []) | {
+            (f.get("room") or self.MAIN_ROOM) for f in allf if f["id"] in ids}
         if flat or not choreo:
             ids = {f["id"] for f in allf if (f.get("room") or self.MAIN_ROOM) in on_rooms}
         self.per_room = not flat and not choreo
@@ -925,7 +927,28 @@ class Engine:
     def waiting(self):
         return getattr(self, "hold", None) is not None and self.state.get("mode") == getattr(self, "hold_mode", None)
 
+    MELT_S = 5.0          # every change of light that nobody asked for takes this long
+
+    def melt(self, secs=MELT_S):
+        """Something changed the light by itself (a fallback, a timer that ran out, the calm look once the beat is gone):
+        it glides there from what the lamps show now."""
+        if getattr(self, "shown", None):
+            self.melting = (time.perf_counter(), secs, self.shown)
+
     def frame(self, now_clock=None):
+        out = self._output(now_clock)
+        m = getattr(self, "melting", None)
+        if m:
+            k = (time.perf_counter() - m[0]) / m[1]
+            if k >= 1 or self.testing() or self.state["blackout"]:
+                self.melting = None
+            else:
+                k = k * k * (3 - 2 * k)
+                out = {i: tuple(a + (b - a) * k for a, b in zip(m[2].get(i, v), v)) for i, v in out.items()}
+        self.shown = out
+        return out
+
+    def _output(self, now_clock=None):
         """Return {fixture_id: (r, g, b)} for this instant, master, blackout and each lamp's LEVEL applied.
         LEVEL (fixture "trim", %) tones down a lamp that looks brighter in the room than the others (e.g. an
         open lamp on the wall). It scales every mode, but not the lamp tests (they measure the lamp itself)."""
@@ -995,7 +1018,7 @@ class Engine:
         lv = self.state.get("room_level") or {}
         if not lv:
             return out
-        now, q = time.monotonic(), getattr(self, "quick", {})
+        now, q = time.perf_counter(), getattr(self, "quick", {})
         floor = self.MASTER_FLOOR if self.floored() else 1
         out = dict(out)
         for f in self.fixtures:
@@ -1060,7 +1083,7 @@ class Engine:
         kk = float(ws.get("kelvin", 3600))
         u = max(0.0, min(1.0, (kk - 2700) / 2800))          # 2700 K .. 5500 K
         self.WORK_RGB = (255, round(170 + 60 * u), round(100 + 120 * u))
-        now = time.monotonic()
+        now = time.perf_counter()
         dt = min(0.25, max(0.0, now - getattr(self, "wk_t", now)))
         self.wk_t = now
         env = self.wk_env = getattr(self, "wk_env", {})
@@ -1083,7 +1106,7 @@ class Engine:
         """ON/OFF: all lamps (state power) or single ones (state lamp_off) fade out in 1.5 s and in again in 1 s.
         Lamps that have faded out completely are reported in self.off_ids, so the driver really switches them off."""
         s = self.state
-        now = time.monotonic()
+        now = time.perf_counter()
         dt = min(0.25, max(0.0, now - getattr(self, "pw_t", now)))
         self.pw_t = now
         env = self.pw_env = getattr(self, "pw_env", {})
@@ -1098,16 +1121,17 @@ class Engine:
             if e <= 0.0:
                 self.off_ids.add(fid)
             res[fid] = v if e >= 1.0 else tuple(x * e * e for x in v)
-        dark = set(getattr(self, "follow_dark", ())) - getattr(self, "held", set())     # LIGHT FOLLOWS ME: rooms nobody is in, 3 s out, 2 s in
+        dark = set(getattr(self, "follow_dark", ())) - getattr(self, "held", set())     # LIGHT FOLLOWS ME: rooms nobody is in, slowly out and in
         env = self.fw_env = getattr(self, "fw_env", {})
         if dark or env:
             for f in self.fixtures:
                 i = f["id"]
                 e = env.get(i, 1.0)
-                e = max(0.0, e - dt / 3) if (f.get("room") or "music") in dark else min(1.0, e + dt / 2)
+                away = (f.get("room") or "music") in dark
+                e = max(0.0, e - dt / self.MELT_S) if away else min(1.0, e + dt / self.MELT_S)
                 env[i] = e
                 if i in res and e < 1:
-                    res[i] = tuple(x * e * e for x in res[i])
+                    res[i] = tuple(x * (e * e if away else e) for x in res[i])     # coming back: light to walk by at once
                     if not e:
                         self.off_ids.add(i)
             if not dark and all(e >= 1 for e in env.values()):
@@ -1141,7 +1165,7 @@ class Engine:
         keep = {k: s.get(k) for k in ("power", "blackout", "lamp_off")}
         keep["work"] = dict(s.get("work") or {})
         self.make_lightable()
-        self.vac_prev = {"t0": time.monotonic(), "day": datetime.date.today() + datetime.timedelta(days=self.vac_day), "keep": keep}
+        self.vac_prev = {"t0": time.perf_counter(), "day": datetime.date.today() + datetime.timedelta(days=self.vac_day), "keep": keep}
 
     def _vacation(self):
         """The VACATION frame (or its preview), None if neither runs."""
@@ -1149,7 +1173,7 @@ class Engine:
         sun = lambda lt: sunset_hour(sl["lat"], sl["lon"], lt)
         p = self.vac_prev
         if p:
-            k = (time.monotonic() - p["t0"]) / self.PREVIEW_S
+            k = (time.perf_counter() - p["t0"]) / self.PREVIEW_S
             if 0 <= k < 1:
                 a, b = VAC.evening(p["day"], self.all_fixtures, vc, sun)
                 a, b = a - 0.15, b + 0.15
@@ -1157,6 +1181,7 @@ class Engine:
                 p["clock"] = now
                 return VAC.frame(self.all_fixtures, vc, sun, now)
             self.vac_prev = None
+            self.melt()
             if not vc.get("on"):
                 self.state.update(p["keep"])           # lamps that were off before go off again
             self.rot_changed = True                    # tells the pages
@@ -1178,7 +1203,7 @@ class Engine:
         """QUICK LIGHT: these lamps show a preset for secs, over everything else (power off, SUNDOWN asleep,
         shows), then fade back to what they would do anyway. Tapping again restarts the time."""
         rgb = self.QUICK.get(what, self.QUICK["glow"])
-        now = time.monotonic()
+        now = time.perf_counter()
         q = self.quick = getattr(self, "quick", {})
         for fid in ids:
             old = q.get(fid)
@@ -1204,27 +1229,27 @@ class Engine:
             self.quick[i]["rgb"] = rgb
 
     def quick_off(self, ids=None):
-        now = time.monotonic()
+        now = time.perf_counter()
         for fid, e in getattr(self, "quick", {}).items():
             if ids is None or fid in ids:
                 e["until"] = min(e["until"], now)
 
     def quick_left(self):
-        now = time.monotonic()
+        now = time.perf_counter()
         return {fid: round(e["until"] - now) for fid, e in getattr(self, "quick", {}).items() if e["until"] > now}
 
     def _quick(self, out):
         q = getattr(self, "quick", None)
         if not q:
             return out
-        now = time.monotonic()
+        now = time.perf_counter()
         out = dict(out)
         for fid, e in list(q.items()):
             if fid not in out:
                 continue
             k = min(1.0, (now - e["t0"]) / 0.8)             # fade in 0.8 s
             if now > e["until"]:
-                k = min(k, 1.0 - (now - e["until"]) / 4.0)  # fade back over 4 s
+                k = min(k, 1.0 - (now - e["until"]) / self.MELT_S)  # its time is up: slowly back
             if k <= 0:
                 del q[fid]
                 continue
@@ -1250,7 +1275,7 @@ class Engine:
                 rooms.append(r)
         spots = self.cosy_spots() if rooms else []
         spots = [x for x in spots if not set(x[0]) & getattr(self, "held", set())] or spots     # not the room left in peace
-        self.house = {"kind": kind, "t0": time.monotonic(), "len": self.HOUSE[kind],
+        self.house = {"kind": kind, "t0": time.perf_counter(), "len": self.HOUSE[kind],
                       "winner": random.choice(spots) if spots else None, "done": False}
 
     # COSY SPOTS: (room, words in the lamp's name, what the page says). A spot counts when one of its lamps exists.
@@ -1276,7 +1301,7 @@ class Engine:
         """(seconds from midnight, finale) while the countdown or its preview plays, else None."""
         p = getattr(self, "ny_preview", None)
         if p:
-            x = newyear.preview_x(time.monotonic() - p["t0"], p["finale"])
+            x = newyear.preview_x(time.perf_counter() - p["t0"], p["finale"])
             if x is not None:
                 return x, p["finale"]
             self.ny_preview = None
@@ -1297,7 +1322,7 @@ class Engine:
         if now is None:
             return out
         x, finale = now
-        flick = {i for i, e in getattr(self, "quick", {}).items() if e["what"] == "flick" and e["until"] > time.monotonic()}
+        flick = {i for i, e in getattr(self, "quick", {}).items() if e["what"] == "flick" and e["until"] > time.perf_counter()}
         flick |= getattr(self, "held", set())              # a room with its own light stays calm
         ids = [f["id"] for f in self.fixtures if f["id"] in out and f["id"] not in flick]     # a wall switch still works
         if getattr(self, "ny_preview", None):
@@ -1319,7 +1344,7 @@ class Engine:
         h = getattr(self, "house", None)
         if not h:
             return out
-        now = time.monotonic()
+        now = time.perf_counter()
         t, ln = now - h["t0"], h["len"]
         ids = [f["id"] for f in self.fixtures if f["id"] in out and f["id"] not in getattr(self, "held", ())]
         n = len(ids)
@@ -1377,11 +1402,11 @@ class Engine:
         s = self.state
         if s["blackout"]:
             return {f["id"]: (0, 0, 0) for f in self.fixtures}
-        if time.monotonic() < self.flash_until:
+        if time.perf_counter() < self.flash_until:
             return {f["id"]: (255, 255, 255) for f in self.fixtures}
         if self.testing():                     # steps 1..8 changes a second: shows where each lamp stops keeping up
             ti = self.test_info()
-            ph = (time.monotonic() - self.test_t0) * ti["rate"]
+            ph = (time.perf_counter() - self.test_t0) * ti["rate"]
             flip = int(ph) % 2
             if self.test_kind == "DIP" and (ph % 1) / ti["rate"] < 0.12:
                 c = (0, 0, 0)                  # DIP: 120 ms black before every colour change (hides the bulb's fade?)
@@ -1392,7 +1417,7 @@ class Engine:
             return {f["id"]: c for f in self.fixtures}
         if self.fade:
             t0, dur, start = self.fade
-            u = (time.monotonic() - t0) / dur
+            u = (time.perf_counter() - t0) / dur
             if u >= 1:
                 self.fade = None
                 s["sleep"]["asleep"] = True       # stays off until the next day, then the program resumes
@@ -1445,7 +1470,7 @@ class Engine:
         SET MODE and the live SHOWS have their own PUNCH/FLOW."""
         rv = self.state["rave"]
         p = float(rv.get("look_punch", 1.0))
-        now = time.monotonic()
+        now = time.perf_counter()
         dt = min(0.2, max(0.0, now - getattr(self, "flow_t", now)))
         self.flow_t = now
         prev = self.flow_prev = getattr(self, "flow_prev", {})
@@ -1465,7 +1490,7 @@ class Engine:
         cfg = self.state["rave"].get("psy") or {}
         if not cfg.get("on"):
             return out
-        now = time.monotonic()
+        now = time.perf_counter()
         dt = now - getattr(self, "psy_t", now)
         self.psy_t = now
         b = getattr(self, "psy_b", 0.0)
@@ -1599,7 +1624,7 @@ class Engine:
             per = max(0.1, beat * float(mo.get("period_beats", 16)))
             step_len = max(0.05, beat * float(mo.get("step_beats", 1)))
         else:
-            t = time.monotonic() - self.t0
+            t = time.perf_counter() - self.t0
             per = max(1.0, float(mo.get("period", 20)))
             step_len = max(0.2, float(mo.get("step_s", 1.0)))
         depth, spread = mo.get("depth", 40) / 100, math.radians(mo.get("spread", 90))
@@ -1676,7 +1701,7 @@ class Engine:
         col = lane_value(L["colour"], h) / 100
         tint = hex_rgb(mo["tint"])
         ids = self.groups.get(mo["group"], {}).get("fixtures", [f["id"] for f in self.fixtures])
-        t = time.monotonic() - self.t0
+        t = time.perf_counter() - self.t0
         out = {}
         for i, f in enumerate(self.fixtures):
             if f["id"] not in ids:
@@ -1848,6 +1873,7 @@ class Engine:
             self.auto_state = ""
         ambient = getattr(self, "ambient_from", None) is not None
         if not ambient and quiet < bar and nobeat > max(1, au.get("ambient_bars", 4)) * bar:
+            self.melt()
             self._ambient(True)
         elif ambient and drop:
             self._ambient(False)
@@ -1873,6 +1899,7 @@ class Engine:
     def fresh(self):
         """Somebody picked something new: nothing left on from before keeps hold of the lamps (a sync check, FREEZE, a held
         STROBE or BUILD, a lamp test, the pause light). Whatever was picked last wins."""
+        self.melting = None
         self.sync_on, self.sync_back = False, None
         self.frozen, self.drop_at, self.test_until = None, None, 0
         self.exec.clear()
@@ -1885,7 +1912,7 @@ class Engine:
         """GO: leave INTERMISSION; the show fades back in over 4 bars from the next kick on."""
         if getattr(self, "intermission", False):
             self.intermission = False
-            self.im_out_t = time.monotonic()
+            self.im_out_t = time.perf_counter()
             self.auto_g = 0.0                              # _auto fades it in over 4 bars
             if getattr(self, "ambient_from", None):
                 self._ambient(False)
@@ -1894,7 +1921,7 @@ class Engine:
         """Low house lights: each lamp a slow, barely moving glow (about 12 %) in the deep colours of the palette.
         No pulses, no colour jumps: periods of 40-90 s. Fades in over 8 s from whatever was playing, and back out
         over 4 s after GO."""
-        now = time.monotonic()
+        now = time.perf_counter()
         on = getattr(self, "intermission", False)
         if on:
             k = min(1.0, (now - getattr(self, "im_t", now)) / 8.0)
@@ -2041,6 +2068,10 @@ class Engine:
         st["cue_t"] = tl
         return b, ch.level_at(tl)
 
+    # where a lamp hangs, seen from the listener, when its name doesn't say it right (SETUP): (place, degrees)
+    SPOTS = {"front": (0, 0.0), "front left": (-1, -40.0), "front right": (1, 40.0), "behind left": (DIR.BACK, -140.0),
+             "behind": (DIR.BACK, 180.0), "behind right": (DIR.BACK, 140.0), "far corner": (1, 75.0)}
+
     def set_lamps(self, fixtures=None):
         """[(id, fast, place)] for the light score: place -1 left, 0 middle, 1 right, DIR.BACK = behind the listener."""
         fixtures = self.fixtures if fixtures is None else fixtures
@@ -2048,6 +2079,9 @@ class Engine:
         lamps = []
         for i, f in enumerate(fixtures):
             nm = (f.get("name", "") + " " + f.get("id", "")).lower()
+            if f.get("spot") in self.SPOTS:
+                lamps.append((f["id"], self.lamp_grid(f, rv["bpm"]) <= 0.25, self.SPOTS[f["spot"]][0]))
+                continue
             front = [g for g in fixtures if not DIR.is_back(g.get("name", "") + " " + g.get("id", ""))]
             k = front.index(f) if f in front else 0
             nf = len(front)
@@ -2068,7 +2102,24 @@ class Engine:
             for fid, _, place in self.set_lamps(fx):
                 nm = names[fid]
                 out[fid] = 40.0 * place if place != DIR.BACK else -140.0 if "left" in nm else 140.0 if "right" in nm else 180.0
+            for f in fx:
+                if f.get("spot") in self.SPOTS:
+                    deg = self.SPOTS[f["spot"]][1]
+                    out[f["id"]] = -deg if f["spot"] == "far corner" and "left" in names[f["id"]] else deg
         return out
+
+    def to_next_line(self):
+        """Seconds until the running show's next 16th note (where its hits sit), None without one: the send loop draws a
+        frame right then, so a hit leaves on the beat instead of up to one frame after it."""
+        if self.state.get("mode") != "rave" or self.frozen:
+            return None
+        now, rv = time.perf_counter(), self.state["rave"]
+        if self.set_playing():
+            b, bpm, _ = self.set["choreo"].beat_at(self.set_pos(now) + rv.get("latency_set", 120) / 1000)
+        else:
+            bpm = float(rv["bpm"])
+            b = self.beat_now(now) + rv.get("latency", 60) / 1000 * bpm / 60
+        return (math.floor(b * 4 + 1e-4) + 1 - b * 4) * 15 / max(30.0, bpm)
 
     def _long_shape(self, now):
         """The music's long shape as it plays: 0.55 in its quiet stretches .. 1 at the top of a crescendo. 1 without live
@@ -2168,11 +2219,22 @@ class Engine:
         # A one-pole glide arrives about tau late, so the score is drawn tau ahead: the glide lands on the beat.
         tau = 0.35 * (1 - punch) ** 1.5
         lead = tau if tau > 0.01 else 0.0
-        res = st["show"].render(st["t_light"] + lead, b + lead * rv["bpm"] / 60, rv["bpm"], lamps,
+        # a lamp off in a far corner only adds the room, not the show: it stays out and joins at the big moments
+        far = {f["id"] for f in self.fixtures if f.get("spot") == "far corner"}
+        near = [x for x in lamps if x[0] not in far] or lamps
+        res = st["show"].render(st["t_light"] + lead, b + lead * rv["bpm"] / 60, rv["bpm"], near,
                                 flicker=bool(self.state.get("set", {}).get("flicker")), punch=punch)
+        if len(near) < len(lamps):
+            shape = getattr(st["show"], "shape", None)
+            rise = st["show"]._lerp(shape, st["t_light"]) if shape else 0.0
+            k = max(0.0, min(1.0, (rise - 0.65) / 0.3))
+            lvl, col = res[min(near, key=lambda x: abs(x[2]))[0]]                 # what the front lamp shows
+            for fid, _, _ in lamps:
+                if fid in far:
+                    res[fid] = (lvl * 0.7 * k * k * (3 - 2 * k), col)
         hit = st["show"].render(st["t_light"], b, rv["bpm"], lamps, flicker=bool(self.state.get("set", {}).get("flicker")),
                                 punch=punch) if lead else res       # hits are not smoothed, so they use the real time
-        now = time.monotonic()
+        now = time.perf_counter()
         fl = st.setdefault("flow", {})
         dt = now - st.get("flow_t", now)
         st["flow_t"] = now
@@ -2224,7 +2286,7 @@ class Engine:
 
     def _rave(self):
         rv = self.state["rave"]
-        now = time.monotonic()
+        now = time.perf_counter()
         if self.set_playing() or (getattr(self, "set", None) and self.set.get("show") and not self.set.get("parked")):
             # a loaded set keeps the lamps even while paused (it sinks into its pause light): before, a pause
             # handed the lamps back to the normal RAVE looks, which kept going wild

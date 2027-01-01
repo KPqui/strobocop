@@ -209,6 +209,44 @@ class Hardware:
                     pass
         return False
 
+    async def shines(self, macs):
+        """What these lamps show right now: {mac: their answer to getPilot}, for those that answer within half a second."""
+        out = {}
+        if not await self.wifi():
+            return out
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.setblocking(False)
+            try:
+                s.setsockopt(socket.SOL_SOCKET, 0x20, 1)      # SO_BROADCAST
+            except OSError:
+                pass
+            s.bind(("0.0.0.0", 0))
+            for ip in ["255.255.255.255"] + [self.wiz_ip[m] for m in macs if m in self.wiz_ip]:
+                try:
+                    s.sendto(b'{"method":"getPilot","params":{}}', (ip, 38899))
+                except OSError:
+                    pass
+            for _ in range(25):
+                await asyncio.sleep_ms(20)
+                while True:
+                    try:
+                        data = s.recvfrom(1024)[0]
+                    except OSError:
+                        break
+                    try:
+                        p = json.loads(data)["result"]
+                        if p["mac"].lower() in macs:
+                            out[p["mac"].lower()] = p
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        pass
+                if len(out) == len(macs):
+                    break
+            return out
+        finally:
+            s.close()
+
     async def wiz(self, jobs):
         """All WiZ lamps in one go: jobs = {mac: params}, returns the macs that answered. Lamps are found by their mac
         with one broadcast for all of them; a lamp that stays silent is asked again, then searched again."""

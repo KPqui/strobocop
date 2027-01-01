@@ -25,7 +25,10 @@ Shared notes for anyone working on StroboCop. Decisions with reasons live in dec
   there is no other way, and says so first. Rather run a check on the home PC than send its data somewhere.
 - New ideas go into an existing page, never a new tab.
 - Daily light must be dependable; shows may stay a hobby tool.
-- Fades are smooth, never a visible jump.
+- Fades are smooth, never a visible jump. A change nobody asked for (a fallback, a timer running out, the source
+  changing) takes about 5 seconds; a pick by hand is there at once.
+- A recorded set or album plays in the music room unless more rooms are picked for it. Where a lamp hangs (SETUP, HANGS)
+  beats what its name says; a far-corner lamp stays out of sets and joins at the big moments.
 - Every show follows the music's long shape (crescendos, decrescendos, breaks, sudden stops), not only the beat: albums, DJ sets and
   live music alike.
 - An effect is there because of what the music does at that very moment, never as a style repeated.
@@ -81,7 +84,7 @@ Goal: from the wall switches alone, always get a normal warm light, and give the
 - Can fail: a lamp needs a few seconds to report back, so flips must not be too quick; a power cut must not count.
 - First step: measure on one lamp how fast it reports, then fix the timing.
 
-## Sync (plan and state, 0.70)
+## Sync (plan and state; 3 is in 0.70, the rest 0.71)
 Goal: everything meant to happen together reaches every lamp in the same moment, and on the beat.
 Found by measurement (simulated lamps and test tracks, not yet real ones):
 1. Each lamp had its own 6-per-second timer, so a soft hit reached lamps up to 0.1 s apart. Fix: one clock for all lamps;
@@ -92,6 +95,8 @@ Found by measurement (simulated lamps and test tracks, not yet real ones):
 4. Busy bass and broken beats could put the beat off. Fix: lean on the loud bass hits for tempo and position.
 5. The PC's clock and waits step in 15 ms on Windows, and a slow phone page could stall the lamps. Fix: finer clock and
    waits, frames on the beat lines, the pages never hold up the lamps.
+6. The SOFT KICK look let the front lamps go an eighth of a second before the back: too short to read as a wave, it
+   looked late. Fix: together. (Looks that clearly alternate or sweep stay.)
 Still open (needs the real room): a lamp that reacts late by itself (Wi-Fi or bulb type). SETUP shows each lamp's Wi-Fi
 signal and answer time; the WHITE / BLACK lamp test shows who lags; the delay field evens it out.
 
@@ -106,7 +111,7 @@ Can fail: Bluetooth range (one board may not reach every room), memory of small 
 ## Light follows me (experiment on PLAY since 0.57, tried on simulated people only)
 Goal: rooms nobody is in go dark, the room somebody walks into gets the light of whatever is on. No app needed to switch lamps.
 How: motion_live.py on the PC hears what the lamps notice (SpaceSense, switched on per room in the WiZ app), device/motion.py decides.
-A room goes dark (3 s) when somebody turned up in another room since, or after an hour without movement; back in 2 s.
+A room goes dark (over 5 s) when somebody turned up in another room since, or after an hour without movement; back in 5 s.
 Never in the dark by mistake: a room that has not noticed anybody yet keeps its normal light, so the corridor (one lamp, no sensing) stays
 lit. Vacation, tests and the board's evenings are left alone. Off after a restart. Who was where is kept in memory only.
 Known limits: with two people, somebody who sits very still can end up in the dark while the other one moves about (10 to 25 % of the time in

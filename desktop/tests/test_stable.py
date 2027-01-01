@@ -112,7 +112,7 @@ def test_preview_runs_and_gives_everything_back(start):
     s.ENGINE.vac_preview()
     lit = 0
     for k in range(60):
-        s.ENGINE.vac_prev["t0"] = time.monotonic() - 1.4 * k
+        s.ENGINE.vac_prev["t0"] = time.perf_counter() - 1.4 * k
         lit += any(max(c) > 20 for c in s.ENGINE._vacation().values())
     assert lit > 40
     s.ENGINE.vac_prev["t0"] = -1e9
@@ -129,7 +129,7 @@ def break_and_wait(s, monkeypatch):
     monkeypatch.setattr(s.time, "localtime", lambda *a: evening if not a else time.gmtime(*a))
     s.ENGINE.frame = lambda *a: 1 / 0
     first = s.safe_frame()
-    s.SAFE["since"] -= s.SAFE_S + 1
+    s.SAFE["since"] -= s.SAFE_S + 1 + s.ENGINE.MELT_S       # held, then glided over
     return first, s.safe_frame()
 
 
@@ -269,12 +269,12 @@ def setup_mode(s, mode):
         if mode == "hold":
             e.hold_mode, e.hold = "rave", {f["id"]: (200, 100, 50) for f in e.fixtures}
         if mode == "white hit":
-            e.flash_until = time.monotonic() + 100
+            e.flash_until = time.perf_counter() + 100
     elif mode == "work light":
         st["mode"], st["work"]["ids"] = "mood", [f["id"] for f in e.fixtures]
         e.wk_env = {f["id"]: 1.0 for f in e.fixtures}
     elif mode == "sleep fade":
-        e.fade = (time.monotonic(), 1000, {f["id"]: (200, 100, 50) for f in e.fixtures})
+        e.fade = (time.perf_counter(), 1000, {f["id"]: (200, 100, 50) for f in e.fixtures})
     elif mode == "quick light":
         st["mode"] = "mood"
         e.quick_on([f["id"] for f in e.fixtures], "light", 600)
@@ -289,7 +289,7 @@ def setup_mode(s, mode):
         st["mode"] = "rave"
         ch = s.choreo.Choreo.__new__(s.choreo.Choreo)
         ch.story_name = "NIGHT DRIVE"
-        e.set = {"choreo": ch, "show": Show(), "t": 1.0, "t_at": time.monotonic(), "playing": True, "night": {"id": "x"}, "t_light": 1.0}
+        e.set = {"choreo": ch, "show": Show(), "t": 1.0, "t_at": time.perf_counter(), "playing": True, "night": {"id": "x"}, "t_light": 1.0}
         e._set_mode = lambda now: (1.0, 1.0)
 
 
@@ -297,8 +297,8 @@ def setup_mode(s, mode):
                                   "quick light", "set"])
 def test_master_dims_every_mode(start, monkeypatch, mode):
     s = start()
-    now = time.monotonic()
-    monkeypatch.setattr(s.time, "monotonic", lambda: now)
+    now = time.perf_counter()
+    monkeypatch.setattr(s.time, "perf_counter", lambda: now)
     setup_mode(s, mode)
     res = {}
     for m in (100, 50, 10):
@@ -376,7 +376,7 @@ def test_phones_open_the_page_that_works_without_the_pc(start):
             return ex.location
     k = "k=" + server.KEY
     assert opens(k) == 200 and "#pc=" not in server.phone_link()              # no M5Stack: as ever
-    server.BOARD.update(ip="10.0.0.9", seen=time.monotonic())
+    server.BOARD.update(ip="10.0.0.9", seen=time.perf_counter())
     assert str(opens(k)).startswith("http://10.0.0.9/?k=BK#pc=http")
     assert opens(k + "&all=1") == 200 and opens(k, "127.0.0.1") == 200 and opens("k=WRONG") == 403
     server.BOARD["seen"] -= 200                                               # gone: nobody is sent to a dead page
@@ -425,7 +425,7 @@ def test_taking_turns_with_the_m5stack(start, monkeypatch):
         await asyncio.sleep(0.2)
         t.cancel()
         assert log[4:] == ["stop", b"yours keep", "start"] and not server.BOARD["has"]
-        server.BOARD["mine"] = time.monotonic() + 30                # taken back on the PC: it is told so
+        server.BOARD["mine"] = time.perf_counter() + 30                # taken back on the PC: it is told so
         await hears(b"take KEY")
         await hears(b"take KEY")                                    # the first answer got lost
         assert log[7:] == [b"mine", b"mine"] and not server.BOARD["has"]
@@ -584,7 +584,7 @@ def test_quitting_hands_the_lamps_over(start, monkeypatch, board):
     monkeypatch.setattr(server, "DRIVER", Driver())
     monkeypatch.setattr(server.os, "_exit", bye)
     if board:
-        server.BOARD.update(ip="127.0.0.1", seen=time.monotonic())
+        server.BOARD.update(ip="127.0.0.1", seen=time.perf_counter())
         (server.DATA / "device.json").write_text('{"key": "KEY"}')
     try:
         with pytest.raises(SystemExit):
@@ -668,7 +668,7 @@ def test_light_follows_me_fades_and_leaves_the_rest_alone(start, monkeypatch):
     s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0})
     en, now = s.ENGINE, [500.0]
     en.fixtures[:] = [{"id": "m", "room": "music"}, {"id": "k", "room": "kitchen"}]
-    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(s.E.time, "perf_counter", lambda: now[0])
     frame = {"m": (200.0, 100.0, 50.0), "k": (200.0, 100.0, 50.0)}
 
     def run(secs):
@@ -680,13 +680,13 @@ def test_light_follows_me_fades_and_leaves_the_rest_alone(start, monkeypatch):
     run(1)
     monkeypatch.setattr(s.FOLLOW_ME, "dark", lambda: {"music"})
     s.follow_tick()
-    down = run(3.2)
-    assert down == sorted(down, reverse=True) and down[40] > 60 and down[-1] == 0 and en.off_ids == {"m"}
+    down = run(5.2)
+    assert down == sorted(down, reverse=True) and down[40] > 120 and down[-1] == 0 and en.off_ids == {"m"}
     assert en._power(dict(frame))["k"] == frame["k"]
     en.state["vacation"] = {"on": True}                                                     # VACATION is never darkened
     s.follow_tick()
-    up = run(2.2)
-    assert up == sorted(up) and up[-1] == 200 and not en.fw_env and not en.off_ids
+    up = run(5.2)
+    assert up == sorted(up) and up[40] > 30 and up[-1] == 200 and not en.fw_env and not en.off_ids
 
 
 def test_flick_of_the_wall_switch(start, monkeypatch):
@@ -760,7 +760,7 @@ def test_party_tricks_move_softly_and_end(start, monkeypatch):
     s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "sleep": {"auto": False}})
     en, now = s.ENGINE, [100.0]
     en.fixtures[:] = [{"id": str(i), "room": r} for i, r in enumerate(["music"] * 4 + ["kitchen"] * 3)]
-    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(s.E.time, "perf_counter", lambda: now[0])
     base = {f["id"]: (10.0, 10.0, 10.0) for f in en.fixtures}
     for kind in ("HEART", "CHAMPAGNE", "RAID"):
         now[0] = 100.0
@@ -782,7 +782,7 @@ def test_string_lights_stay_soft(start, monkeypatch):
     s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "sleep": {"auto": False}})
     en, now = s.ENGINE, [50.0]
     en.fixtures[:] = [{"id": str(i), "room": "music"} for i in range(8)]
-    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(s.E.time, "perf_counter", lambda: now[0])
     en.state["direct"]["assign"] = {f["id"]: {"type": "white", "kelvin": 2200, "intensity": 60} for f in en.fixtures}
     for motion in ({"type": "TWINKLE", "period": 9, "depth": 75}, {"type": "WANDER", "period": 30, "depth": 80}):
         en.state["direct"]["motion"] = dict(en.state["direct"]["motion"], **motion)
@@ -799,7 +799,7 @@ def test_sparkle_is_one_lamp_at_a_time(start, monkeypatch):
     s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "sleep": {"auto": False}})
     en, now = s.ENGINE, [50.0]
     en.fixtures[:] = [{"id": str(i), "room": "music"} for i in range(12)]
-    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(s.E.time, "perf_counter", lambda: now[0])
     en.t0 = 50.0
     en.state["direct"]["assign"] = {f["id"]: {"type": "colour", "colour": "#FF8A20", "intensity": 40} for f in en.fixtures}
     en.state["direct"]["motion"] = dict(en.state["direct"]["motion"], type="SPARKLE", period=2, depth=100)
@@ -819,7 +819,7 @@ def test_a_room_with_its_own_light_keeps_it(start, monkeypatch):
     s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "sleep": {"auto": False},
                "room_hold": {"bedroom": cosy, "kitchen": "broken"}})
     en, now = s.ENGINE, [500.0]
-    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(s.E.time, "perf_counter", lambda: now[0])
     en.fixtures[:] = [{"id": "m", "room": "music"}, {"id": "b", "room": "bedroom"}, {"id": "k", "room": "kitchen"}]
     en.state["direct"]["assign"] = {i: {"type": "colour", "colour": "#0000ff", "intensity": 100} for i in "mbk"}
 
@@ -846,7 +846,7 @@ def test_each_room_runs_the_look_on_its_own_lamps(start, monkeypatch):
     """Music, kitchen and corridor on: every room gets the whole pattern by its own lamps, on one beat."""
     s = start({"mode": "rave", "show_rooms": ["music", "kitchen", "corridor"], "sleep": {"auto": False}})
     en, now = s.ENGINE, [100.0]
-    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(s.E.time, "perf_counter", lambda: now[0])
     names = ["wall left", "window left", "window middle", "window right", "wall right", "corridor",
              "kitchen couch left", "kitchen main", "kitchen couch right"]
     en.fixtures[:] = [{"id": str(i), "name": n, "room": n.split()[0] if i > 4 else "music"} for i, n in enumerate(names)]
@@ -898,7 +898,7 @@ def test_a_persons_one_holds_for_32_bars(start):
     s = start({"mode": "rave"})
     en = s.ENGINE
     en.state["rave"]["bpm"] = 120.0
-    en.mark_one(time.monotonic())
+    en.mark_one(time.perf_counter())
     assert en.auto_one(4) is False                                                      # just pressed: the person wins
     en.beat += 32 * 4 + 1
     assert en.auto_one(4) is not False
@@ -1034,7 +1034,7 @@ def test_new_year_preview_and_the_last_pick(start, monkeypatch):
     en, NY = s.ENGINE, s.E.newyear
     en.fixtures[:] = [{"id": str(i), "room": "music"} for i in range(6)]
     now = [500.0]
-    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(s.E.time, "perf_counter", lambda: now[0])
     base = {f["id"]: (7.0, 7.0, 7.0) for f in en.fixtures}
     for finale, secs in (("sky", 22), ("fireworks", 30)):
         en.ny_preview = {"t0": now[0], "finale": finale}
@@ -1066,7 +1066,7 @@ def test_the_movements_stay_soft_and_move(start, monkeypatch):
     s = start({"mode": "direct", "sleep": {"auto": False}})
     en, now = s.ENGINE, [50.0]
     en.fixtures[:] = [{"id": str(i), "room": "music"} for i in range(8)]
-    monkeypatch.setattr(s.E.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(s.E.time, "perf_counter", lambda: now[0])
     en.state["direct"]["assign"] = {f["id"]: {"type": "colour", "colour": "#FF9A30", "intensity": 80} for f in en.fixtures}
     for motion, step in (({"type": "FOCUS", "period": 40, "depth": 85}, 3), ({"type": "GOLDEN", "period": 17, "depth": 65}, 3),
                          ({"type": "CANDLE", "depth": 40}, 9)):
@@ -1362,3 +1362,87 @@ def test_a_set_shows_crate_boys_track_names(start):
         s.CRATE_PORT = 9                                          # Crate Boy not running: Track-ID's names stay
         assert await asyncio.to_thread(s.crate_names, "my night") is None
     asyncio.run(go())
+
+
+def test_every_lamp_gets_a_hit_in_the_same_moment(start, monkeypatch):
+    """Each lamp had its own send timer once, and a soft hit reached them up to 0.1 s apart."""
+    start()
+    wiz, now, sent = sys.modules["drivers.wiz"], [1000.0], []
+    monkeypatch.setattr(wiz.time, "perf_counter", lambda: now[0])
+    d = wiz.WizDriver([{"id": str(i), "mac": "a8bb5000%04x" % i, "max_hz": (4, 6, 20)[i % 3]} for i in range(12)])
+    d._out = lambda ip, m: sent.append((now[0], ip))
+    for i, b in enumerate(d.bulbs.values()):
+        b.ip = str(i)
+    d.t0 = now[0] - 10
+
+    async def run():
+        for k in range(200):                                       # 5 s at 40 frames a second: a soft hit every 0.5 s
+            now[0] += 0.025
+            v = max(0, 200 - 40 * (k % 20))
+            await d.send({str(i): (v + 20, v // 2, 5) for i in range(12)})
+    asyncio.run(run())
+    bursts = {}
+    for t, ip in sent:
+        bursts.setdefault(t, set()).add(ip)
+    hits = [t for t, who in bursts.items() if len(who) == 12]
+    assert len(hits) >= 10 and max(b - a for a, b in zip(hits, hits[1:])) < 0.6      # every hit: all twelve at once
+
+
+def test_what_changes_by_itself_changes_slowly(start, monkeypatch):
+    """A fallback or a timer running out glides over 5 s; a pick by hand is there at once."""
+    s = start({"mode": "direct", "master": 100, "master_global": True, "boost": 0, "power": True})
+    en, now = s.ENGINE, [900.0]
+    monkeypatch.setattr(s.E.time, "perf_counter", lambda: now[0])
+    assign = lambda c: {f["id"]: {"type": "colour", "colour": c, "intensity": 100} for f in en.fixtures}
+    en.state["direct"].update(assign=assign("#ff0000"), motion={"type": "STILL"}, rotation=None)
+    red = lambda: en.frame()[en.fixtures[0]["id"]][0]
+    top = red()
+    en.state["direct"]["assign"] = assign("#0000ff")
+    en.melt()
+    got = []
+    for _ in range(220):
+        now[0] += 0.025
+        got.append(red())
+    assert got[0] > 0.98 * top and 0.3 * top < got[100] < 0.7 * top and got[-1] == 0 and got == sorted(got, reverse=True)
+    en.state["direct"]["assign"] = assign("#ff0000")
+    assert red() == top                                   # nothing melting any more: there at once
+    en.melt()
+    en.fresh()
+    en.state["direct"]["assign"] = assign("#0000ff")
+    assert red() == 0                                     # picked by hand: at once
+
+
+def test_a_set_plays_in_the_music_room_unless_picked(start):
+    s = start({"mode": "rave", "show_rooms": ["music", "kitchen"]})
+    en = s.ENGINE
+    en.fixtures[:] = [{"id": "m", "room": "music"}, {"id": "k", "room": "kitchen"}]
+    en.all_fixtures = en.fixtures
+    show = lambda: en._show_only(lambda: {f["id"]: (9, 9, 9) for f in en.fixtures}, EVENING)
+    assert "k" in show() and not en.rest_out                          # the live show: kitchen takes part
+    en.set = {"show": object(), "playing": True}
+    show()
+    assert set(en.rest_out) == {"k"}                                  # a set: music room only, by default
+    en.state["set_rooms"] = ["music", "kitchen"]
+    assert show()["k"] == (9, 9, 9) and not en.rest_out
+
+
+def test_lamps_hang_where_setup_says(start):
+    s = start()
+    en = s.ENGINE
+    en.fixtures[:] = [{"id": "a", "name": "one", "spot": "front"}, {"id": "b", "name": "two", "spot": "far corner"},
+                      {"id": "c", "name": "wall left"}, {"id": "d", "name": "wall right"}]
+    assert en.lamp_angles() == {"a": 0.0, "b": 75.0, "c": -140.0, "d": 140.0}
+    assert [p for _, _, p in en.set_lamps()] == [0, 1, s.E.DIR.BACK, s.E.DIR.BACK]
+    night = {"format": "strobocop-night", "album": "x", "duration_s": 100, "mixes": [], "beats": [],
+             "sections": [{"start": 0, "end": 100, "label": "groove", "energy": 0.5, "bars": 8}],
+             "tracks": [{"n": 1, "title": "one", "start": 0, "end": 100}],
+             "energy": {"t0": 0, "level": [0.1] * 50 + [0.9] * 50, "low": [0.1] * 50 + [0.9] * 50}}
+    ch = s.choreo.Choreo(night)
+    en.state["mode"] = "rave"
+    en.state["set"] = {"punch": {ch.story_name: 1.0}}                  # no soft glide: read the show as it is
+    en.set = {"choreo": ch, "show": s.albumshow.AlbumScore(ch, [], None), "t": 0.0, "t_at": 0.0, "playing": False, "night": night}
+    far = {}
+    for t in (20.0, 80.0):
+        en.set["t_light"] = t
+        far[t] = max(en._set_show(t, 1.0)["b"])
+    assert far[20.0] == 0 and far[80.0] > 0                           # the corner lamp joins only when the music is big

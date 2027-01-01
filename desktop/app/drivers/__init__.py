@@ -35,6 +35,12 @@ class MultiDriver:
             out.update(d.hit_lag() if hasattr(d, "hit_lag") else {})
         return out
 
+    def health(self):
+        out = {}
+        for d in self.parts:
+            out.update(d.health() if hasattr(d, "health") else {})
+        return out
+
     def seen(self):
         out = {}
         for d in self.parts:

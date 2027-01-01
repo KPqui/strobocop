@@ -77,6 +77,7 @@ import album  # noqa: E402
 import albumshow  # noqa: E402
 from audio import AudioInput, BeatDetector, list_inputs  # noqa: E402
 from drivers import make_driver  # noqa: E402
+from tick import nap  # noqa: E402
 
 
 def write_safe(f, obj):
@@ -545,7 +546,8 @@ def cook_toggle(ids, on=None):
 def cook_expire():
     if ENGINE.state.get("boost") and time.time() > (ENGINE.state.get("boost_until") or 0):      # back to the comfort spot by itself
         ENGINE.state["boost"] = 0
-        _dirty["t"] = time.monotonic()
+        ENGINE.melt()
+        _dirty["t"] = time.perf_counter()
         try:
             asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
         except RuntimeError:
@@ -553,7 +555,8 @@ def cook_expire():
     w = ENGINE.state.get("work") or {}
     if w.get("ids") and w.get("until") and time.time() > w["until"]:
         w["ids"], w["until"] = [], None
-        _dirty["t"] = time.monotonic()
+        ENGINE.melt()
+        _dirty["t"] = time.perf_counter()
         logt("ROOM MOOD: full light ended after 3 h")
         try:
             asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
@@ -587,7 +590,7 @@ async def quick_page(request):
         ENGINE.state["lamp_off"] = sorted(set(offs) | set(ids)) if on else [i for i in offs if i not in ids]
         if not on:
             ENGINE.state["power"] = True
-        _dirty["t"] = time.monotonic()
+        _dirty["t"] = time.perf_counter()
         await broadcast({"type": "state", "state": ENGINE.state})
         # back to the plain page, so a reload doesn't switch the room again
         raise web.HTTPFound(f"/q?k={KEY}&msg=" + urllib.parse.quote(f"{r.capitalize()} {'off' if on else 'on'}"))
@@ -598,7 +601,7 @@ async def quick_page(request):
         msg = "Back to normal"
     elif qy.get("what") == "cook":
         on = cook_toggle(quick_ids(qy.get("room"), qy.get("lamp")))
-        _dirty["t"] = time.monotonic()
+        _dirty["t"] = time.perf_counter()
         await broadcast({"type": "state", "state": ENGINE.state})
         raise web.HTTPFound(f"/q?k={KEY}&msg=" + urllib.parse.quote("Cooking light " + ("on (3 h)" if on else "off")))
     elif qy.get("what"):
@@ -647,7 +650,7 @@ def board_url():
 def phone_link():
     """What phones open: the M5Stack's page, which works with the PC off and knows the way to all controls here. Without
     an M5Stack in the last minutes: this page."""
-    pc, board = f"http://{lan_ip()}:{PORT}/?k={KEY}", board_url() if time.monotonic() - BOARD["seen"] < 150 else None
+    pc, board = f"http://{lan_ip()}:{PORT}/?k={KEY}", board_url() if time.perf_counter() - BOARD["seen"] < 150 else None
     return f"{board}#pc={urllib.parse.quote(pc + '&all=1', safe='')}" if board else pc
 
 
@@ -715,7 +718,7 @@ async def fade_and_exit():
     """Quitting STROBOCOP: the lamps fade out (1.5 s) and are switched off before the app ends, instead of
     staying on whatever they showed last. The saved ON/OFF state is kept as it was.
     With the M5Stack there (it says so every minute) the lamps stay lit and go straight over to it."""
-    if time.monotonic() - BOARD["seen"] < 150:
+    if time.perf_counter() - BOARD["seen"] < 150:
         moved = board_tonight()
         try:
             if not BOARD["has"]:
@@ -834,7 +837,7 @@ def groove_now():
     sh = st and st.get("show")
     if not sh or not getattr(sh, "groove", None) or st["choreo"].n.get("album"):     # an album moves by its own design
         return None
-    k, f = sh.groove.at(ENGINE.set_pos(time.monotonic()))
+    k, f = sh.groove.at(ENGINE.set_pos(time.perf_counter()))
     return {"kind": k, "half": bool(f.get("half"))}
 
 
@@ -853,8 +856,9 @@ def hand_back(mode, why):
         ENGINE.state["master"] = ENGINE.MASTER_FLOOR       # nobody chose this change: it must not end up in the dark
     ENGINE.direct_pick = False
     ENGINE.hold, ENGINE.hold_mode = None, None
+    ENGINE.melt()
     FB["since"] = None
-    _dirty["t"] = time.monotonic()
+    _dirty["t"] = time.perf_counter()
     logt(f"FALLBACK: {why} -> {'SUNDOWN' if mode == 'mood' else mode.upper()}")
     try:
         asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
@@ -875,8 +879,8 @@ def house_result():
     st["direct"].setdefault("motion", {})["type"] = "STILL"
     st.setdefault("direct", {}).setdefault("assign", {}).update({i: {"type": "colour", "colour": "#%02x%02x%02x" % ENGINE.COSY_RED, "intensity": 50} for i in ids})
     ENGINE.direct_pick = True
-    _dirty["t"] = time.monotonic()
-    ENGINE.house_last = (r, time.monotonic())
+    _dirty["t"] = time.perf_counter()
+    ENGINE.house_last = (r, time.perf_counter())
     logt(f"COSY ROULETTE: {r}")
     try:
         asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
@@ -925,20 +929,20 @@ def fallback_check():
     """KP (2026-12-20): the lights must keep working without anyone fixing them. A RAVE left running (or waiting)
     with no set playing and no music heard for 10 minutes goes back to SUNDOWN. DIRECT / scenes are a choice: kept."""
     cook_expire()
-    if getattr(ENGINE, "sync_on", False) and time.monotonic() > getattr(ENGINE, "sync_until", 0):
+    if getattr(ENGINE, "sync_on", False) and time.perf_counter() > getattr(ENGINE, "sync_until", 0):
         end_sync("sync check left open")
     if (ENGINE.state.get("vacation") or {}).get("on") and not ENGINE.lightable():
-        FB["dark"] = FB["dark"] or time.monotonic()
-        if time.monotonic() - FB["dark"] > VAC_DARK_S:
+        FB["dark"] = FB["dark"] or time.perf_counter()
+        if time.perf_counter() - FB["dark"] > VAC_DARK_S:
             ENGINE.make_lightable()
-            _dirty["t"] = time.monotonic()
+            _dirty["t"] = time.perf_counter()
             logt("VACATION: all lamps were switched off, back on so the flat looks lived in")
     else:
         FB["dark"] = None
     if ENGINE.state.get("mode") != "rave" or ENGINE.set_playing() or getattr(ENGINE, "sync_on", False) or ENGINE.testing():
         FB["since"] = None
         return
-    now = time.monotonic()
+    now = time.perf_counter()
     if FB["since"] is None:
         FB["since"] = now
     heard = DET.sound_t if AUDIO.source and not AUDIO.error and DET.sound_t else 0
@@ -981,8 +985,10 @@ async def ws_handler(request):
                 continue
             m = json.loads(msg.data)
             op = m.get("op")
-            if BOARD["has"] and (op in LIGHT_OPS or op == "set" and m["path"][0] in LIGHT_PATHS):
-                await board_back()
+            if op in LIGHT_OPS or op == "set" and m["path"][0] in LIGHT_PATHS:
+                ENGINE.melting = None                        # picked by hand: no slow glide in the way
+                if BOARD["has"]:
+                    await board_back()
             if op == "set":
                 pth, val = m["path"], m["value"]
                 if pth == ["mode"]:
@@ -1023,7 +1029,7 @@ async def ws_handler(request):
                     E.vacation.keep_awake(bool(ENGINE.state["vacation"].get("on")))
                 if m["path"][0] not in ("sleep", "master", "boost", "pin"):
                     ENGINE.state["sleep"]["asleep"] = False    # touching the lights after bedtime wakes them
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await broadcast({"type": "state", "state": ENGINE.state}, skip=ws)
             elif op == "hit":
                 ENGINE.arm("rave")
@@ -1035,7 +1041,7 @@ async def ws_handler(request):
                 ENGINE.bed_shift(float(m.get("minutes") or 0), bool(m.get("reset")))
                 if BOARD["out"] and BOARD["ip"]:
                     BOARD["out"].sendto(board_tonight(), (BOARD["ip"], 38777))
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "follow_me":                   # PLAY page: light follows me (experiment)
                 await (FOLLOW_ME.start(CFG["fixtures"]) if m.get("on") else FOLLOW_ME.stop())
@@ -1045,7 +1051,7 @@ async def ws_handler(request):
                 ENGINE.house_start(str(m.get("kind")))
             elif op == "cook":                        # ROOM MOOD "Cook" on HOME
                 cook_toggle(quick_ids(m.get("room"), None), m.get("on"))
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "quick":                       # QUICK LIGHT from the page
                 if m.get("off"):
@@ -1068,7 +1074,7 @@ async def ws_handler(request):
                     cue["palette"] = m["palette"]
                 cue["manual"] = True
                 ro["cue"] = cue
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "preview":                     # SETUP: the current look drawn as one curve per lamp
                 rv = ENGINE.state["rave"]
@@ -1090,10 +1096,10 @@ async def ws_handler(request):
                         cols[fid].append("#%02x%02x%02x" % tuple(int(max(0, min(255, c))) for c in rgb))
                 await ws.send_json({"type": "preview", "beats": span, "lamps": lamps, "colours": cols})
             elif op == "one":                         # PLAY: "this is the 1" (snaps to the nearest beat)
-                ENGINE.mark_one(time.monotonic() - float(m.get("ms_ago", 0)) / 1000)
+                ENGINE.mark_one(time.perf_counter() - float(m.get("ms_ago", 0)) / 1000)
             elif op == "nudge":                       # PLAY: lamp delay -/+ while playing
                 set_delay(get_delay() + int(m.get("ms", 0)))
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "sync":                        # SYNC TOOL on / off
                 if not m.get("on"):
@@ -1102,7 +1108,7 @@ async def ws_handler(request):
                 if not getattr(ENGINE, "sync_on", False):
                     mode = ENGINE.state.get("mode")
                     ENGINE.sync_back = (mode, ENGINE.direct_pick) if mode != "rave" else None
-                ENGINE.sync_on, ENGINE.sync_until = True, time.monotonic() + SYNC_S
+                ENGINE.sync_on, ENGINE.sync_until = True, time.perf_counter() + SYNC_S
                 ENGINE.sync_div = 4.0                     # a sync check always starts on the 1 of each bar
                 if ENGINE.sync_on and not ENGINE.set_playing():
                     park_set()                            # a paused set held the lamps: the check runs live
@@ -1126,13 +1132,13 @@ async def ws_handler(request):
                     asyncio.create_task(add_album(ws, m.get("folder")))
             elif op == "set_root":
                 ENGINE.state.setdefault("set", {})["root"] = str(m.get("root") or "").strip() or None
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await ws.send_json({"type": "set_list", "root": str(set_root()), "nights": set_nights()})
             elif op == "set_load":
                 try:
                     night = next(x for x in set_nights() if x["id"] == m.get("id"))
                     ch, show = load_night(night, ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
-                    ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.monotonic(), "playing": False, "night": night,
+                    ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.perf_counter(), "playing": False, "night": night,
                                   "show": show, "names": None if night.get("kind") == "album" else
                                   await asyncio.to_thread(crate_names, night["name"])}
                     if ENGINE.state.get("mode") != "rave":   # loading changes nothing yet: PLAY takes over the lamps
@@ -1142,7 +1148,7 @@ async def ws_handler(request):
                     rvl = ENGINE.state["rave"]               # each night keeps the delay it was synced to
                     if night["id"] in (rvl.get("latency_set_by") or {}):
                         rvl["latency_set"] = rvl["latency_set_by"][night["id"]]
-                    _dirty["t"] = time.monotonic()
+                    _dirty["t"] = time.perf_counter()
                     await broadcast({"type": "set_loaded", "night": night, "summary": set_summary(),
                                      "audio": "/set/audio?id=" + urllib.parse.quote(night["id"]) if night.get("audio") else None})
                     await broadcast({"type": "state", "state": ENGINE.state})
@@ -1152,7 +1158,7 @@ async def ws_handler(request):
                 name = m.get("story")
                 if name in choreo.STORY_NAMES:
                     ENGINE.state.setdefault("set", {})["story"] = name
-                    _dirty["t"] = time.monotonic()
+                    _dirty["t"] = time.perf_counter()
                     st = getattr(ENGINE, "set", None)
                     if st:
                         try:
@@ -1167,7 +1173,7 @@ async def ws_handler(request):
                             await ws.send_json({"type": "set_loaded", "error": f"{type(ex).__name__}: {ex}"})
             elif op == "autostart":                   # START WITH WINDOWS on / off
                 ENGINE.state.setdefault("app", {})["autostart"] = bool(m.get("on"))
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 sync_autostart()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "vacation":                    # VACATION on/off and its settings
@@ -1182,19 +1188,19 @@ async def ws_handler(request):
                 if m.get("on"):
                     ENGINE.make_lightable()            # an "All off" from before must not keep the flat dark
                 E.vacation.keep_awake(bool(vc.get("on")))
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await broadcast({"type": "state", "state": ENGINE.state})
                 await ws.send_json({"type": "vac_plan", **vac_summary()})
             elif op == "newyear":                     # PLAY: countdown to midnight / its preview / off
                 finale = "fireworks" if m.get("finale") == "fireworks" else "sky"
                 if m.get("preview"):
-                    ENGINE.ny_preview = {"t0": time.monotonic(), "finale": finale}
+                    ENGINE.ny_preview = {"t0": time.perf_counter(), "finale": finale}
                 elif m.get("on"):
                     ENGINE.state["newyear"] = {"at": newyear.next_new_year(), "finale": finale}
                 else:
                     ENGINE.ny_preview, ENGINE.state["newyear"] = None, None
                     E.vacation.keep_awake(bool((ENGINE.state.get("vacation") or {}).get("on")))
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "vac_preview":                 # a whole evening in 90 s
                 ENGINE.vac_preview()
@@ -1219,11 +1225,11 @@ async def ws_handler(request):
                 name = m.get("story") or (st["choreo"].story_name if st else None)
                 if name:
                     ENGINE.state.setdefault("set", {}).setdefault("punch", {})[name] = max(0.0, min(1.0, float(m.get("v", 0.5))))
-                    _dirty["t"] = time.monotonic()
+                    _dirty["t"] = time.perf_counter()
                     await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "set_flicker":                 # opt-in red/black flicker on the peaks (seizure risk: off by default)
                 ENGINE.state.setdefault("set", {})["flicker"] = bool(m.get("on"))
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "set_cmd":                     # the phone (remote): play / pause / seek the PC's player
                 live = [c for c in LOCAL if not c.closed]
@@ -1237,7 +1243,7 @@ async def ws_handler(request):
                 if ws not in LOCAL:
                     continue                          # a remote (phone) never plays or steers the set
                 if getattr(ENGINE, "set", None):
-                    now, t, playing = time.monotonic(), float(m.get("t", 0)), bool(m.get("playing"))
+                    now, t, playing = time.perf_counter(), float(m.get("t", 0)), bool(m.get("playing"))
                     st = ENGINE.set
                     # only the window that plays the set steers it: a second window (or the phone) on the
                     # SET page must not pause or move it
@@ -1261,7 +1267,7 @@ async def ws_handler(request):
                 ENGINE.sync_div = float(m.get("div", 1)) if float(m.get("div", 1)) in (0.5, 1, 2, 4) else 1.0
             elif op == "sync_answer":                 # early / late: move the delay, halve the step when the answer flips
                 d = {"early": -1, "late": 1}.get(m.get("ans"), 0)
-                ENGINE.sync_until = time.monotonic() + SYNC_S
+                ENGINE.sync_until = time.perf_counter() + SYNC_S
                 if d:
                     st = getattr(ENGINE, "sync_step", 40)
                     if getattr(ENGINE, "sync_dir", 0) and d != ENGINE.sync_dir:
@@ -1273,7 +1279,7 @@ async def ws_handler(request):
                     ENGINE.sync_step, ENGINE.sync_dir = 40, 0
                 else:
                     end_sync("sync check done")
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "arr_go":                      # ARRANGE: jump to the next section now
                 if getattr(ENGINE, "arr_pos", None) is not None:
@@ -1292,7 +1298,7 @@ async def ws_handler(request):
                 ENGINE.state["rave"]["layers"] = copy.deepcopy(pr["layers"])
                 ENGINE.state["rave"]["preset"] = pr["name"]
                 ENGINE.state["mode"] = "rave"
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await broadcast({"type": "state", "state": ENGINE.state})
             elif op == "groups":
                 save_groups(m["groups"])
@@ -1315,6 +1321,8 @@ async def ws_handler(request):
                     patch["room"] = str(m["room"] or "music").strip().lower()[:24] or "music"
                 if "max_hz" in m:
                     patch["max_hz"] = max(0.5, min(12.0, float(m["max_hz"])))
+                if "spot" in m:                       # where the lamp hangs, seen from the listener ("" = by its name)
+                    patch["spot"] = str(m["spot"]) if m["spot"] in ENGINE.SPOTS else ""
                 if "tint" in m:                       # WARM TINT per lamp (WiZ): warm-white light partly as copper
                     patch["tint"] = max(0, min(100, int(m["tint"])))
                 if "gain" in m:                       # COLOUR BALANCE per lamp: [red, green, blue] in %
@@ -1345,19 +1353,19 @@ async def ws_handler(request):
                 DET.gain_db = ENGINE.state["audio"]["gain"] = float(m["value"])
                 if AUDIO.source:
                     ENGINE.state["audio"].setdefault("by_source", {}).setdefault(AUDIO.source, {})["gain"] = DET.gain_db
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
             elif op == "sensitivity":
                 DET.sensitivity = ENGINE.state["audio"]["sensitivity"] = int(m["value"])
                 if AUDIO.source:
                     ENGINE.state["audio"].setdefault("by_source", {}).setdefault(AUDIO.source, {})["sensitivity"] = DET.sensitivity
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
             elif op == "cancel_fade":
                 ENGINE.cancel_fade()
             elif op == "source":
                 au = ENGINE.state["audio"]
                 if "device" in m:
                     au["device"], au["channel"] = m.get("device"), m.get("channel")
-                    _dirty["t"] = time.monotonic()
+                    _dirty["t"] = time.perf_counter()
                 src = m["value"]
                 # lamp delay is kept per source: PC sound is heard before it leaves the speakers,
                 # a mic hears it after the room, so each needs its own setting
@@ -1374,7 +1382,7 @@ async def ws_handler(request):
                 if src in bys:
                     au["gain"], au["sensitivity"] = bys[src].get("gain", 0.0), bys[src].get("sensitivity", 50)
                     DET.gain_db, DET.sensitivity = float(au["gain"]), int(au["sensitivity"])
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 AUDIO.set_source(src, au.get("device"), au.get("channel"))
                 await broadcast({"type": "state", "state": ENGINE.state})
                 await broadcast({"type": "source", "source": src, "audio": au})
@@ -1445,20 +1453,20 @@ def sleep_info():
     return {"u": u, "phase": phase, "weight": round(w, 3), "auto": bool(sl.get("auto")),
             "start": _hm(t["start"]), "sunset": _hm(t["sunset"]), "dark": _hm(t["dark"]), "bedtime": _hm(t["bed"]),
             "bed_shift": int(round((t["bed"] - t["base_bed"]) * 60)), "usual_bed": sl["bedtime"],
-            "fade_left": max(0, int(f[1] - (time.monotonic() - f[0]))) if f else 0,
+            "fade_left": max(0, int(f[1] - (time.perf_counter() - f[0]))) if f else 0,
             "asleep": bool(ENGINE.state["sleep"].get("asleep"))}
 
 
 BOOT = {"t": None}
-BOOT_HOLD, BOOT_FADE = 3.0, 6.0
+BOOT_HOLD, BOOT_FADE = 3.0, 5.0
 
 
 def boot_blend(frame):
-    """A restart doesn't flash the lamps: for the first seconds every lamp keeps what it was showing (read from
-    the bulb), then glides over 6 s into what STROBOCOP wants now."""
+    """A restart (or taking the lamps back from the M5Stack) doesn't flash them: every lamp keeps what it was showing
+    (read from the bulb) for a moment, then glides slowly into what STROBOCOP wants now."""
     if BOOT["t"] is None:
-        BOOT["t"] = time.monotonic()
-    el = time.monotonic() - BOOT["t"]
+        BOOT["t"] = time.perf_counter()
+    el = time.perf_counter() - BOOT["t"]
     if el > BOOT_HOLD + BOOT_FADE + 1 or not hasattr(DRIVER, "seen"):
         return frame
     seen = DRIVER.seen()
@@ -1481,7 +1489,7 @@ SAFE_S = 5.0
 
 def loop_error(where, ex):
     """Log an error once a minute per kind (the loop runs 40 times a second)."""
-    key, now = f"{where}: {type(ex).__name__}: {ex}", time.monotonic()
+    key, now = f"{where}: {type(ex).__name__}: {ex}", time.perf_counter()
     if now - SAFE["logged"].get(key, -1e9) > 60:
         SAFE["logged"][key] = now
         logt("ERROR " + key + "\n" + traceback.format_exc())
@@ -1497,20 +1505,23 @@ def safe_frame():
         return SAFE["frame"]
     except Exception as ex:
         loop_error("frame", ex)
-        now = time.monotonic()
+        now = time.perf_counter()
         SAFE["since"] = SAFE["since"] or now
         if SAFE["frame"] is not None and now - SAFE["since"] <= SAFE_S:
             return SAFE["frame"]
+        k = min(1.0, (now - SAFE["since"] - SAFE_S) / ENGINE.MELT_S)       # from the last good light, slowly
         if ENGINE.state.get("mode") != "mood" and not (ENGINE.state.get("vacation") or {}).get("on"):
             hand_back("mood", "the light mode failed (see ERROR above)")
         rgb, inten, _ = E.sundown_level(E.default_state()["sleep"], time.localtime())
         m = max(ENGINE.level(), ENGINE.MASTER_FLOOR / 100)
         lit = ENGINE.state.get("power", True) and not ENGINE.state.get("blackout")
-        return {f["id"]: tuple(c * inten / 100 * bool(lit) * m for c in rgb) for f in ENGINE.all_fixtures}
+        last = SAFE["frame"] or {}
+        goal = {f["id"]: tuple(c * inten / 100 * bool(lit) * m for c in rgb) for f in ENGINE.all_fixtures}
+        return {i: tuple(a + (b - a) * k for a, b in zip(last.get(i, v), v)) if lit else v for i, v in goal.items()}
 
 
 async def show_loop(app):
-    n = 0
+    n, ui = 0, None
     last_wall, last_phase = time.time(), None
     logt(f"running {VERSION}" + (" (started at login, hidden)" if "--background" in sys.argv else ""))
     while True:
@@ -1536,7 +1547,7 @@ async def show_loop(app):
                 ENGINE.realigned = 0.0
             if DET.bpm and AUDIO.source and ENGINE.state["rave"].get("auto_one", True) and n % 5 == 0 and not ENGINE.set_playing():
                 PHRASE.tempo(DET.bpm)
-                now = time.monotonic()
+                now = time.perf_counter()
                 bpm = ENGINE.state["rave"]["bpm"]
                 b0 = ENGINE.beat_now(now)
                 try:
@@ -1562,7 +1573,7 @@ async def show_loop(app):
             frame = boot_blend(safe_frame())
             if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
                 ENGINE.rot_changed = False
-                _dirty["t"] = time.monotonic()
+                _dirty["t"] = time.perf_counter()
                 await broadcast({"type": "state", "state": ENGINE.state})
             st = ENGINE.state
             rave = st["mode"] == "rave" and not ENGINE.vac_prev and not (st.get("vacation") or {}).get("on")
@@ -1582,12 +1593,12 @@ async def show_loop(app):
             except Exception as ex:
                 loop_error("lamps", ex)
             n += 1
-            if n % 2 == 0 and CLIENTS:      # UI gets 20 updates a second
-                await broadcast({"type": "frame", "board": BOARD["has"], "board_url": board_url() if n % 40 == 0 else None, "phone_url": phone_link() if n % 40 == 0 else None,
+            if n % 2 == 0 and CLIENTS and (ui is None or ui.done()):      # UI gets 20 updates a second, and a slow
+                ui = asyncio.create_task(broadcast({"type": "frame", "board": BOARD["has"], "board_url": board_url() if n % 40 == 0 else None, "phone_url": phone_link() if n % 40 == 0 else None,
                                  "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
                                  "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                                  "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
-                                 "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks, "quick": ENGINE.quick_left(), "quick_what": {k: e["what"] for k, e in getattr(ENGINE, "quick", {}).items() if e["until"] > time.monotonic()},
+                                 "blackout": ENGINE.state["blackout"], "sleep": sleep_info(), "kicks": ENGINE.kicks, "quick": ENGINE.quick_left(), "quick_what": {k: e["what"] for k, e in getattr(ENGINE, "quick", {}).items() if e["until"] > time.perf_counter()},
                                  "sundown_owns": getattr(ENGINE, "sundown_w", 0) > 0, "lag": DRIVER.latency(), "hitlag": DRIVER.hit_lag() if hasattr(DRIVER, "hit_lag") else {}, "test": ENGINE.test_info(),
                                  "auto": getattr(ENGINE, "auto_state", "") if ENGINE.state["mode"] == "rave" else "",
                                  "auto_g": round(getattr(ENGINE, "auto_g", 1.0), 3),
@@ -1595,32 +1606,34 @@ async def show_loop(app):
                                              else (ENGINE.cue_at - ENGINE.beat_now()) if getattr(ENGINE, "cue_at", None) is not None else None,
                                  "execs": list(ENGINE.exec) + (["FREEZE"] if ENGINE.frozen else []) + (["DROP"] if getattr(ENGINE, "drop_at", None) is not None else [])
                                           + (["FILL"] if getattr(ENGINE, "fill_end", None) is not None or ENGINE.filling else []),
-                                 "one_moved": (ENGINE.one_moved[1] if time.monotonic() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
+                                 "one_moved": (ENGINE.one_moved[1] if time.perf_counter() - ENGINE.one_moved[0] < 6 else None) if getattr(ENGINE, "one_moved", None) else None,
                                  "waiting": ENGINE.state["mode"] if ENGINE.waiting else None,
                                  "house": (getattr(ENGINE, "house", None) or {}).get("kind"),
+                                 "wifi": DRIVER.health() if n % 40 == 0 and hasattr(DRIVER, "health") else None,
                                  "ny": {"clock": time.strftime("%H:%M:%S"), "preview": bool(getattr(ENGINE, "ny_preview", None)),
                                         "left": int((ENGINE.state.get("newyear") or {}).get("at", 0) - time.time()) if ENGINE.state.get("newyear") else None},
                                  "follow_me": FOLLOW_ME.state(),
-                                 "house_landed": (lambda h: h[0] if h and time.monotonic() - h[1] < 120 else None)(getattr(ENGINE, "house_last", None)),
+                                 "house_landed": (lambda h: h[0] if h and time.perf_counter() - h[1] < 120 else None)(getattr(ENGINE, "house_last", None)),
                                  "groove": groove_now(),
                                  "vac_clock": ENGINE.vac_prev["clock"].strftime("%a %H:%M") if ENGINE.vac_prev and "clock" in ENGINE.vac_prev else None,
-                                 "setpos": ({"t": round(ENGINE.set_pos(time.monotonic()), 3), "playing": bool(ENGINE.set.get("playing"))}
+                                 "setpos": ({"t": round(ENGINE.set_pos(time.perf_counter()), 3), "playing": bool(ENGINE.set.get("playing"))}
                                             if getattr(ENGINE, "set", None) else None),
-                                 "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None, "tapinfo": (lambda ti: {"n": ti["n"], "bpm": ti["bpm"], "one": ti.get("one", False)} if ti and time.monotonic() - ti["t"] < 5 else None)(getattr(ENGINE, "tap_info", None)),
+                                 "beat": round(ENGINE.beat_now(), 3), "hearing": round(DET.cand, 1) if getattr(DET, "cand", None) else None, "tapinfo": (lambda ti: {"n": ti["n"], "bpm": ti["bpm"], "one": ti.get("one", False)} if ti and time.perf_counter() - ti["t"] < 5 else None)(getattr(ENGINE, "tap_info", None)),
                                  "sync": {"on": True, "ms": get_delay(), "max": delay_max(), "step": getattr(ENGINE, "sync_step", 40), "div": getattr(ENGINE, "sync_div", 1.0)} if getattr(ENGINE, "sync_on", False) else None,
                                  "arr": ({"i": ENGINE.arr_pos, "left": ENGINE.arr_start + 4 * max(1, int(ENGINE.state["rave"]["arrange"]["steps"][ENGINE.arr_pos].get("bars", 16))) - ENGINE.beat_now()}
-                                         if getattr(ENGINE, "arr_pos", None) is not None and ENGINE.arr_pos < len(ENGINE.state["rave"].get("arrange", {}).get("steps", [])) else None)})
+                                         if getattr(ENGINE, "arr_pos", None) is not None and ENGINE.arr_pos < len(ENGINE.state["rave"].get("arrange", {}).get("steps", [])) else None)}))
         except Exception as ex:                         # one bad value must never stop the lights for good
             n += 1
             loop_error("show loop", ex)
-        if _dirty["t"] and time.monotonic() - _dirty["t"] > 1 and not ENGINE.vac_prev:   # a preview's state is temporary
+        if _dirty["t"] and time.perf_counter() - _dirty["t"] > 1 and not ENGINE.vac_prev:   # a preview's state is temporary
             try:
                 save_state()
                 _dirty["t"] = 0
             except Exception as ex:                     # disk full, file held by a virus scanner: try again in 10 s
-                _dirty["t"] = time.monotonic() + 9
+                _dirty["t"] = time.perf_counter() + 9
                 loop_error("save", ex)
-        await asyncio.sleep(1 / FPS)
+        line = ENGINE.to_next_line()
+        await nap(1 / FPS if line is None else min(1 / FPS, line + 0.001))     # a hit is drawn right on its beat line
 
 
 def find_window_browser():
@@ -1705,9 +1718,11 @@ BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock(), "fp": None, "busy": Fal
 async def board_turn(has):
     """Gives the lamps to the stand-alone device, or takes them back."""
     async with BOARD["lock"]:
-        BOARD["t"] = time.monotonic()
+        BOARD["t"] = time.perf_counter()
         if has != BOARD["has"]:
             BOARD["has"] = has
+            if not has:
+                BOOT["t"] = time.perf_counter() - BOOT_HOLD + 0.7      # a moment to read what they show, then glide
             await (DRIVER.stop() if has else DRIVER.start())
             logt("the lamps went to the M5Stack" if has else "the lamps are back on the PC")
 
@@ -1754,7 +1769,7 @@ class BoardEar(asyncio.DatagramProtocol):
         except (OSError, ValueError, KeyError):
             return
         if data in (b"here " + key, b"take " + key, b"grab " + key, b"back " + key):
-            BOARD["ip"], BOARD["seen"] = addr[0], time.monotonic()
+            BOARD["ip"], BOARD["seen"] = addr[0], time.perf_counter()
         if data == b"here " + key:
             self.out.sendto(board_tonight(), addr)
             asyncio.ensure_future(board_update(addr[0]))
@@ -1765,7 +1780,7 @@ class BoardEar(asyncio.DatagramProtocol):
             except ValueError:
                 return
             export.moved_there(ENGINE.state["sleep"], time.time(), a, b, c, d)
-            _dirty["t"] = time.monotonic()
+            _dirty["t"] = time.perf_counter()
             self.out.sendto(board_tonight(), addr)
             asyncio.ensure_future(broadcast({"type": "state", "state": ENGINE.state}))
         if data.startswith(b"grab"):
@@ -1774,7 +1789,7 @@ class BoardEar(asyncio.DatagramProtocol):
             asyncio.ensure_future(self.answer(not data.startswith(b"back"), addr))
 
     async def answer(self, has, addr):
-        if has and time.monotonic() < BOARD.get("mine", 0):    # just taken back on the PC: tell it so until it has heard it
+        if has and time.perf_counter() < BOARD.get("mine", 0):    # just taken back on the PC: tell it so until it has heard it
             self.out.sendto(b"mine", addr)
             return
         st = ENGINE.state
@@ -1787,7 +1802,7 @@ class BoardEar(asyncio.DatagramProtocol):
 
 async def board_back():
     """A tap in STROBOCOP: the lamps come back to the PC."""
-    BOARD["mine"] = time.monotonic() + 30
+    BOARD["mine"] = time.perf_counter() + 30
     if BOARD["out"] and BOARD["ip"]:
         BOARD["out"].sendto(b"mine", (BOARD["ip"], 38777))
     await board_turn(False)
@@ -1795,7 +1810,7 @@ async def board_back():
 
 LIGHT_OPS = {"quick", "cook", "house", "hit", "follow_me", "go", "rot_go", "arr_go", "bed_now", "bed_shift", "preset", "sync", "vacation", "vac_preview", "set_cmd", "board_back", "newyear"}
 LIGHT_PATHS = {"mode", "direct", "rave", "mood", "sleep", "power", "lamp_off", "blackout", "vacation", "master", "boost", "home_scene", "work",
-               "room_level", "room_hold"}
+               "room_level", "room_hold", "set_rooms"}
 
 
 async def device_hello():
@@ -1816,7 +1831,7 @@ async def device_hello():
     except OSError as ex:
         print("the M5Stack can't take over:", ex)
     while True:
-        if BOARD["has"] and time.monotonic() - BOARD["t"] > 60:
+        if BOARD["has"] and time.perf_counter() - BOARD["t"] > 60:
             await board_turn(False)                # it went silent (unplugged?): never leave the lamps to nobody
         if not BOARD["has"]:
             await asyncio.to_thread(say)           # looking up the network must not hold up a show

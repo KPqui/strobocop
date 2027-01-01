@@ -702,6 +702,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
 
    <div class="card" data-sec="LAMPS">
     <div class="row"><span class="lbl">LAMPS · SPEED AND DELAY</span><button class="b" id="addWiz" title="opens a window that finds Philips WiZ bulbs in your Wi-Fi, blinks each one and asks its name. Same name as a Govee lamp = the WiZ bulb replaces it. Restart STROBOCOP afterwards.">+ ADD WIZ BULBS</button></div>
+    <span id="wfNote" class="mu" style="font:12px var(--mono)"></span>
     <div id="lampDelays" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px"></div>
     <div class="row"><span class="lbl">GROUPS · ORDER = CHASE ORDER</span><button class="b" id="grpAdd">+ NEW GROUP</button></div>
     <div id="groups" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px"></div>
@@ -1046,6 +1047,7 @@ function renderDelays(){
       <div class="grid" style="grid-template-columns:repeat(6,1fr)" data-hz></div>
       <label class="row" style="justify-content:flex-start;gap:8px;cursor:pointer"><input type="checkbox" data-keep ${f.keep_on ? 'checked' : ''}> KEEP ON · never below <input type="number" data-keepv min="1" max="100" step="5" value="${f.keep_on || f.keep_level || 25}" style="width:56px;font:15px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi)"> % (e.g. light over the DJ setup)</label>
       <div class="row" style="gap:6px;flex-wrap:wrap" data-gain><span class="mu" style="font:11px var(--mono)" title="if this lamp looks warmer/cooler than the others (other shade, no shade), pull a colour down here">COLOUR BALANCE</span></div>
+      <span class="mu" style="font:11px var(--mono)" data-wf="${f.id}"></span>
       <span class="mu" style="font:11px var(--mono)">hits clean up to ${lampHz(f)}/s · colour changes ~1/s → at ${S.rave.bpm} BPM hits every ${gl} note</span>`;
     const kv = () => Math.max(1, Math.min(100, +r.querySelector('[data-keepv]').value || 25));
     r.querySelector('[data-keep]').onchange = e => { f.keep_on = e.target.checked ? kv() : 0; send({op:'fixture', id:f.id, keep_on:f.keep_on}); };
@@ -1072,6 +1074,20 @@ function renderDelays(){
     r.querySelector('[data-delayin]').onchange = e => { f.delay_ms = Math.max(0, Math.min(400, +e.target.value || 0)); send({op:'fixture', id:f.id, delay_ms:f.delay_ms}); };
     buttons(r.querySelector('[data-hz]'), HZ.map(h => h + '/S'), HZ.indexOf(lampHz(f)), i => { f.max_hz = HZ[i]; send({op:'fixture', id:f.id, max_hz:HZ[i]}); render(); }, '#35E0FF');
     box.appendChild(r); });
+  wifiShow();
+}
+// how well each lamp hears the router: a weak one answers late, and that shows as a late hit
+let WIFI = null;
+function wifiShow(){
+  if (!WIFI) return;
+  let weak = false;
+  document.querySelectorAll('[data-wf]').forEach(el => { const w = WIFI[el.dataset.wf]; if (!w) return;
+    const bad = w.rssi != null && w.rssi < -70; weak = weak || bad;
+    el.textContent = [w.rssi == null ? '' : 'Wi-Fi ' + (bad ? 'WEAK' : w.rssi < -60 ? 'fair' : 'good') + ' (' + w.rssi + ')',
+      w.ms == null ? '' : 'answers in ' + w.ms + ' ms, slowest ' + w.worst, w.lost ? w.lost + '% lost' : ''].filter(Boolean).join(' · ');
+    el.style.color = bad ? '#FF3B30' : ''; });
+  $('wfNote').textContent = [WIFI._link === 'wifi' ? 'This PC reaches the lamps over Wi-Fi. A network cable to the router makes hits steadier.' : '',
+    weak ? 'A lamp marked WEAK answers late: move the router or that lamp closer.' : ''].filter(Boolean).join(' ');
 }
 function renderGroups(){
   renderDelays();
@@ -2201,6 +2217,7 @@ function connect(){
     else if (m.type === 'sun_curve') { SUNC = m; drawSun($('sunSetup')); drawSun($('sunPlay')); homeSun(); }
     else if (m.type === 'frame') {
       homeFrame(m);
+      if (m.wifi) { WIFI = m.wifi; wifiShow(); }
       for (const [id,c] of Object.entries(m.rgb)) { const el = $('fx_'+id); if (el) { el.style.background = `radial-gradient(circle, ${c} 0%, ${c}99 30%, ${c}00 70%)`; } }
       for (const [id,s] of Object.entries(m.status || {})) { const el = $('st_'+id); if (el) { const w = String(s).split(' · ')[0]; if (el.textContent !== w) el.textContent = w; el.dataset.s = s; el.title = s; } }
       if (document.activeElement !== $('bpm')) $('bpm').value = (+m.bpm).toFixed(1);

@@ -19,8 +19,12 @@ import socket
 import subprocess
 import time
 
+from tick import nap
+
 PORT = 38899
-CAP = 20.0            # messages a second per bulb at most (only the newest value is ever sent)
+CAP = 20.0            # a lamp with no speed limit of its own
+SMOOTH = 6.0          # fades: updates a second, on one clock for all lamps (the bulbs follow ~6 a second cleanly)
+GAP = 0.04            # at least this long between two bursts of hits
 MIN_DIM = 10          # the bulbs take dimming 10-100; darker = dimming 10 with a darker colour
 AWAKE = 0.04          # a tiny "how are you" every 40 ms to every bulb that got nothing else: test 2026-12-19 whether
                       # this keeps the bulbs' Wi-Fi from napping between router beacons (answers took 110-200 ms)
@@ -179,6 +183,13 @@ OFF_S = 3.0          # a bulb silent this long, while others answered, had its p
 BOOT_WAIT = 3.0     # s after start: a bulb isn't told anything before its own state was read (or this passed)
 
 
+def jump(old, new):
+    """A change a lamp shouldn't wait for: on or off, clearly brighter, or clearly another colour, from one frame to the next."""
+    if old is None or old.get("state") != new.get("state") or new.get("dimming", 0) - old.get("dimming", 0) >= 6:
+        return True
+    return max(abs(old.get(k, 0) - new.get(k, 0)) for k in "rgbw") >= 60
+
+
 def from_pilot(res):
     """What a bulb shows now, from its getPilot answer, as the rgb STROBOCOP would send for it (inverse of pilot)."""
     if not res.get("state"):
@@ -222,17 +233,17 @@ class _Bulb:
         self.rtt = collections.deque(maxlen=200)
         self.status = "searching"
         self.sent_p = None           # what the bulb was last told
+        self.new_p = None            # what it should show since the last look (to spot a hit)
         self.last_t = 0.0
-        self.due = False             # a newer value waits for this bulb's speed limit
-        self.align_ms = 0.0          # extra delay so quicker bulbs wait for the slowest one (from answer times)
         self.n_sent = 0              # setPilot messages sent / answered since the last log line
         self.n_ans = 0
         self.ping_t = 0.0
-        self.again = None            # (time, params): a hit is sent a second time 20 ms later (Wi-Fi loses some)
+        self.rssi = None             # how well the bulb hears the router, dBm
+        self.lost = None             # % of messages not answered, last 30 s
         self.seen = None             # what the bulb was showing when STROBOCOP started (from its first answer)
 
     def delay_ms(self):
-        return min(400.0, max(0.0, float(self.fx.get("delay_ms") or 0) + self.align_ms))
+        return min(400.0, max(0.0, float(self.fx.get("delay_ms") or 0)))     # only what was set by hand (SETUP)
 
     def take_due(self):
         now = time.perf_counter()
@@ -251,6 +262,8 @@ class WizDriver:
         self.log_t = time.perf_counter()
         self.work, self.work_white = set(), {}
         self.repeat = 2.0
+        self.burst_t, self.slot, self.hit, self.again = 0.0, -1, False, None     # one send clock for all lamps
+        self.link = ""               # "wifi" / "wired": how this PC reaches the lamps
         self.flipped = []            # bulbs just switched on at the wall
         self.heard, self.blind = 0.0, -1e9     # when any bulb answered; when none did for a moment (router, PC asleep)
         self.t0 = time.perf_counter()
@@ -297,6 +310,7 @@ class WizDriver:
         loop = asyncio.get_running_loop()
         sock = await asyncio.to_thread(lan_socket)       # asking Windows for its adapters takes a moment
         me = sock.getsockname()[0]
+        self.link = next((k for ip, k, d in adapters() if ip == me), "")
         kind = next((f"{k} ({d})" for ip, k, d in adapters() if ip == me), "")
         print(time.strftime("%H:%M:%S"), "WiZ: sending from", me, kind, flush=True)
         old = self.tr
@@ -330,13 +344,15 @@ class WizDriver:
                 b.last_reply = now
                 if b.seen is None and b.sent_p is None and msg.get("method") == "getPilot" and "state" in res:
                     b.seen = from_pilot(res)
+                if isinstance(res.get("rssi"), (int, float)):
+                    b.rssi = int(res["rssi"])
                 if msg.get("method") == "setPilot":
                     b.n_ans += 1
                 if msg.get("method") == "setPilot" and b.sent_at is not None:
                     b.rtt.append(now - b.sent_at)
                     b.sent_at = None
                 ms = self.latency().get(b.fx["id"])
-                b.status = "online · wifi" + (f" · {ms} ms" if ms is not None else "") + (f" · +{b.align_ms:.0f} align" if b.align_ms >= 1 else "")
+                b.status = "online · wifi" + (f" · {ms} ms" if ms is not None else "") + (" · weak signal" if (b.rssi or 0) < -70 else "")
                 if msg.get("error"):
                     b.status = "error: " + str(msg["error"].get("message", msg["error"]))[:40]
 
@@ -364,75 +380,82 @@ class WizDriver:
                     self._out(bc, {"method": "getPilot", "params": {}})
             await asyncio.sleep(3 if lost else 20)
 
-    def _push(self, b, now):
-        """Send b.want if allowed now. Hits (big jumps) go out at once, in the same moment for every bulb;
-        small steps of a fade at most max_hz a second. Called for all bulbs together, so they fire together."""
-        if b.want is None or not b.ip:
-            return
-        if b.seen is None and now - self.t0 < BOOT_WAIT:
-            return                               # first read what it shows, so a restart doesn't flash it
+    def health(self):
+        """Per lamp how good its Wi-Fi is, for SETUP: signal, answer time (typical, slowest), lost messages."""
+        out = {"_link": self.link}
+        for fid, b in self.bulbs.items():
+            xs = sorted(b.rtt)
+            at = lambda f: round(1000 * xs[int(f * (len(xs) - 1))]) if xs else None
+            out[fid] = {"rssi": b.rssi, "ms": at(0.5), "worst": at(0.95), "lost": b.lost}
+        return out
+
+    def _params(self, b, now):
+        """What the lamp should be told to show now (None: nothing yet)."""
+        if b.want is None or not b.ip or (b.seen is None and now - self.t0 < BOOT_WAIT):
+            return None                          # first read what it shows, so a restart doesn't flash it
         if b.fx["id"] in self.work:              # WORK LIGHT: the bulb's own white, much better than mixed RGB
             ww = self.work_white
-            p = {"state": True, "temp": int(max(2200, min(6500, float(ww.get("kelvin", 3600))))),
-                 "dimming": int(max(MIN_DIM, min(100, float(ww.get("level", 100)))))}
-        else:
-            p = pilot(b.want, b.keep_on, float(b.fx.get("tint") or 0) / 100, self.white)
-        big = False
-        if p == b.sent_p:
-            b.due = False
-            if now - b.last_t < self.repeat:     # repeat the current value every 2 s: UDP can lose a message
-                return
-        else:
-            o = b.sent_p or {}
-            big = o.get("state") != p.get("state") or abs(o.get("dimming", 0) - p.get("dimming", 0)) >= 25 \
-                or max(abs(o.get(k, 0) - p.get(k, 0)) for k in ("r", "g", "b")) >= 120
-            hz = CAP if (b.unlimited or big) else min(CAP, float(b.fx.get("max_hz") or CAP))
-            if now - b.last_t < 1.0 / max(0.5, hz):
-                b.due = True
-                return
-        self._out(b.ip, {"method": "setPilot", "params": p})
-        b.n_sent += 1
-        if b.sent_at is None or now - b.sent_at > 1.0:   # an answer that never came doesn't count
-            b.sent_at = now
-        if p != b.sent_p and big:
-            b.again = (now + 0.02, p)
-        b.sent_p, b.last_t, b.due = p, now, False
+            return {"state": True, "temp": int(max(2200, min(6500, float(ww.get("kelvin", 3600))))),
+                    "dimming": int(max(MIN_DIM, min(100, float(ww.get("level", 100)))))}
+        return pilot(b.want, b.keep_on, float(b.fx.get("tint") or 0) / 100, self.white)
 
-    def _align(self):
-        """Bulbs answer at different speeds (two chip types, Wi-Fi). Quicker ones wait half the difference of
-        the typical answer time to the slowest, so hits land together. At most 40 ms."""
-        med = {}
-        for k, b in self.bulbs.items():
-            if len(b.rtt) >= 5:
-                xs = sorted(b.rtt)
-                med[k] = xs[len(xs) // 2]
-        if len(med) < 2:
+    def _push(self, now):
+        """Tell the lamps. Everything leaves in bursts on one clock for all of them, so they can't drift apart: a hit at
+        once to every lamp that changed, fades SMOOTH times a second, and the repeats against lost messages with those.
+        (Before 0.70 every lamp had its own timer, and a soft hit reached them up to 0.1 s apart.)"""
+        want = []
+        for b in self.bulbs.values():
+            p = self._params(b, now)
+            if p is None:
+                continue
+            if p != b.new_p:
+                self.hit = self.hit or b.unlimited or jump(b.new_p, p)
+                b.new_p = p
+            want.append((b, p))
+        slot = int((now - self.t0) * SMOOTH)
+        if self.hit:
+            if now - self.burst_t < GAP:
+                return                                     # the tick comes back for it in a moment
+            due = [(b, p) for b, p in want if p != b.sent_p]
+        elif slot != self.slot:
+            slow = lambda b: float(b.fx.get("max_hz") or CAP) < SMOOTH and now - b.last_t < 1 / float(b.fx["max_hz"])
+            due = [(b, p) for b, p in want if p != b.sent_p and not slow(b) or now - b.last_t >= self.repeat]
+        else:
             return
-        top = max(med.values())
-        for k, v in med.items():
-            self.bulbs[k].align_ms = min(40.0, (top - v) * 1000 / 2)
+        hit, self.hit, self.slot = self.hit, False, slot
+        if not due:
+            return
+        twice = []
+        for b, p in due:
+            self._out(b.ip, {"method": "setPilot", "params": p})
+            b.n_sent += 1
+            if b.sent_at is None or now - b.sent_at > 1.0:   # an answer that never came doesn't count
+                b.sent_at = now
+            if hit and p != b.sent_p:
+                twice.append((b, p))
+            b.sent_p, b.last_t = p, now
+        self.burst_t = now
+        if twice:
+            self.again = (now + 0.02, twice)               # a hit is said twice: Wi-Fi loses some
 
     async def _tick(self):
-        n = 0
         while True:
-            await asyncio.sleep(0.005)
+            await nap(0.005)
             now = time.perf_counter()
             for b in self.bulbs.values():
                 if b.pending:
                     b.take_due()
-                if b.again and now >= b.again[0]:
-                    if b.again[1] == b.sent_p and b.ip:    # still the newest value: say it once more
-                        self._out(b.ip, {"method": "setPilot", "params": b.again[1]})
+            if self.again and now >= self.again[0]:
+                for b, p in self.again[1]:
+                    if p == b.sent_p and b.ip:             # still the newest value
+                        self._out(b.ip, {"method": "setPilot", "params": p})
                         b.n_sent += 1
-                    b.again = None
-                if b.due or b.want is not None:
-                    self._push(b, now)
+                self.again = None
+            self._push(now)
+            for b in self.bulbs.values():
                 if AWAKE and b.ip and now - b.last_t > AWAKE and now - b.ping_t > AWAKE:
                     self._out(b.ip, {"method": "getPilot", "params": {}})
                     b.ping_t = now
-            n += 1
-            if n % 400 == 0:
-                self._align()
             if now - self.log_t > 30:
                 self.log_t = now
                 parts = []
@@ -441,8 +464,9 @@ class WizDriver:
                         continue
                     xs = sorted(b.rtt)
                     q = (lambda f: round(1000 * xs[min(len(xs) - 1, int(f * len(xs)))])) if xs else (lambda f: -1)
+                    b.lost = max(0, 100 - 100 * b.n_ans // b.n_sent)
                     parts.append(f"{b.fx.get('name', k)}: {b.n_sent} sent, {100 * b.n_ans // b.n_sent}% answered, "
-                                 f"answer {q(0.5)}/{q(0.9)}/{q(0.99)} ms, align +{b.align_ms:.0f}")
+                                 f"answer {q(0.5)}/{q(0.9)}/{q(0.99)} ms, signal {b.rssi}")
                     b.n_sent = b.n_ans = 0
                 if parts:
                     print(time.strftime("%H:%M:%S"), "WiZ 30 s:", " | ".join(parts), flush=True)
@@ -463,11 +487,10 @@ class WizDriver:
             elif rgb != b.want:
                 b.pending.clear()
                 b.want = rgb
-        now = time.perf_counter()
-        for b in self.bulbs.values():                # all bulbs in one go: hits leave together
+        for b in self.bulbs.values():                # all bulbs in one go: they leave together
             if b.pending:
                 b.take_due()
-            self._push(b, now)
+        self._push(time.perf_counter())
 
     async def stop(self):
         for t in self.tasks:

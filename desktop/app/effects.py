@@ -157,8 +157,8 @@ PRESETS = [
     {"name": "SUBMERGED", "bank": "DEEP", "note": "A dim steady glow that the kicks push up from below. Breathes with the music, never hits.",
      "layers": [layer(form="HOLD", level=18, colour_rate=64),
                 layer(form="SINE", rate=8, level=35, colour_mode="FADE", colour_rate=64, react=35)]},
-    {"name": "SOFT KICK", "bank": "DEEP", "note": "A soft swell every 2 beats instead of a hit, the windows first and the wall behind a moment later.",
-     "layers": [layer(form="BUMP", rate=2, width=60, soft=80, phase=45, space=FF, level=45, colour_rate=64)]},
+    {"name": "SOFT KICK", "bank": "DEEP", "note": "A soft swell every 2 beats instead of a hit, every lamp together.",
+     "layers": [layer(form="BUMP", rate=2, width=60, soft=80, level=45, colour_rate=64)]},
     {"name": "EMBERS", "bank": "DEEP", "note": "Random lamps around you glow up and fade, one bar each, like embers. Mostly dark.",
      "layers": [layer(form="RANDOM", rate=4, width=40, soft=95, level=40, colour_rate=0, react=10)]},
     # ---------------- PEAK ----------------

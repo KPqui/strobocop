@@ -81,7 +81,7 @@ Goal: from the wall switches alone, always get a normal warm light, and give the
 - Can fail: a lamp needs a few seconds to report back, so flips must not be too quick; a power cut must not count.
 - First step: measure on one lamp how fast it reports, then fix the timing.
 
-## Sync (plan and state, 0.70)
+## Sync (plan and state; 3 is in 0.70, the rest 0.71)
 Goal: everything meant to happen together reaches every lamp in the same moment, and on the beat.
 Found by measurement (simulated lamps and test tracks, not yet real ones):
 1. Each lamp had its own 6-per-second timer, so a soft hit reached lamps up to 0.1 s apart. Fix: one clock for all lamps;
@@ -92,6 +92,8 @@ Found by measurement (simulated lamps and test tracks, not yet real ones):
 4. Busy bass and broken beats could put the beat off. Fix: lean on the loud bass hits for tempo and position.
 5. The PC's clock and waits step in 15 ms on Windows, and a slow phone page could stall the lamps. Fix: finer clock and
    waits, frames on the beat lines, the pages never hold up the lamps.
+6. The SOFT KICK look let the front lamps go an eighth of a second before the back: too short to read as a wave, it
+   looked late. Fix: together. (Looks that clearly alternate or sweep stay.)
 Still open (needs the real room): a lamp that reacts late by itself (Wi-Fi or bulb type). SETUP shows each lamp's Wi-Fi
 signal and answer time; the WHITE / BLACK lamp test shows who lags; the delay field evens it out.
 

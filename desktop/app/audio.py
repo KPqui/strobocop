@@ -50,7 +50,7 @@ class BeatDetector:
         self.beat_t = None                   # called with the time of the latest beat (from the whole 8 s, not one kick)
 
     def feed_bass(self, energy, now=None):
-        now = now or time.monotonic()
+        now = now or time.perf_counter()
         le = math.log10(energy + 1e-12)
         rise = 0.0 if self.prev is None else max(0.0, le - self.prev)
         self.prev = le
@@ -87,8 +87,13 @@ class BeatDetector:
         if now - self.onset_t > 0.25 and len(self.onset) >= self.onset.maxlen * 0.5:
             self.onset_t = now
             x = np.array(self.onset)
+            hard = np.array(self.kick_on)[-len(x):] ** 2
+
+            def lean(n):                      # the tempo leans on the loud bass hits: a busy bass line can't outvote them
+                a, k = x[-n:], hard[-n:]
+                return a / (a.std() + 1e-9) + 3 * k / (k.std() + 1e-9) if len(k) == len(a) and k.std() > 0 else a
             # quick check on the last 4 s only: catches a tempo change in ~3 s instead of ~8 s
-            q = tempo_from_onsets(x[-int(QWIN * SR / BLOCK):]) if self.bpm else None
+            q = tempo_from_onsets(lean(int(QWIN * SR / BLOCK))) if self.bpm else None
             qe = self.qest = getattr(self, "qest", collections.deque(maxlen=6))
             if q:
                 qe.append(q)
@@ -99,7 +104,7 @@ class BeatDetector:
                 nb = m                                               # the music clearly changed tempo
                 self.hold_t = now + 6.0                              # let the long window fill with the new tempo
                 self.est = collections.deque(maxlen=8)
-            b = None if (hold or nb) else tempo_from_onsets(x)
+            b = None if (hold or nb) else tempo_from_onsets(lean(len(x)))
             if b:
                 self.beat_t = now                              # AUTO DJ: a steady beat is there
                 # the shown tempo only moves when most recent estimates agree: a stray reading
@@ -130,7 +135,7 @@ class BeatDetector:
                 if kx.max(initial=0) <= 0:
                     kx = x
                 w = kx[-int(4 * SR / BLOCK):] if now < getattr(self, "hold_t", 0.0) else kx
-                self.on_phase(now - beat_offset(w, self.bpm) * BLOCK / SR)
+                self.on_phase(now - beat_offset(w ** 2, self.bpm) * BLOCK / SR)    # squared: loud hits decide
 
     def feed_samples(self, mono, now=None):
         spec = np.abs(np.fft.rfft(mono * np.hanning(len(mono))))
@@ -149,7 +154,7 @@ class BeatDetector:
         self.extra = ex
         bass = float(np.sum(e[(freqs > 40) & (freqs < 150)]))
         # phrase finder: how loud bass / mids / highs are, block by block (log energy)
-        self.feat.append((now or time.monotonic(), math.log10(bass + 1e-12),
+        self.feat.append((now or time.perf_counter(), math.log10(bass + 1e-12),
                           math.log10(float(np.sum(e[(freqs >= 150) & (freqs < 2000)])) + 1e-12),
                           math.log10(float(np.sum(e[(freqs >= 2000) & (freqs < 12000)])) + 1e-12)))
         self.feed_bass(bass, now)
@@ -272,7 +277,7 @@ class AudioInput:
             with dev.recorder(samplerate=SR, blocksize=BLOCK) as rec:
                 while not self._stop.is_set():
                     data = rec.record(numframes=BLOCK)
-                    t = time.monotonic() - BLOCK / SR / 2      # middle of the block we just got
+                    t = time.perf_counter() - BLOCK / SR / 2      # middle of the block we just got
                     if data.ndim > 1:
                         ch = self.channel
                         data = data[:, ch] if ch is not None and ch < data.shape[1] else data.mean(axis=1)

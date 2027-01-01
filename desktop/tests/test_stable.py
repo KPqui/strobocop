@@ -1243,3 +1243,30 @@ def test_every_album_movement_stays_in_range(start):
                 v, pos = move({"t": k / 7, "b": k / 4, "u": k / 199, "per": 12.0, "n": n, "i": i, "far": (i * 5) % n,
                                "ang": -180 + 360 * i / n, "beat": bool(k % 2), "p": i / n})
                 assert 0 <= v <= 1 and -0.01 <= pos <= 1.01, (move.__name__, n, k, v, pos)
+
+
+def test_the_album_copy_never_clips_and_offers_the_singles(start, tmp_path):
+    sf = pytest.importorskip("soundfile")
+    np = pytest.importorskip("numpy")
+    folder, sr = tmp_path / "Hot", 22050
+    folder.mkdir()
+    rng = np.random.default_rng(3)
+    mix = []
+    for n in range(1, 4):
+        x = np.zeros(sr * 40)
+        for k in range(200):
+            a, m = int(rng.uniform(0, 39) * sr), int(rng.uniform(0.05, 0.6) * sr)
+            x[a:a + m] += 0.3 * np.sin(2 * np.pi * rng.uniform(60, 4000) * np.arange(len(x[a:a + m])) / sr)
+        x = x / np.abs(x).max() * 1.4                                              # 32-bit float, above full level
+        sf.write(folder / f"{n} Part{n}.wav", x.astype(np.float32), sr, subtype="FLOAT")
+        mix.append(x)
+    sf.write(folder / "whole.wav", np.concatenate(mix).astype(np.float32), sr, subtype="FLOAT")
+    s = start()
+    out = s.album.build(folder, s.data / "albums", say=lambda text: None)
+    night = json.loads((out / "strobocop.json").read_text())
+    y, _ = sf.read(out / "album.wav", dtype="float32")
+    assert 0.9 < np.abs(y).max() < 0.999 and "quieter" in night["note"]             # turned down, not cut off
+    assert [t["title"] for t in night["tracks"]] == ["Part1", "Part2", "Part3"] and len(y) == sr * 120
+    singles = json.loads((out.with_name("Hot singles") / "strobocop.json").read_text())
+    assert [t["title"] for t in singles["tracks"]] == ["Part1", "Part2", "Part3"]
+    assert {n["name"] for n in s.set_nights() if n["kind"] == "album"} == {"Hot", "Hot singles"}

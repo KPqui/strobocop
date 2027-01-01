@@ -173,49 +173,79 @@ def _norm(x, lo=5, hi=99):
     return np.clip((x - a) / max(1e-9, b - a), 0, 1)
 
 
-def build(folder, out_root, say=print):
-    """Analyse a folder; returns the folder of the finished album in out_root. say(text) reports progress."""
+def level_of(files):
+    """(highest level in the files, where 1.0 is full; places where the file itself is already flat at full level)."""
     import soundfile as sf
+    peak, flat = 0.0, 0
+    for p in files:
+        for x in sf.blocks(str(p), blocksize=65536, dtype="float32", always_2d=True):
+            peak = max(peak, float(np.abs(x).max(initial=0)))
+            rail = (np.abs(x[1:-1]) >= 0.999) & (x[1:-1] == x[:-2]) & (x[1:-1] == x[2:])
+            flat += int((rail[1:] & ~rail[:-1]).sum())
+    return peak, flat
+
+
+def build(folder, out_root, say=print):
+    """Analyse a folder; returns the folder of the finished album in out_root. say(text) reports progress.
+    A folder with a continuous mix and its single tracks gives two albums: the mix, and "<name> singles"."""
     folder = Path(folder)
     files = tracks_in(folder)
     if not files:
         raise ValueError("no audio files (FLAC, WAV, MP3 ...) in that folder")
     files, singles = split_off_mix(files)
+    if len(files) == 1 and not singles and (folder / "tracks").is_dir():
+        singles = tracks_in(folder / "tracks")
     name = folder.name.strip() or "album"
     out = Path(out_root) / (re.sub(r"[^\w .-]+", "_", name)[:60].strip(" .") or "album")
     if out.resolve() == folder.resolve():                  # the sources were put where the copies go: keep them apart
         out = out.with_name(out.name + " show")
+    titles = render(files, out, name, folder, singles, say)
+    if singles and len(files) == 1:
+        by_title = {title_of(p): p for p in singles}
+        order = [by_title[t] for t in titles if t in by_title]             # as they come in the mix
+        render(order if len(order) == len(singles) else singles, out.with_name(out.name + " singles"),
+               name + " singles", folder, [], say)
+    return out
+
+
+def render(files, out, name, folder, singles, say):
+    """One album: the gapless copy and its map in out. Returns the titles of its parts in playing order."""
+    import soundfile as sf
     out.mkdir(parents=True, exist_ok=True)
-    first = sf.info(str(files[0]))
-    sr = first.samplerate
-    parts, tracks, t = [], [], 0.0
-    with sf.SoundFile(str(out / "album.wav"), "w", samplerate=sr, channels=2,
-                      subtype="PCM_24" if first.subtype == "PCM_24" else "PCM_16") as wav:     # as good as the source
+    peak, flat = level_of(files)
+    gain = 0.97 / peak if peak > 0.999 else 1.0             # a hot 32-bit file would be cut off at full level
+    deep = any(sf.info(str(p)).subtype in ("PCM_24", "PCM_32", "FLOAT", "DOUBLE") for p in files)
+    sr = sf.info(str(files[0])).samplerate
+    mono, spans, t = [], [], 0                              # t in samples
+    with sf.SoundFile(str(out / "album.wav"), "w", samplerate=sr, channels=2, subtype="PCM_24" if deep else "PCM_16") as wav:
         for k, p in enumerate(files):
-            say(f"Listening to track {k + 1} of {len(files)}: {title_of(p)}")
+            say(f"Listening to {k + 1} of {len(files)}: {title_of(p)}")
             x, rate = sf.read(str(p), dtype="float32", always_2d=True)
             x = x[:, :2] if x.shape[1] > 1 else np.repeat(x, 2, axis=1)
             if rate != sr:
                 at = np.arange(int(len(x) * sr / rate)) * rate / sr
                 x = np.stack([np.interp(at, np.arange(len(x)), x[:, c]) for c in (0, 1)], axis=1).astype(np.float32)
-            x = x[:len(x) // (sr // FPS) * (sr // FPS)]       # whole analysis frames: the clock can't drift
-            wav.write(x)
-            marks = []
-            if len(files) == 1:
-                marks = mix_marks(folder)
-                if not singles and (folder / "tracks").is_dir():
-                    singles = tracks_in(folder / "tracks")
-                if not marks and singles:
-                    marks = find_in_mix(singles, x.mean(axis=1), sr, say)
-                marks = [m for m in marks if m[0] * sr < len(x) - 10 * sr]
-            cuts = [0] + [int(round(a * sr)) for a, _ in marks[1:]] + [len(x)]
-            names = [m[1] for m in marks] or [title_of(p)]
-            for name_, a, z in zip(names, cuts, cuts[1:]):
-                parts.append(features(x[a:z].mean(axis=1), sr))
-                dur = (z - a) / sr
-                tracks.append({"n": len(tracks) + 1, "title": name_, "artist": "", "start": round(t, 3), "end": round(t + dur, 3)})
-                t += dur
+            if gain != 1.0:
+                x = x * np.float32(gain)
+            wav.write(x)                                    # every sample, so one track runs into the next
+            mono.append(x.mean(axis=1))
+            spans.append((title_of(p), t, t + len(x)))
+            t += len(x)
+    mono = np.concatenate(mono)
+    if len(files) == 1:
+        marks = mix_marks(folder)
+        if not marks and singles:
+            marks = find_in_mix(singles, mono, sr, say)
+        marks = [m for m in marks if m[0] * sr < len(mono) - 10 * sr]
+        if marks:
+            cuts = [0] + [int(round(at * sr)) for at, _ in marks[1:]] + [len(mono)]
+            spans = [(m[1], a, z) for m, a, z in zip(marks, cuts, cuts[1:])]
     say("Putting the album together")
+    tracks, parts = [], []
+    for title, a, z in spans:                                # analysis frames on one clock for the whole album
+        f0, f1 = int(round(a * FPS / sr)), int(round(z * FPS / sr))
+        parts.append(features(mono[int(f0 * sr / FPS):int(f1 * sr / FPS)], sr))
+        tracks.append({"n": len(tracks) + 1, "title": title, "artist": "", "start": round(a / sr, 3), "end": round(z / sr, 3)})
     rms, low, cen, flux = (np.concatenate([p[i] for p in parts]) for i in range(4))
     sec = max(1, len(rms) // FPS)
     per_s = lambda x: x[:sec * FPS].reshape(sec, FPS).mean(axis=1) if len(x) >= FPS else x[:1]
@@ -226,7 +256,7 @@ def build(folder, out_root, say=print):
     on20 = _norm(flux[:five * 5].reshape(five, 5).max(axis=1), 30, 99.5)
     lo20 = _norm(low[:five * 5].reshape(five, 5).max(axis=1), 5, 99.5)
     b64 = lambda x: base64.b64encode((x * 255).astype(np.uint8).tobytes()).decode()
-    beats, secs, pos = [], [], 0
+    beats, secs = [], []
     for tr, (r, lw, _, fl) in zip(tracks, parts):
         bt, sure = tempo(fl, lw)
         beats.append({"track": tr["n"], "beats": [round(tr["start"] + b, 3) for b in bt], "downbeat_first_index": 0,
@@ -235,11 +265,16 @@ def build(folder, out_root, say=print):
         for s0, s1, lab, e in sections(level[a:z], tr["start"]):
             secs.append({"start": round(s0, 2), "end": round(min(s1, tr["end"]), 2), "label": lab, "energy": round(e, 3),
                          "bars": max(1, int((s1 - s0) / 2.4))})
-    night = {"format": "strobocop-night", "album": name, "recording": name, "duration_s": round(t, 2), "tracks": tracks,
-             "beats": beats, "sections": secs, "mixes": [],
+    note = []
+    if gain != 1.0:
+        note.append(f"Your file goes above full level: this copy is {-20 * np.log10(gain):.1f} dB quieter so nothing clips.")
+    if flat:
+        note.append(f"The file itself is already flat at full level in {flat} places.")
+    night = {"format": "strobocop-night", "album": name, "recording": name, "duration_s": round(t / sr, 2), "tracks": tracks,
+             "beats": beats, "sections": secs, "mixes": [], "note": " ".join(note),
              "energy": {"t0": 0, "level": level.round(3).tolist(), "low": bass.round(3).tolist(), "bright": bright.round(3).tolist()},
              "sync": {"rate_hz": 20, "onset": b64(on20), "low": b64(lo20)}}
     (out / "strobocop.json").write_text(json.dumps(night), encoding="utf-8")
     if (folder / "lightshow.json").exists():
         shutil.copy(folder / "lightshow.json", out / "lightshow.json")
-    return out
+    return [tr["title"] for tr in tracks]

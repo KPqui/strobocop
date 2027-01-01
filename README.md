@@ -105,7 +105,7 @@ over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
 ## An album with its own light
 
 ADVANCED > SET on the PC: paste the album's folder, ADD ALBUM, LOAD, PLAY. The PC listens to the files itself (tempo, loudness,
-new sounds); nothing is sent anywhere. A `lightshow.json` in the folder (see `desktop/app/albumshow.py`) says which colours and
+new sounds); nothing is sent anywhere. The copy is\nnever louder than full level, and a folder with a mix and its single tracks gives both to pick from. A `lightshow.json` in the folder (see `desktop/app/albumshow.py`) says which colours and
 movements each track gets; without it the album plays in slow red embers. A continuous mix (one file) gets its parts from a
 `"start": "4:05"` on each track in that file, or from the single tracks beside it (the PC finds them). The converted copy lives in `desktop\DATA\albums`.
 

@@ -8,6 +8,7 @@ crescendos), "contrast" (1 = light follows the loudness evenly, more = quiet par
 in a spiral of those colours, down to the front lamp), "segue" (seconds this track melts in over the one before, 4). No strobes and no white hits: this is for sitting and listening. Without the file: slow embers
 in red."""
 
+import bisect
 import math
 import re
 
@@ -157,7 +158,17 @@ class AlbumScore(setshow.Score):
         self.starts = [t["start"] for t in ch.tracks]
         super().__init__(ch, palettes)
         self.stops = ch.n.get("stops") or []                      # where the music breaks off at once (album.py)
+        self.kick_t = [k[0] for k in ch.n.get("kicks") or []]     # the low thumps it heard in the files
+        self.kick_s = [k[1] for k in ch.n.get("kicks") or []]
         self.angles = {}                                          # lamp id -> degrees, set by the engine
+
+    def _thump(self, t):
+        """(the thump sounding now 0..1, how steadily the music is thumping 0..1)."""
+        i = bisect.bisect_right(self.kick_t, t + 0.01)
+        if not i:
+            return 0.0, 0.0
+        hit = self.kick_s[i - 1] * math.exp(-max(0.0, t - self.kick_t[i - 1]) / 0.18)
+        return hit, clamp((i - bisect.bisect_left(self.kick_t, t - 4.0) - 1) / 3)
 
     def _cut(self, t):
         """The music broke off at once: so does the light, and it comes back with the sound."""
@@ -184,7 +195,7 @@ class AlbumScore(setshow.Score):
         return [{"t": tr["start"], "e": tr["end"], "p": tr.get("title", ""), "act": "album",
                  "c": "#%02x%02x%02x" % self.design[i]["rgb"][len(self.design[i]["rgb"]) // 2]} for i, tr in enumerate(self.ch.tracks)]
 
-    def _track(self, i, t, b, lamps):
+    def _track(self, i, t, b, lamps, punch=0.5):
         d, tr = self.design[i], self.ch.tracks[i]
         rise = self._lerp(self.shape, t)                          # where the music is in its crescendo
         e = 0.05 + 0.95 * rise ** max(0.3, float(d.get("contrast", 1.4)))
@@ -200,6 +211,8 @@ class AlbumScore(setshow.Score):
         n = len(circle)
         spb = 60 / max(30.0, 100.0 if not beat else 60 / max(0.2, bg["beats"][1] - bg["beats"][0]))
         on = self.onset_at(t)
+        hit, steady = self._thump(t)
+        thud = clamp(float(d.get("kick", 0.8)) * (0.5 + punch))          # PUNCH on the SET page: how hard the kick lands
         who = int(FXE._hash(int(t * 4), 7) * n)
         turn, out = u * u * (3 - 2 * u), {}                       # how far the colours have travelled to "to"
         spread, here = float(d.get("swell", 0.6)), (t / 97.0 % 1) * n      # the lit part: a place drifting round the room
@@ -211,13 +224,17 @@ class AlbumScore(setshow.Score):
             away = abs(c["i"] - here)
             inside = clamp(1.0 + rise * n / 2 - min(away, n - away))    # the light grows from one spot to all of them
             lvl = d["floor"] + (d["ceil"] - d["floor"]) * e * v * (1 - spread + spread * inside)
-            if beat and d["pulse"]:
+            if self.kick_t:                  # a kick that is there shows, whatever else the track does
+                lvl = lvl * (1 - 0.6 * thud * steady) + (0.15 + 0.6 * d["ceil"]) * thud * hit
+            elif beat and d["pulse"]:
                 k = d["pulse"] * sure
                 lvl *= 1 - k + k * math.exp(-(b % 1.0) * spb / 0.3)
             if d["spark"] and on > 0:
                 lvl += d["spark"] * on * d["ceil"] * (0.8 if c["i"] == who else 0.15)
             x = 0.65 * pos + 0.35 * rise + 0.2 * (self._lerp(self.pos, t) - 0.5)      # a crest brings the bright colours
             col = setshow._mix(shade(d["rgb"], x), shade(d["to"], x), turn)
+            if hit > 0.05:                   # the thump in the track's fuller colour: a dark palette must not swallow it
+                col = setshow._mix(col, setshow._mix(shade(d["rgb"], 0.8), shade(d["to"], 0.8), turn), 0.7 * thud * hit)
             if d["fold"]:                                         # the spiral: winding slowly in to the front lamp
                 x = (t - (tr["end"] - 8 - d["fold"][1])) / d["fold"][1]
                 if 0 < x < 1:
@@ -235,11 +252,11 @@ class AlbumScore(setshow.Score):
 
     def render(self, t, b, bpm, lamps, flicker=False, punch=0.5):
         i = self._ti(t)
-        res = self._track(i, t, b, lamps)
+        res = self._track(i, t, b, lamps, punch)
         u = (t - self.starts[i]) / max(0.5, float(self.design[i].get("segue", 4)))
         if i and u < 1:                                           # a segue: the track before melts into this one
             k = clamp(u)
-            old = self._track(i - 1, t, b, lamps)
+            old = self._track(i - 1, t, b, lamps, punch)
             res = {f: (old[f][0] + (lvl - old[f][0]) * k, setshow._mix(old[f][1], col, k)) for f, (lvl, col) in res.items()}
         gone = bool(self.stops) and self.stops[-1][1] > self.ch.dur      # it ends on a stop: no slow fade ahead of that
         ends = clamp(min(t / 3.0, 1.0 if gone else (self.ch.dur - t) / 8.0)) * self._cut(t)    # out of the dark, back into it

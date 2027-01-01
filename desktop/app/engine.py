@@ -2218,6 +2218,8 @@ class Engine:
         # FLOW: every lamp glides (one-pole smoothing, up to ~0.35 s); full PUNCH: no smoothing at all.
         # A one-pole glide arrives about tau late, so the score is drawn tau ahead: the glide lands on the beat.
         tau = 0.35 * (1 - punch) ** 1.5
+        if hasattr(st["show"], "kick_t"):          # an album's show glides by itself: a glide here would blunt its kicks
+            tau = 0.0
         lead = tau if tau > 0.01 else 0.0
         # a lamp off in a far corner only adds the room, not the show: it stays out and joins at the big moments
         far = {f["id"] for f in self.fixtures if f.get("spot") == "far corner"}

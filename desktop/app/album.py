@@ -209,6 +209,75 @@ def stops(rms):
     return out
 
 
+def kicks(mono, sr):
+    """[[seconds, strength 0..1]] of the low thumps: kick drums and bass hits, whatever the tempo grid says."""
+    low, pad, size = np.zeros(len(mono), np.float32), sr // 10, 4 * sr
+    for a in range(0, len(mono), size):                        # only what is under 150 Hz
+        lead = min(a, pad)
+        x = mono[a - lead:a + size + pad]
+        f = np.fft.rfft(x)
+        edge = np.clip((200 - np.arange(len(f)) * sr / len(x)) / 100, 0, 1)      # a soft edge: a hard one rings ahead of a hit
+        f *= (1 - np.cos(np.pi * edge)) / 2
+        low[a:a + size] = np.fft.irfft(f, len(x))[lead:lead + len(low[a:a + size])]
+    n = int(len(mono) * FPS / sr)
+    if n < 2 * FPS:
+        return []
+    edges = (np.arange(n + 1) * sr / FPS).astype(int)
+    power = np.add.reduceat(low[:edges[-1]] ** 2, edges[:-1]) / (sr / FPS)
+    power = np.convolve(power, np.ones(3) / 3)[:n]             # the last 30 ms: one whole wave of a deep note
+    db = 10 * np.log10(power + 1e-12)
+    loud = [np.percentile(db[max(0, a - 4 * FPS):a + 5 * FPS], 95) for a in range(0, n, FPS)]      # of those seconds
+    db = np.maximum(db, np.repeat(loud, FPS)[:n] - 30)         # 30 dB under the loud hits is silence, not a rise
+    onset = np.clip(np.diff(db, prepend=db[0]), 0, None)
+    regular = []                                                # per second: does the low end repeat, as a beat does?
+    for a in range(0, n, FPS):
+        x = onset[max(0, a - 3 * FPS):a + 4 * FPS]
+        x = x - x.mean()
+        f = np.fft.rfft(x, 2 * len(x))
+        ac = np.fft.irfft(f * np.conj(f))[:len(x)]
+        regular.append(float(ac[FPS * 3 // 10:FPS * 12 // 10].max(initial=0) / (ac[0] + 1e-9)))
+    found = []
+    for i in range(6, n):
+        if db[i] - db[i - 6:i].min() < 6:
+            continue
+        peak, jump = db[i:i + 8].max(), db[i:i + 8].max() - db[i - 6:i].min()
+        if peak < loud[i // FPS] - 10 or peak < -45:            # a small bump in the quiet is no thump
+            continue
+        out_of = peak - np.median(db[max(0, i - FPS // 2):i + FPS // 2])      # how far it stands out of what surrounds it
+        if not (out_of >= 10 or out_of >= 2 and regular[i // FPS] >= 0.2):    # one big boom, or a thump that repeats
+            continue
+        gap, louder = (i - found[-1][0], peak - found[-1][1]) if found else (n, 0.0)
+        if gap < FPS * 35 // 100 and louder < -3:               # a quieter bump in a hit's shadow: its tail, a bass note
+            continue
+        if gap < FPS * 18 // 100:
+            if louder > 3:                                      # ... and the real hit right after a quiet bump
+                found[-1] = (i, peak, jump)
+            continue
+        found.append((i, peak, jump))
+    out, at = [], np.array([f[0] for f in found])
+    top = np.array([f[1] for f in found])
+    for i, peak, jump in found:                                  # the kick, not the quieter bass notes between
+        near = top[np.searchsorted(at, i - 4 * FPS):np.searchsorted(at, i + 4 * FPS)]
+        if peak < np.percentile(near, 75) - 6:
+            continue
+        s = 0.5 * min(1.0, (peak - loud[i // FPS] + 10) / 10) + 0.5 * min(1.0, jump / 18)
+        out.append([round(i / FPS, 2), round(float(s), 2)])
+    return out
+
+
+def add_kicks(map_path):
+    """An album added before the kicks were measured gets them now, from its own copy."""
+    import soundfile as sf
+    night = json.loads(Path(map_path).read_text(encoding="utf-8"))
+    wav = Path(map_path).parent / "album.wav"
+    if "kicks" in night or not wav.exists():
+        return
+    sr = sf.info(str(wav)).samplerate
+    mono = np.concatenate([x.mean(axis=1) for x in sf.blocks(str(wav), blocksize=1 << 20, dtype="float32", always_2d=True)])
+    night["kicks"] = kicks(mono, sr)
+    Path(map_path).write_text(json.dumps(night), encoding="utf-8")
+
+
 def level_of(files):
     """(highest level in the files, where 1.0 is full; places where the file itself is already flat at full level)."""
     import soundfile as sf
@@ -309,7 +378,7 @@ def render(files, out, name, folder, singles, say):
     if flat:
         note.append(f"The file itself is already flat at full level in {flat} places.")
     night = {"format": "strobocop-night", "album": name, "recording": name, "duration_s": round(t / sr, 2), "tracks": tracks,
-             "beats": beats, "sections": secs, "mixes": [], "note": " ".join(note), "stops": cuts_,
+             "beats": beats, "sections": secs, "mixes": [], "note": " ".join(note), "stops": cuts_, "kicks": kicks(mono, sr),
              "energy": {"t0": 0, "level": level.round(3).tolist(), "low": bass.round(3).tolist(), "bright": bright.round(3).tolist()},
              "sync": {"rate_hz": 20, "onset": b64(on20), "low": b64(lo20)}}
     (out / "strobocop.json").write_text(json.dumps(night), encoding="utf-8")

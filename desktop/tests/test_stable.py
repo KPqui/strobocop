@@ -1446,3 +1446,36 @@ def test_lamps_hang_where_setup_says(start):
         en.set["t_light"] = t
         far[t] = max(en._set_show(t, 1.0)["b"])
     assert far[20.0] == 0 and far[80.0] > 0                           # the corner lamp joins only when the music is big
+
+
+def test_the_album_light_thumps_with_the_kick(start, tmp_path):
+    """A deep kick that is there shows, even on a track whose design has no beat."""
+    sf = pytest.importorskip("soundfile")
+    np = pytest.importorskip("numpy")
+    s = start()
+    import album
+    sr, secs = 22050, 24
+    t = np.arange(secs * sr) / sr
+    kick = 0.7 * np.sin(2 * np.pi * 45 * t) * np.exp(-((t * 1.5) % 1) / 1.5 / 0.12)      # 90 a minute
+    kick[10 * sr:16 * sr] = 0                                                               # ... with a break
+    x = (kick + 0.08 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    got = [k[0] for k in album.kicks(x, sr)]
+    real = [b / 1.5 for b in range(1, 36) if not 10 <= b / 1.5 < 16]
+    assert all(min(abs(a - b) for a in got) < 0.05 for b in real) and len(got) <= len(real) + 1
+    assert album.kicks((0.15 * np.sin(2 * np.pi * 40 * t)).astype(np.float32), sr) == []    # a drone is no kick
+
+    sf.write(tmp_path / "album.wav", x, sr)                                              # an album added before
+    night = {"format": "strobocop-night", "album": "x", "duration_s": secs, "mixes": [], "beats": [],
+             "sections": [{"start": 0, "end": secs, "label": "groove", "energy": 0.5, "bars": 8}],
+             "tracks": [{"n": 1, "title": "one", "start": 0, "end": secs}],
+             "energy": {"t0": 0, "level": [0.5] * secs, "low": [0.5] * secs}}
+    (tmp_path / "strobocop.json").write_text(json.dumps(night))
+    album.add_kicks(tmp_path / "strobocop.json")
+    night = json.loads((tmp_path / "strobocop.json").read_text())
+    assert len(night["kicks"]) >= len(real)
+    sh = s.albumshow.AlbumScore(s.choreo.Choreo(night), [], {"tracks": [{"match": "one", "pulse": 0, "spark": 0, "ceil": 0.4}]})
+    lamps = [(str(i), False, p) for i, p in enumerate((-1, 0, 1))]
+    top = lambda at: max(v[0] for v in sh.render(at, at, 90, lamps).values())
+    on = [top(b + 0.02) for b in got if 4 < b < 9]
+    off = [top(b + 0.55) for b in got if 4 < b < 9]
+    assert min(on) > 2 * max(off)

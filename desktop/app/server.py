@@ -1137,6 +1137,8 @@ async def ws_handler(request):
             elif op == "set_load":
                 try:
                     night = next(x for x in set_nights() if x["id"] == m.get("id"))
+                    if night.get("kind") == "album":
+                        await asyncio.to_thread(album.add_kicks, set_root() / "OUT" / night["map"])
                     ch, show = load_night(night, ENGINE.state.get("set", {}).get("story") or choreo.STORY_NAMES[0])
                     ENGINE.set = {"choreo": ch, "t": 0.0, "t_at": time.perf_counter(), "playing": False, "night": night,
                                   "show": show, "names": None if night.get("kind") == "album" else

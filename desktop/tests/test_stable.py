@@ -1157,7 +1157,7 @@ def test_an_album_folder_becomes_a_show(start, tmp_path):
     (folder / "lightshow.json").write_text(json.dumps({"tracks": [
         {"match": "second", "colours": ["#002000", "#00ff00"], "quiet": "prism", "loud": "prism", "floor": 0.3, "ceil": 1, "segue": 12},
         {"match": "last", "colours": ["#ff0000"], "to": ["#0000ff"], "keeper": {"colour": "#ffff00", "level": 0.4},
-         "quiet": "ember", "loud": "ember", "floor": 0.3, "ceil": 1}]}))
+         "quiet": "ember", "loud": "ember", "floor": 0.3, "ceil": 1, "coda": {"colours": ["#00ff00"], "seconds": 6}}]}))
     s = start({"mode": "direct"})
     out = s.album.build(folder, s.data / "albums", say=lambda text: None)
     night = next(x for x in s.set_nights() if x["kind"] == "album")
@@ -1176,6 +1176,7 @@ def test_an_album_folder_becomes_a_show(start, tmp_path):
     early, late = seen[4 * 86], seen[4 * 111]                                     # the last track turns from red to blue ...
     assert early["0"][1][0] > early["0"][1][2] and late["0"][1][2] > late["0"][1][0]
     assert early["1"][1] == late["1"][1] == (255, 255, 0) and 0.3 < late["1"][0] < 0.42     # ... while the keeper holds
+    assert seen[4 * 109]["0"][1][1] >= 254 > 0 == seen[4 * 109]["0"][1][0] and seen[4 * 109]["1"][1] == (255, 255, 0)  # coda; keeper stays
     assert len(show.plan(30, 60, 50, lamps)["rows"]) == 50 and len(show.curve()) == 600 and len(show.strip()) == 3
 
 

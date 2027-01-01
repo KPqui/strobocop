@@ -1478,7 +1478,7 @@ def test_the_album_light_thumps_with_the_kick(start, tmp_path):
     top = lambda at: max(v[0] for v in sh.render(at, at, 90, lamps).values())
     on = [top(b + 0.02) for b in got if 4 < b < 9]
     off = [top(b + 0.55) for b in got if 4 < b < 9]
-    assert min(on) > 2 * max(off)
+    assert min(on) > 1.3 * max(off)                                                         # there, but slight
 
 
 def _song(np, sr):
@@ -1506,7 +1506,7 @@ def _song(np, sr):
     return (x + 0.0008 * rng.standard_normal(len(x))).astype(np.float32), side.astype(np.float32), truth
 
 
-def test_every_element_is_heard_and_has_its_lamps(start):
+def test_every_element_is_heard_and_the_light_stays_calm(start):
     np = pytest.importorskip("numpy")
     s = start()
     import album
@@ -1532,10 +1532,10 @@ def test_every_element_is_heard_and_has_its_lamps(start):
     sh.angles = {"f": 0.0, "l": -140.0, "r": 140.0}
     lamps = [("f", False, 0), ("l", False, s.E.DIR.BACK), ("r", False, s.E.DIR.BACK)]
     lvl = lambda t: {k: v[0] for k, v in sh.render(t, t, 120, lamps).items()}
-    after = [lvl(t + 0.02) for t in truth["snare"] if 3 < t < 14]
-    before = [lvl(t - 0.04) for t in truth["snare"] if 3 < t < 14]
-    rise = lambda lamp: sum(x[lamp] - y[lamp] for x, y in zip(after, before)) / len(after)
-    assert rise("l") > rise("f") + 0.1                                                      # the backbeat from behind
+    assert sh.pulse == [0.0]                                              # busy drums: the room does not blink along
+    seen = [lvl(k / 40) for k in range(40 * 3, 40 * 44)]
+    once = lambda k: any(abs(3 + k / 40 - x) < 1.3 for x in heard["drops"])                # the one lift at a drop is meant
+    assert max(abs(x[i] - y[i]) for k, (x, y) in enumerate(zip(seen, seen[4:])) if not once(k) for i in "flr") < 0.15
 
 
 def test_another_app_may_follow_only_when_switched_on(start):

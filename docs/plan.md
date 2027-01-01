@@ -32,8 +32,9 @@ Shared notes for anyone working on StroboCop. Decisions with reasons live in dec
 - Every show follows the music's long shape (crescendos, decrescendos, breaks, sudden stops), not only the beat: albums, DJ sets and
   live music alike.
 - An effect is there because of what the music does at that very moment, never as a style repeated.
-- What is clearly audible must be visible: a show file can tune a kick down, never leave it out by not knowing it is there.
-  The app listens to the files itself (on the PC); a show file is written without hearing them.
+- Listening shows are CALM by default: the light moves for a reason (the music shifts), not with every hit. A steady pulse
+  only where that low beat is the whole track, and slight. No lamp-to-lamp flicking. The app listens to the files
+  itself (on the PC); a show file is written without hearing them.
 - Another app on the PC may only watch (GET /follow: where a set or album is, what was heard, colours). Off until switched
   on in SET, this PC only, its own key, never titles or audio, never lamp control.
 - Whatever was picked last wins: a new scene, look, colour or Start clears anything left on (sync check, freeze, held strobe,
@@ -162,16 +163,11 @@ breaks, sudden stops, long swells, and the parts of a track, including which par
 - Demucs (splits a track into drums, bass, voice) was left out: its program is open source, but its trained model is for
   scientific use only. Guessing from the mixed sound with our own rules instead.
 
-**What the light does with it, and why**
-- Kick: the whole room breathes together (the body's pulse).
-- Snare / clap: the two lamps behind answer (the backbeat comes from around you).
-- Hats: a small shimmer in one lamp, only when the energy is high.
-- Bass note and weight: how deep and warm the colour is.
-- Melody or voice: carried by the front lamp; colour moves when the chords do.
-- Narrow sound gathers the light in front, wide sound spreads it. A build-up tightens it, a drop lets it go on the 1.
-- A part that returns brings its look back.
-Rules: at most two things drive the lamps at once (whatever leads the music then), the rest stay calm; bigger changes
-only on a bar line; the energy decides how much is allowed. The show file only sets mood and colours.
+**What the light does with it, and why** (reworked after the first real listening: too much blinking)
+- Low beat: a slight pulse only where it is the whole track; otherwise none.
+- Bass and tune: slow swells (smoothed over seconds), the tune in front, the bass behind, where they lead a part.
+- A new part comes in over 4 s; a chord change moves the colour over 3 s. A drop lifts the room once.
+- Snare and hats are heard (the lanes show them) but do not blink the lamps.
 
 **Screen:** SET shows "what I heard": one lane per element along the track, so a wrong guess can be seen and named.
 

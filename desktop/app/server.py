@@ -356,8 +356,9 @@ async def no_strangers(request, handler):
         name = ""
     h = request.headers
     here = name in ("localhost", "127.0.0.1", "::1") or name.endswith(".localhost")
-    # the one door for another app on this PC (a page opened from disk has no origin of its own): read only, own key
-    if request.path == "/follow" and request.method == "GET" and here and request.query.get("k") == follow_key():
+    # the one door for another app on this PC (a page opened from disk has no origin of its own). follow() checks the key
+    # itself, so that its "no" can be read there too: an old link must not look like STROBOCOP being off
+    if request.path == "/follow" and request.method == "GET" and here:
         return await handler(request)
     if ((request.remote or "") in ("127.0.0.1", "::1") and not here
             or h.get("Origin", f"http://{request.host}") != f"http://{request.host}"

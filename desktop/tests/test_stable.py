@@ -1555,7 +1555,10 @@ def test_another_app_may_follow_only_when_switched_on(start):
     assert ask(f"/follow?k={key}").status == 403                                  # switched off
     server.ENGINE.state["follow_on"] = True
     assert ask(f"/follow?k={key}", Origin="null").status == 200                    # a page opened from disk
-    assert ask("/follow?k=wrong", Origin="null").status == 403 and ask(f"/follow?k={server.KEY}").status == 403
+    no = ask("/follow?k=wrong", Origin="null")                                    # refused, and the app can tell
+    assert no.status == 403 and no.headers["Access-Control-Allow-Origin"] == "*" and not no.body
+    assert ask(f"/follow?k={server.KEY}").status == 403
+    assert ask(f"/follow?k={key}", Host="evil.example:8848", Origin="null").status == 403
     assert ask(f"/follow?k={key}", ip="10.0.0.5").status == 403 and ask(f"/follow?k={key}", method="POST", Origin="null").status == 403
     assert ask("/ws", Origin="null", ip="127.0.0.1").status == 403                  # nothing else opens to such a page
     night = {"format": "strobocop-night", "album": "secret name", "duration_s": 60, "mixes": [], "beats": [], "kicks": [[1.0, 0.5]],

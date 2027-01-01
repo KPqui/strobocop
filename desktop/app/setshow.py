@@ -68,6 +68,19 @@ def _accent(cols):
     return (r * 255, g * 255, b * 255)
 
 
+def contour(level, low, tracks):
+    """The long shape of the music, per second 0..1 within each track: crescendos rise, decrescendos fall."""
+    mix = [0.7 * a + 0.3 * b for a, b in zip(level, low)]
+    out = [0.0] * len(mix)
+    for tr in tracks:
+        a, b = int(tr["start"]), min(len(mix), int(math.ceil(tr["end"])))
+        seg = _smooth(mix[a:b], 4)
+        lo, hi = _pct(seg, 0.03), _pct(seg, 0.97)
+        for i, v in enumerate(seg):
+            out[a + i] = max(0.0, min(1.0, (v - lo) / max(0.12, hi - lo)))            # a level track stays level: no invented drama
+    return out
+
+
 class Score:
     ACT_ORDER = ("open", "rise", "peak", "release", "close")
 
@@ -106,6 +119,7 @@ class Score:
         self.ceil = [0.72 + 0.28 * (a - amin) / max(1e-6, amax - amin) for a in arc]
         self.ride = [0.06 + 0.94 * (r ** 1.4) for r in ride]   # (was r**2: grooves sat too dark, little contrast left)
         self.pos = _smooth(pos, 6)
+        self.shape = contour(lv, lo, ch.tracks)                   # the long shape: crescendos rise, decrescendos fall
         # --- 20 Hz onset trace for sparkle; per-track threshold ---
         sy = n.get("sync") or {}
         self.on_rate = float(sy.get("rate_hz", 20))
@@ -361,6 +375,7 @@ class Score:
         big_next = to_drop is not None and any(abs(pt - float(nxt["start"])) < 1 for pt in self.peak_t)
         quiet = lab in ("break", "intro", "outro")
         master = ceil * ((0.6 + 0.4 * ride) if quiet else (0.32 + 0.68 * ride))
+        master *= 0.55 + 0.45 * self._lerp(self.shape, t)        # the whole crescendo, not only this second
         out = {}
         for rank, i in enumerate(order):
             fid, fast, place = lamps[i]

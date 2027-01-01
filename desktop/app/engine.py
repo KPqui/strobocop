@@ -2070,6 +2070,21 @@ class Engine:
                 out[fid] = 40.0 * place if place != DIR.BACK else -140.0 if "left" in nm else 140.0 if "right" in nm else 180.0
         return out
 
+    def _long_shape(self, now):
+        """The music's long shape as it plays: 0.55 in its quiet stretches .. 1 at the top of a crescendo. 1 without live
+        sound, and for music that stays at one level (no invented drama)."""
+        db, a = getattr(self, "live_db", None), getattr(self, "audio", None) or {}
+        dt = min(0.5, max(0.0, now - getattr(self, "ls_t", now)))
+        self.ls_t = now
+        if db is None or not a.get("active") or not a.get("sound_t") or now - a["sound_t"] > 2:
+            return 1.0
+        slow = getattr(self, "ls", db)
+        slow += (db - slow) * min(1.0, dt / 4.0)                   # 4 s: a crescendo, not a drum hit
+        hi = max(slow, getattr(self, "ls_hi", slow) - dt / 20)     # the range of the last minutes, forgotten slowly
+        lo = min(slow, getattr(self, "ls_lo", slow) + dt / 20)
+        self.ls, self.ls_hi, self.ls_lo = slow, hi, lo
+        return 1.0 if hi - lo < 6 else 0.55 + 0.45 * (slow - lo) / (hi - lo)
+
     def _live_show(self, b, now, pal, best):
         """Live RAVE with one of the five SET MODE directors: sections from AUTO DJ (no beat = break,
         16 bars after the kicks return = drop), motif changes every 8 bars, fader ride from the input level,
@@ -2212,7 +2227,7 @@ class Engine:
                 return self._set_show(b, ag)
         else:
             b = self.beat_now(now) + rv.get("latency", 60) / 1000 * rv["bpm"] / 60   # run ahead of the lamps' lag
-            ag = self._auto(now)
+            ag = self._auto(now) * self._long_shape(now)
             self.psy_b = b
         if self.set_playing():
             pass                                              # the choreography picks looks and colours

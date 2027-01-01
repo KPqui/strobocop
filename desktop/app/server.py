@@ -6,6 +6,7 @@ on the home Wi-Fi. Other devices on the network need the pairing key (in the pho
 """
 import asyncio
 import json
+import math
 import os
 import secrets
 import shutil
@@ -1526,6 +1527,8 @@ async def show_loop(app):
             ENGINE.audio = {"active": AUDIO.source in ("PC SOUND", "INPUT") and not AUDIO.error,
                             "sound_t": DET.sound_t, "beat_t": DET.beat_t}
             ENGINE.live_level = DET.level
+            if DET.feat:                                          # loudness of everything heard, for the long shape
+                ENGINE.live_db = 10 * math.log10(sum(10 ** x for x in DET.feat[-1][1:]) + 1e-12)
             if n % 20 == 0:
                 fallback_check()
             house_result()

@@ -26,6 +26,8 @@ Shared notes for anyone working on StroboCop. Decisions with reasons live in dec
 - New ideas go into an existing page, never a new tab.
 - Daily light must be dependable; shows may stay a hobby tool.
 - Fades are smooth, never a visible jump.
+- Every show follows the music's long shape (crescendos, decrescendos, breaks), not only the beat: albums, DJ sets and
+  live music alike.
 - Whatever was picked last wins: a new scene, look, colour or Start clears anything left on (sync check, freeze, held strobe,
   pause light). A new switch that takes over the lamps goes into Engine.fresh() and into test_the_last_choice_wins.
 - Taste: grown-up and atmospheric, psychedelic is welcome, cheap party lights are not. Few colours that belong together, from a chosen
@@ -77,6 +79,20 @@ Goal: from the wall switches alone, always get a normal warm light, and give the
   still works with Wi-Fi, router or board gone.
 - Can fail: a lamp needs a few seconds to report back, so flips must not be too quick; a power cut must not count.
 - First step: measure on one lamp how fast it reports, then fix the timing.
+
+## Sync (plan and state, 0.70)
+Goal: everything meant to happen together reaches every lamp in the same moment, and on the beat.
+Found by measurement (simulated lamps and test tracks, not yet real ones):
+1. Each lamp had its own 6-per-second timer, so a soft hit reached lamps up to 0.1 s apart. Fix: one clock for all lamps;
+   a sudden rise goes to all of them at once.
+2. A correction per lamp from its answer times moved lamps against each other (answer time is not light time). Removed;
+   only the hand-set delay in SETUP stays.
+3. The album beat grid drifted up to 0.25 s within a track. Fix: lock it onto the hits along the track (now ~0.01 s).
+4. Busy bass and broken beats could put the beat off. Fix: lean on the loud bass hits for tempo and position.
+5. The PC's clock and waits step in 15 ms on Windows, and a slow phone page could stall the lamps. Fix: finer clock and
+   waits, frames on the beat lines, the pages never hold up the lamps.
+Still open (needs the real room): a lamp that reacts late by itself (Wi-Fi or bulb type). SETUP shows each lamp's Wi-Fi
+signal and answer time; the WHITE / BLACK lamp test shows who lags; the delay field evens it out.
 
 ## ESP32 board: the everyday light without the PC (desktop/app/device)
 Goal: everyday light from a phone never goes through the PC: Sundown, vacation, rooms and colours live on the board. The PC stays

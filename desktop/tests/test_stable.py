@@ -2,6 +2,7 @@
 import asyncio
 import datetime
 import json
+import math
 import shutil
 import socket
 import re
@@ -1270,3 +1271,38 @@ def test_the_album_copy_never_clips_and_offers_the_singles(start, tmp_path):
     singles = json.loads((out.with_name("Hot singles") / "strobocop.json").read_text())
     assert [t["title"] for t in singles["tracks"]] == ["Part1", "Part2", "Part3"]
     assert {n["name"] for n in s.set_nights() if n["kind"] == "album"} == {"Hot", "Hot singles"}
+
+
+def test_the_album_light_follows_a_crescendo(start):
+    s = start()
+    secs = 200
+    level = [min(1.0, 0.1 + i / 100) if i < 100 else max(0.1, 1.0 - (i - 100) / 100) for i in range(secs)]   # up, then down
+    night = {"format": "strobocop-night", "album": "x", "duration_s": secs, "sections": [
+        {"start": 0, "end": secs, "label": "groove", "energy": 0.5, "bars": 8}], "mixes": [], "beats": [],
+        "tracks": [{"n": 1, "title": "one", "start": 0, "end": secs}], "energy": {"t0": 0, "level": level, "low": level}}
+    show = s.albumshow.AlbumScore(s.choreo.Choreo(night), [], {"tracks": [
+        {"match": "one", "quiet": "calm", "loud": "calm", "floor": 0.0, "ceil": 1.0, "swell": 1.0}]})
+    lamps = [(str(i), False, p) for i, p in enumerate((-1, -0.5, 0, 0.5, 1))]
+    lit = lambda t: sum(v[0] > 0.03 for v in show.render(t, t, 100, lamps).values())
+    total = lambda t: sum(v[0] for v in show.render(t, t, 100, lamps).values())
+    assert lit(12) <= 2 and lit(100) == 5 and lit(185) <= 2 and total(100) > 5 * total(12)
+
+
+def test_live_light_follows_the_long_swell(start, monkeypatch):
+    s = start()
+    en, now = s.ENGINE, [10.0]
+    assert en._long_shape(now[0]) == 1.0                                  # no live sound: nothing changes
+    got = []
+    for k in range(40 * 90):
+        now[0] = 10 + k / 40
+        en.live_db = -30 + 18 * math.sin(math.pi * k / (40 * 60))         # swells over 30 s, falls back
+        en.audio = {"active": True, "sound_t": now[0], "beat_t": None}
+        got.append(en._long_shape(now[0]))
+    assert got[40 * 32] > 0.95 and got[40 * 62] < 0.7 and max(abs(a - b) for a, b in zip(got[200:], got[201:])) < 0.02
+    en.ls = en.ls_hi = en.ls_lo = None
+    del en.ls, en.ls_hi, en.ls_lo
+    for k in range(400):
+        now[0] += 1 / 40
+        en.live_db = -20.0 + (k % 7) * 0.3                                 # level music: left alone
+        en.audio = {"active": True, "sound_t": now[0], "beat_t": None}
+        assert en._long_shape(now[0]) == 1.0

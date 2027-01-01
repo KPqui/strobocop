@@ -3,7 +3,8 @@
 lightshow.json in the album folder says, per track: "match" (words of the title), "colours" (dark to bright), "to" (the
 colours it has turned into by the end of the track), "quiet" and "loud" (a movement each), "floor" and "ceil" (0..1),
 "period" (seconds), "spark" (new sounds flicker), "pulse" (breathes with the beat), "keeper" ({"colour", "level"}: the front
-lamp holds this one steady), "coda" ({"colours", "seconds"}: near the track's end the light slowly winds inward
+lamp holds this one steady), "swell" (0..1: how far the lit part of the room grows and shrinks with the music's
+crescendos), "contrast" (1 = light follows the loudness evenly, more = quiet parts go darker), "coda" ({"colours", "seconds"}: near the track's end the light slowly winds inward
 in a spiral of those colours, down to the front lamp), "segue" (seconds this track melts in over the one before, 4). No strobes and no white hits: this is for sitting and listening. Without the file: slow embers
 in red."""
 
@@ -155,7 +156,6 @@ class AlbumScore(setshow.Score):
         self.design = match(design, ch.tracks)                    # first: Score already asks for colours
         self.starts = [t["start"] for t in ch.tracks]
         super().__init__(ch, palettes)
-        self.slow = setshow._smooth(self.ride, 5)                 # which of the two movements: not a second-by-second matter
         self.angles = {}                                          # lamp id -> degrees, set by the engine
 
     def _ti(self, t):
@@ -170,7 +170,7 @@ class AlbumScore(setshow.Score):
 
     def curve(self, n=600):
         D = max(1.0, self.ch.dur)
-        return [round(self._lerp(self.ride, D * i / n) * self.design[self._ti(D * i / n)]["ceil"], 3) for i in range(n)]
+        return [round(self._lerp(self.shape, D * i / n) * self.design[self._ti(D * i / n)]["ceil"], 3) for i in range(n)]
 
     def strip(self):
         return [{"t": tr["start"], "e": tr["end"], "p": tr.get("title", ""), "act": "album",
@@ -178,8 +178,9 @@ class AlbumScore(setshow.Score):
 
     def _track(self, i, t, b, lamps):
         d, tr = self.design[i], self.ch.tracks[i]
-        e = self._lerp(self.ride, t)
-        w = clamp((self._lerp(self.slow, t) - 0.3) / 0.4)
+        rise = self._lerp(self.shape, t)                          # where the music is in its crescendo
+        e = 0.05 + 0.95 * rise ** max(0.3, float(d.get("contrast", 1.4)))
+        w = clamp((rise - 0.35) / 0.35)
         w = w * w * (3 - 2 * w)
         u = clamp((t - tr["start"]) / max(1.0, tr["end"] - tr["start"]))
         bg = self.ch.beats.get(tr["n"]) or {}
@@ -193,18 +194,21 @@ class AlbumScore(setshow.Score):
         on = self.onset_at(t)
         who = int(FXE._hash(int(t * 4), 7) * n)
         turn, out = u * u * (3 - 2 * u), {}                       # how far the colours have travelled to "to"
+        spread, here = float(d.get("swell", 0.6)), (t / 97.0 % 1) * n      # the lit part: a place drifting round the room
         for fid, _, _ in lamps:
             c = {"t": t, "b": b, "u": u, "per": float(d["period"]), "n": n, "i": circle.index(fid), "far": front.index(fid),
                  "ang": angle[fid], "beat": beat, "p": circle.index(fid) / n}
             (v1, p1), (v2, p2) = d["quiet"](c), d["loud"](c)
             v, pos = v1 + (v2 - v1) * w, p1 + (p2 - p1) * w
-            lvl = d["floor"] + (d["ceil"] - d["floor"]) * e * v
+            away = abs(c["i"] - here)
+            inside = clamp(1.0 + rise * n / 2 - min(away, n - away))    # the light grows from one spot to all of them
+            lvl = d["floor"] + (d["ceil"] - d["floor"]) * e * v * (1 - spread + spread * inside)
             if beat and d["pulse"]:
                 k = d["pulse"] * sure
                 lvl *= 1 - k + k * math.exp(-(b % 1.0) * spb / 0.3)
             if d["spark"] and on > 0:
                 lvl += d["spark"] * on * d["ceil"] * (0.8 if c["i"] == who else 0.15)
-            x = pos + 0.3 * (e - 0.5) + 0.2 * (self._lerp(self.pos, t) - 0.5)
+            x = 0.65 * pos + 0.35 * rise + 0.2 * (self._lerp(self.pos, t) - 0.5)      # a crest brings the bright colours
             col = setshow._mix(shade(d["rgb"], x), shade(d["to"], x), turn)
             if d["fold"]:                                         # the spiral: winding slowly in to the front lamp
                 x = (t - (tr["end"] - 8 - d["fold"][1])) / d["fold"][1]

@@ -128,8 +128,9 @@ def features(mono, sr):
     return rms, low, cen, flux
 
 
-def tempo(flux, low):
-    """(beat times, how sure 0..1) of one track, assuming a steady tempo; ([], 0) when there is no pulse."""
+def tempo(flux, low, sr=44100):
+    """(beat times in seconds, how sure 0..1) of one track; ([], 0) when there is no pulse. A coarse tempo first, then the
+    beats are locked onto the hits all along the track (a grid from one number drifts by a quarter second)."""
     x = flux - flux.mean()
     n = len(x)
     if n < 20 * FPS or not np.any(x):
@@ -146,11 +147,24 @@ def tempo(flux, low):
             best, per, strength = w, p, s
     if not per or strength < 0.04:
         return [], 0.0
-    grid = np.arange(0, n - 1, per)
-    off = max(range(int(per) + 1), key=lambda o: float(flux[np.clip((grid + o).astype(int), 0, n - 1)].sum()))
-    beats = (grid + off)[(grid + off) < n]
-    bar = max(range(4), key=lambda k: float(low[beats[k::4].astype(int)].sum()))
-    return [round(float(b) / FPS, 3) for b in beats[bar:]], min(1.0, max(0.0, (strength - 0.04) / 0.2))
+    # where the beat sits, window by window: how far the hits are from a grid of that period (an angle), kick first
+    kick = np.clip(np.diff(low, prepend=low[:1]), 0, None)
+    hits = flux / (flux.std() + 1e-9) + 2 * kick / (kick.std() + 1e-9)
+    hits = np.clip(hits - np.median(hits), 0, None)
+    size = int(max(8 * per, 6 * FPS))
+    turn, w = np.exp(-2j * np.pi * np.arange(n) / per), np.hanning(size)
+    starts = range(0, max(1, n - size + 1), max(1, size // 4))
+    z = np.array([np.sum(hits[a:a + size] * w[:n - a] * turn[a:a + size]) for a in starts])
+    at = np.array([a + min(size, n - a) / 2 for a in starts])
+    ok = np.abs(z) > 0.35 * np.median(np.abs(z))                        # a break has no say: its beats are carried over
+    angle = np.unwrap(np.angle(z[ok]))
+    k = np.arange(-1, int(n / per) + 2)
+    beats = per * (k - np.interp(per * k, at[ok], angle) / (2 * np.pi))
+    beats = per * (k - np.interp(beats, at[ok], angle) / (2 * np.pi))
+    beats = beats[(beats >= 0) & (beats < n - 1)]
+    bar = max(range(4), key=lambda j: float(low[beats[j::4].astype(int)].sum()))
+    late = WIN / 2 / sr                                                 # a hit shows when it reaches the window's middle
+    return [round(float(b) / FPS + late, 3) for b in beats[bar:]], min(1.0, max(0.0, (strength - 0.04) / 0.2))
 
 
 def sections(level, start):
@@ -258,7 +272,7 @@ def render(files, out, name, folder, singles, say):
     b64 = lambda x: base64.b64encode((x * 255).astype(np.uint8).tobytes()).decode()
     beats, secs = [], []
     for tr, (r, lw, _, fl) in zip(tracks, parts):
-        bt, sure = tempo(fl, lw)
+        bt, sure = tempo(fl, lw, sr)
         beats.append({"track": tr["n"], "beats": [round(tr["start"] + b, 3) for b in bt], "downbeat_first_index": 0,
                       "sure": round(sure, 2)})
         a, z = int(tr["start"]), max(int(tr["start"]) + 1, min(len(level), int(tr["end"])))

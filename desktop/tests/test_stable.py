@@ -1429,7 +1429,7 @@ def test_a_set_plays_in_the_music_room_unless_picked(start):
 def test_lamps_hang_where_setup_says(start):
     s = start()
     en = s.ENGINE
-    en.fixtures[:] = [{"id": "a", "name": "window left", "spot": "front"}, {"id": "b", "name": "window right", "spot": "far corner"},
+    en.fixtures[:] = [{"id": "a", "name": "one", "spot": "front"}, {"id": "b", "name": "two", "spot": "far corner"},
                       {"id": "c", "name": "wall left"}, {"id": "d", "name": "wall right"}]
     assert en.lamp_angles() == {"a": 0.0, "b": 75.0, "c": -140.0, "d": 140.0}
     assert [p for _, _, p in en.set_lamps()] == [0, 1, s.E.DIR.BACK, s.E.DIR.BACK]

@@ -3,7 +3,8 @@
 lightshow.json in the album folder says, per track: "match" (words of the title), "colours" (dark to bright), "to" (the
 colours it has turned into by the end of the track), "quiet" and "loud" (a movement each), "floor" and "ceil" (0..1),
 "period" (seconds), "spark" (new sounds flicker), "pulse" (breathes with the beat), "keeper" ({"colour", "level"}: the front
-lamp holds this one steady), "segue" (seconds this track melts in over the one before, 4). No strobes and no white hits: this is for sitting and listening. Without the file: slow embers
+lamp holds this one steady), "coda" ({"colours", "seconds"}: near the track's end the light slowly winds inward
+in a spiral of those colours, down to the front lamp), "segue" (seconds this track melts in over the one before, 4). No strobes and no white hits: this is for sitting and listening. Without the file: slow embers
 in red."""
 
 import math
@@ -142,7 +143,10 @@ def match(design, tracks):
         keep = d.get("keeper")
         if keep:
             keep = (FXE.hex_rgb(keep["colour"]), clamp(float(keep.get("level", 0.3))))
-        out.append(dict(d, rgb=cols, to=to, keep=keep, quiet=MOVES.get(d.get("quiet"), ember), loud=MOVES.get(d.get("loud"), tide)))
+        coda = d.get("coda")
+        if coda:
+            coda = ([FXE.hex_rgb(x) for x in coda["colours"]], max(20.0, float(coda.get("seconds", 90))))
+        out.append(dict(d, rgb=cols, to=to, keep=keep, fold=coda, quiet=MOVES.get(d.get("quiet"), ember), loud=MOVES.get(d.get("loud"), tide)))
     return out
 
 
@@ -202,6 +206,16 @@ class AlbumScore(setshow.Score):
                 lvl += d["spark"] * on * d["ceil"] * (0.8 if c["i"] == who else 0.15)
             x = pos + 0.3 * (e - 0.5) + 0.2 * (self._lerp(self.pos, t) - 0.5)
             col = setshow._mix(shade(d["rgb"], x), shade(d["to"], x), turn)
+            if d["fold"]:                                         # the spiral: winding slowly in to the front lamp
+                x = (t - (tr["end"] - 8 - d["fold"][1])) / d["fold"][1]
+                if 0 < x < 1:
+                    turns = x * x * d["fold"][1] / 24             # at its fastest one round in 12 s
+                    ahead = abs(c["p"] - turns % 1)
+                    glow = max(0.0, 1 - min(ahead, 1 - ahead) * n / 2.2)
+                    inward = clamp((n * (1 - x) + 1 - c["far"]) / 1.5)  # the outer lamps let go first, softly
+                    k = clamp(3 * x) * clamp(6 * (1 - x))
+                    col = setshow._mix(col, shade(d["fold"][0], (c["p"] + turns) % 1), k)
+                    lvl += (d["ceil"] * (0.35 + 0.65 * glow) * inward - lvl) * k
             if d["keep"] and c["far"] == 0:                       # the keeper: one lamp, its own colour, barely breathing
                 col, lvl = d["keep"][0], d["keep"][1] * (0.85 + 0.15 * noise(t / 3, 99))
             out[fid] = (clamp(lvl), col)

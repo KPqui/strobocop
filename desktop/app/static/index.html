@@ -391,7 +391,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
    </div>
    <div class="mRow">
     <span class="segH" id="hSrc" title="what the lights listen to"><button data-src="PC SOUND">PC sound</button><button data-src="INPUT">PC mic</button></span>
-    <span class="segH" id="mChange" title="what changes at the end of each round"><button data-ch="BOTH">Both</button><button data-ch="LOOK">Patterns</button><button data-ch="COLOUR">Colours</button><button data-ch="ONE">Alternate</button></span>
+    <span class="segH" id="mChange" title="what changes at the end of each round"><button data-ch="BOTH">Both</button><button data-ch="LOOK">Patterns</button><button data-ch="COLOUR">Colours</button><button data-ch="ONE">Alternate</button><button data-ch="STAY" title="no changing over: the pattern and colours you pick stay">Stay</button></span>
     <span class="segH" id="hEvery" title="bars per round"><button data-b="8">8</button><button data-b="16">16</button><button data-b="32">32</button><button data-b="64">64</button></span>
     <span class="segH" id="mCue"><button data-cue="0">Play now</button><button data-cue="1">Cue next</button></span>
    </div>
@@ -1604,7 +1604,7 @@ function homeBuild(){
     const ro = Object.assign({}, S.rave.rotate || {});
     if (!(ro.looks || []).length) ro.looks = mStarter();
     if (!(ro.palettes || []).length) ro.palettes = (S.rave.palettes || []).map((_, i) => i).slice(0, 8);
-    ro.on = true; if (!ro.mix) ro.mix = MIX[1];
+    ro.on = !ro.stay; if (!ro.mix) ro.mix = MIX[1];
     set(['mode'], 'rave');
     if (S.rave.show) set(['rave', 'show'], null);                          // Start is this page's rotation:
     if ((S.rave.arrange || {}).on) set(['rave', 'arrange'], Object.assign({}, S.rave.arrange, {on: false}));   // nothing from ADVANCED in its way
@@ -1700,7 +1700,7 @@ function musicRender(){
   mAdopt();
   const r = S.rave, ro = r.rotate || {}, nx = nextInfo(), pi = r.palette % r.palettes.length, rave = S.mode === 'rave';
   $('hShow').textContent = rave ? 'Stop' : 'Start';
-  document.querySelectorAll('#mChange button').forEach(b => b.classList.toggle('on', b.dataset.ch === (ro.change || 'BOTH')));
+  document.querySelectorAll('#mChange button').forEach(b => b.classList.toggle('on', b.dataset.ch === (ro.stay && !ro.on ? 'STAY' : ro.change || 'BOTH')));
   document.querySelectorAll('#hEvery button').forEach(b => b.classList.toggle('on', +b.dataset.b === (ro.bars || 16)));
   document.querySelectorAll('#mCue button').forEach(b => b.classList.toggle('on', (b.dataset.cue === '1') === HOME.cue));
   const key = JSON.stringify([mLooksPicked(), mPalsPicked(), rave && r.preset, rave && pi, nx.look, nx.palette, r.palettes.length, CFG.fixtures.length]);
@@ -1728,7 +1728,9 @@ function musicBuild(){
   document.querySelectorAll('[data-medit]').forEach(b => b.onclick = () => musicEdit(b.dataset.medit));
   $('mEditOk').onclick = () => { $('mEdit').classList.add('hide'); HOME.mKey = ''; musicRender(); };
   $('mEdit').onclick = e => { if (e.target === $('mEdit')) $('mEditOk').onclick(); };
-  $('mChange').querySelectorAll('button').forEach(b => b.onclick = () => set(['rave', 'rotate'], Object.assign({}, S.rave.rotate, {change: b.dataset.ch})));
+  $('mChange').querySelectorAll('button').forEach(b => b.onclick = () => { const ro = Object.assign({}, S.rave.rotate), stay = b.dataset.ch === 'STAY';
+    if (!stay) { ro.change = b.dataset.ch; if (ro.stay && S.mode === 'rave') ro.on = true; } else ro.on = false;
+    ro.stay = stay; set(['rave', 'rotate'], ro); });
   $('mCue').querySelectorAll('button').forEach(b => b.onclick = () => { HOME.cue = b.dataset.cue === '1'; localStorage.setItem('sc_mcue', HOME.cue ? '1' : '0'); musicRender(); });
   document.querySelectorAll('[data-mx]').forEach(b => b.onclick = () => {
     const k = b.dataset.mx;

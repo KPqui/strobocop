@@ -992,3 +992,25 @@ def test_a_version_that_crashes_later_is_taken_back(tmp_path, monkeypatch):
     for t in range(5):
         player.crashed(20000 + t)                                                           # nothing left to go back to: no harm
     assert (tmp_path / "crashes.txt").read_text().split() == [str(20000 + t) for t in range(5)]
+
+
+def test_handed_to_wiz_the_board_is_silent_until_taken_back(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sundown.txt").write_text("")
+    hw = SoftHw(1000)
+    told = []
+    hw.tell_pc = told.append
+    conf = {"made": 0, "key": "K", "lamps": export.lamps(WIZ)[0]}
+    p = player.Player(conf, hw)
+    p.do({"free": "1"})
+    assert p.state()["free"] and told == ["wiz 1 1000"]
+    p.do({"set": "full", "room": ""})                                 # nothing else works meanwhile
+    asyncio.run(p.pause(1))
+    assert not p.own and not hw.sent
+    assert player.Player(conf, hw).free                               # a power cut changes nothing
+    p.toggle()                                                        # the button on the box takes them back
+    assert not p.free and p.on and told[-1].startswith("wiz 0 ")
+    hw.words = [b"wiz 1 2000 K", b"wiz 0 1500 K", b"wiz 0 3000 WRONG"]  # handed over on the PC; older and wrong ones don't count
+    asyncio.run(p.pause(1))
+    assert p.free and p.free_t == 2000 and told[-1] == "wiz 1 2000"

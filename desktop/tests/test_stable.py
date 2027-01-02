@@ -1636,3 +1636,44 @@ def test_movement_strength_moves_a_home_scene_more(start, monkeypatch):
             seen.append(en._direct()[en.fixtures[0]["id"]][0])
         return max(seen) - min(seen)
     assert dip(25) < dip(100) < dip(175)
+
+
+def test_handed_to_wiz_the_pc_sends_nothing_until_taken_back(start, monkeypatch):
+    server = start()
+    (server.data / "device.json").write_text('{"key": "KEY"}')
+    log = []
+
+    class Driver:
+        name = "x"
+
+        async def start(self):
+            log.append("start")
+
+        async def stop(self):
+            log.append("stop")
+
+    class Out:
+        def sendto(self, data, addr):
+            log.append(data)
+    monkeypatch.setattr(server, "DRIVER", Driver())
+
+    async def go():
+        ear = server.BoardEar()
+        ear.connection_made(Out())
+
+        async def hears(x):
+            ear.datagram_received(x, ("10.0.0.9", 38777))
+            await asyncio.sleep(0.05)
+        await server.set_free(True)
+        t = server.ENGINE.state["wiz"][1]
+        assert server.free() and log[0] == "stop" and log[-1] == f"wiz 1 {t} KEY".encode()
+        log.clear()
+        await hears(b"take KEY")                                      # the box may not hand them back to us
+        await server.board_turn(False)
+        assert log == [] and not server.BOARD["has"]
+        await hears(b"wiz 0 %d KEY" % (t - 5))                        # older than ours: ignored
+        await hears(b"wiz 0 %d WRONG" % (t + 5))
+        assert server.free()
+        await hears(b"wiz 0 %d KEY" % (t + 5))                        # taken back on the box's page
+        assert not server.free() and log[0] == "start" and server.ENGINE.state["wiz"] == [0, t + 5]
+    asyncio.run(go())

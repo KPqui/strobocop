@@ -98,6 +98,8 @@ over Wi-Fi. Only a new Wi-Fi password or a new board needs the setup again.
 - Shows to the music stay on the PC.
 - Time comes from Wi-Fi, or from the board's battery clock if it has one. With neither, evenings shift by as long as the power was gone.
 - After a power cut it carries on by itself. A lamp out of reach is skipped and tried again; a hanging board restarts itself.
+- **Hand the lamps to the WiZ app** (PC HOME page and the M5Stack page): neither sends the lamps anything, until you
+  take them back there (the M5Stack's button takes them back too).
 - Hold the button half a second: on / off. Green = working, orange = a lamp doesn't answer, blue = time not confirmed, dark = off.
 - Both pages must also run on Safari 15.6 (old tablets).
 - Lamp addresses and the Wi-Fi password are only on the PC and, readable, on the board. The page is plain HTTP inside the home Wi-Fi.

@@ -109,6 +109,7 @@ select,input[type=number],input[type=time]{font:14px var(--mono);background:var(
 </head>
 <body>
 <button id="boardBar" class="hide" style="position:sticky;top:0;z-index:60;width:100%;min-height:48px;border:0;background:#FFB000;color:#050607;font:600 15px system-ui,sans-serif;padding:8px 16px;cursor:pointer">The lights were set on the M5Stack page. Tap here, or change any light, to take them back. Vacation lights end then.</button>
+<button id="freeBar" class="hide" style="position:sticky;top:0;z-index:61;width:100%;min-height:48px;border:0;background:#7FB2FF;color:#050607;font:600 15px system-ui,sans-serif;padding:8px 16px;cursor:pointer">The lamps belong to the WiZ app: nothing here reaches them, Sundown and Vacation wait. Tap to take them back.</button>
 <div id="waitBanner" style="display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;background:#FFB000;color:#050607;font:800 13px var(--mono);letter-spacing:.08em;padding:10px 16px;border-radius:8px;box-shadow:0 4px 20px #0008"></div>
 <label id="mstBar" title="one brightness for all lamps, in every mode"><span id="mstLbl">MASTER</span><span class="mstS"><input type="range" id="mst" min="1" max="100" step="1" aria-label="master brightness, all lamps"><button type="button" id="mstC" aria-label="back to the comfort spot" title="comfort spot: tap to come back here"></button></span><b id="mstV">-</b></label>
 <header>
@@ -371,6 +372,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
     <p class="note" id="hVacNote" style="margin:0"></p>
     <div class="segH" id="hLively"><button data-l="1">Quiet</button><button data-l="2">Normal</button><button data-l="3">Busy</button></div>
     <button class="linkb" id="hVacPrev"></button>
+    <button class="linkb" id="hFree">Hand the lamps to the WiZ app</button>
     <div id="hBoard" class="hide"><p class="note" style="margin:0 0 6px">The M5Stack's own page works with the PC off. Open it on the phone once and add it to the home screen.</p>
      <a id="hBoardA" class="linkb" target="_blank" rel="noreferrer">Open the M5Stack page</a><img id="hBoardQr" class="hide" alt="QR code of the M5Stack page" width="180" height="180" style="display:block;margin-top:8px;border-radius:8px"></div>
    </section>
@@ -1781,6 +1783,8 @@ function boardLink(url){
   $('hBoardA').href = url; $('hBoard').classList.remove('hide');
   if (/localhost$|^127\./.test(location.hostname)) { $('hBoardQr').src = '/qr.svg?board=1&' + Date.now(); $('hBoardQr').classList.remove('hide'); } }
 $('boardBar').onclick = () => send({op:'board_back'});
+$('freeBar').onclick = () => send({op:'free', on:false});
+$('hFree').onclick = () => confirm('Hand the lamps to the WiZ app? StroboCop stops sending them anything, Sundown and Vacation too, until you take them back.') && send({op:'free', on:true});
 function homeFrame(m){
   if ('blackout' in m && S.blackout !== m.blackout) { S.blackout = m.blackout; homeRender(); }   // BLACKOUT is pressed as a hit, not saved by set()
   homeWarn(m.status);
@@ -2246,7 +2250,7 @@ function connect(){
     LASTMSG = Date.now(); GONE = false;
     const m = JSON.parse(ev.data);
     if (m.type && (m.type.startsWith('set_') || m.type === 'toast')) { setMsg(m); return; }
-    if (m.type === 'frame') { BOARD = !!m.board; $('boardBar').classList.toggle('hide', !BOARD); boardLink(m.board_url); phoneLink(m.phone_url); if (REMOTE && m.setpos) SETA.update(m.setpos); if ($('setGroove')) $('setGroove').textContent = m.groove ? ({PULSE:'FOUR TO THE FLOOR · sweeps, fans, kick pump', BROKEN:'BROKEN BEAT' + (m.groove.half ? ' (HALF-TIME)' : '') + ' · lamps hit on the real drums, windows swing', WASH:'PADS / NO BEAT · slow tide round the room', FLOAT:'AMBIENT · slow waves, near dark'})[m.groove.kind] || m.groove.kind : ''; setFrame(m); }
+    if (m.type === 'frame') { BOARD = !!m.board; $('freeBar').classList.toggle('hide', !m.free); $('boardBar').classList.toggle('hide', !BOARD || !!m.free); boardLink(m.board_url); phoneLink(m.phone_url); if (REMOTE && m.setpos) SETA.update(m.setpos); if ($('setGroove')) $('setGroove').textContent = m.groove ? ({PULSE:'FOUR TO THE FLOOR · sweeps, fans, kick pump', BROKEN:'BROKEN BEAT' + (m.groove.half ? ' (HALF-TIME)' : '') + ' · lamps hit on the real drums, windows swing', WASH:'PADS / NO BEAT · slow tide round the room', FLOAT:'AMBIENT · slow waves, near dark'})[m.groove.kind] || m.groove.kind : ''; setFrame(m); }
     if (m.type === 'hello') { if (m.follow) { $('followRow').style.display = ''; $('followUrl').value = m.follow; } $('ver').textContent = m.version;  S = m.state; CFG = m.config; L = m.lists; AUDIO.source = m.source; AUDIO.inputs = m.inputs || []; $('phone').textContent = m.phone_url; if (/localhost$|^127\./.test(location.hostname)) $('qr').src = '/qr.svg?' + Date.now(); else $('qr').style.display = 'none'; buildStatic(); render(); }
     else if (m.type === 'config') { CFG = m.config; homeBuild(); document.querySelectorAll('#stage .keepB[data-keep]').forEach(b => { const f = CFG.fixtures.find(x => x.id === b.dataset.keep) || {}; b.classList.toggle('on', !!f.keep_on); b.textContent = 'KEEP ' + (f.keep_on ? 'ON' : 'OFF'); }); document.querySelectorAll('#stage .keepS:not(.trimS)').forEach(sl => { const f = CFG.fixtures.find(x => x.id === sl.dataset.keeps) || {}; if (document.activeElement !== sl) { sl.value = f.keep_on || f.keep_level || 25; $('kv_' + sl.dataset.keeps).textContent = sl.value + '%'; } }); render(); }
     else if (m.type === 'inputs') { AUDIO.inputs = m.inputs; render(); }

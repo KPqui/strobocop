@@ -753,7 +753,7 @@ async def fade_and_exit():
     if time.perf_counter() - BOARD["seen"] < 150:
         moved = board_tonight()
         try:
-            if not BOARD["has"]:
+            if not BOARD["has"] and not free():
                 await asyncio.wait_for(DRIVER.stop(), 9)
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
                 for _ in range(3):                      # a lost message only costs the usual 45 s
@@ -764,6 +764,9 @@ async def fade_and_exit():
         except Exception as ex:
             print("handing over:", ex)
         logt("quit: the lamps went to the M5Stack")
+        os._exit(0)
+    if free():                      # the lamps are not ours: leave them as they are
+        save_state()
         os._exit(0)
     keep = ENGINE.state.get("power", True)
     ENGINE.state["power"] = False
@@ -1037,7 +1040,11 @@ async def ws_handler(request):
                 ENGINE.melting = None                        # picked by hand: no slow glide in the way
                 if op == "set" and m["path"][0] in ("mode", "direct", "home_scene", "room_hold", "scene_evening"):
                     ENGINE.ev = None                         # a new pick: the evening counts for it afresh
-                if BOARD["has"]:
+                if BOARD["has"] and not free():
+                    await board_back()
+            if op == "free":
+                await set_free(bool(m.get("on")))
+                if not free() and BOARD["has"]:
                     await board_back()
             if op == "set":
                 pth, val = m["path"], m["value"]
@@ -1649,7 +1656,7 @@ async def show_loop(app):
             # RAVE + BLACK: brightness stays put and hits are sent as colour (one packet, true black between hits)
             test = ENGINE.testing()
             try:
-                if BOARD["has"]:
+                if BOARD["has"] or free():
                     pass
                 else:
                     await DRIVER.send(frame, fast=bool(st.get("snappy")) or test or (rave and dark == "BLACK"),
@@ -1662,7 +1669,7 @@ async def show_loop(app):
                 loop_error("lamps", ex)
             n += 1
             if n % 2 == 0 and CLIENTS and (ui is None or ui.done()):      # UI gets 20 updates a second, and a slow
-                ui = asyncio.create_task(broadcast({"type": "frame", "board": BOARD["has"], "board_url": board_url() if n % 40 == 0 else None, "phone_url": phone_link() if n % 40 == 0 else None,
+                ui = asyncio.create_task(broadcast({"type": "frame", "board": BOARD["has"], "free": free(), "board_url": board_url() if n % 40 == 0 else None, "phone_url": phone_link() if n % 40 == 0 else None,
                                  "rgb": {k: "#%02x%02x%02x" % tuple(int(round(c)) for c in v) for k, v in frame.items()},
                                  "step": ENGINE.step, "bpm": ENGINE.state["rave"]["bpm"], "level": DET.level,
                                  "source": AUDIO.source, "audio_error": AUDIO.error, "status": DRIVER.status,
@@ -1783,6 +1790,39 @@ def sync_autostart():
 BOARD = {"has": False, "t": 0.0, "lock": asyncio.Lock(), "fp": None, "busy": False, "ip": None, "seen": -1e9, "out": None}      # somebody took the lamps over on the phone page of device/player.py
 
 
+def free():
+    """HAND TO WIZ: neither this PC nor the M5Stack sends the lamps anything until somebody takes them back."""
+    return bool((ENGINE.state.get("wiz") or [0])[0])
+
+
+def tell_free():
+    """The newer of the two wins, so a hand-over made on the M5Stack's page while this PC was off holds here too."""
+    on, t = ENGINE.state.get("wiz") or (0, 0)
+    try:
+        key = json.loads((DATA / "device.json").read_text())["key"]
+    except (OSError, ValueError, KeyError):
+        return
+    if BOARD["out"] and t:
+        for ip in filter(None, ("255.255.255.255", BOARD["ip"])):
+            try:
+                BOARD["out"].sendto(f"wiz {on} {t} {key}".encode(), (ip, 38777))
+            except OSError:
+                pass
+
+
+async def set_free(on, t=None):
+    async with BOARD["lock"]:
+        was, old = ENGINE.state.get("wiz") or (0, 0)
+        ENGINE.state["wiz"] = [int(on), t or max(int(time.time()), old + 1)]
+        _dirty["t"] = time.perf_counter()
+        if bool(on) != bool(was) and not BOARD["has"]:
+            if not on:
+                BOOT["t"] = time.perf_counter() - BOOT_HOLD + 0.7
+            await (DRIVER.stop() if on else DRIVER.start())
+            logt("the lamps were handed to the WiZ app" if on else "the lamps were taken back from the WiZ app")
+    tell_free()
+
+
 async def board_turn(has):
     """Gives the lamps to the stand-alone device, or takes them back."""
     async with BOARD["lock"]:
@@ -1791,7 +1831,8 @@ async def board_turn(has):
             BOARD["has"] = has
             if not has:
                 BOOT["t"] = time.perf_counter() - BOOT_HOLD + 0.7      # a moment to read what they show, then glide
-            await (DRIVER.stop() if has else DRIVER.start())
+            if not free():
+                await (DRIVER.stop() if has else DRIVER.start())
             logt("the lamps went to the M5Stack" if has else "the lamps are back on the PC")
 
 
@@ -1830,6 +1871,10 @@ class BoardEar(asyncio.DatagramProtocol):
     and "here <key>" every minute while the PC has them."""
     def connection_made(self, transport):
         self.out = BOARD["out"] = transport
+        try:
+            transport.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        except (AttributeError, OSError):
+            pass
 
     def datagram_received(self, data, addr):
         try:
@@ -1841,6 +1886,14 @@ class BoardEar(asyncio.DatagramProtocol):
         if data == b"here " + key:
             self.out.sendto(board_tonight(), addr)
             asyncio.ensure_future(board_update(addr[0]))
+        if data.startswith(b"wiz ") and data.endswith(b" " + key):       # handed over or taken back on its page
+            try:
+                on, t = map(int, data.split()[1:3])
+            except ValueError:
+                return
+            BOARD["ip"], BOARD["seen"] = addr[0], time.perf_counter()
+            if t > (ENGINE.state.get("wiz") or (0, 0))[1]:
+                asyncio.ensure_future(set_free(on, t))
         if data.startswith(b"bed ") and data.endswith(b" " + key):       # bedtime moved for tonight on the phone page
             from device import export
             try:
@@ -1857,6 +1910,8 @@ class BoardEar(asyncio.DatagramProtocol):
             asyncio.ensure_future(self.answer(not data.startswith(b"back"), addr))
 
     async def answer(self, has, addr):
+        if free():
+            return
         if has and time.perf_counter() < BOARD.get("mine", 0):    # just taken back on the PC: tell it so until it has heard it
             self.out.sendto(b"mine", addr)
             return
@@ -1901,13 +1956,15 @@ async def device_hello():
     while True:
         if BOARD["has"] and time.perf_counter() - BOARD["t"] > 60:
             await board_turn(False)                # it went silent (unplugged?): never leave the lamps to nobody
+        tell_free()
         if not BOARD["has"]:
             await asyncio.to_thread(say)           # looking up the network must not hold up a show
         await asyncio.sleep(10)
 
 
 async def on_start(app):
-    await DRIVER.start()
+    if not free():
+        await DRIVER.start()
     DET.sensitivity = ENGINE.state.get("audio", {}).get("sensitivity", 50)
     DET.gain_db = float(ENGINE.state.get("audio", {}).get("gain", 0))
     if "--no-browser" not in sys.argv and "--background" not in sys.argv:
@@ -1925,7 +1982,8 @@ async def on_start(app):
 async def on_stop(app):
     app["loop"].cancel()
     AUDIO.stop()
-    await DRIVER.stop()
+    if not free():
+        await DRIVER.stop()
 
 
 def main():

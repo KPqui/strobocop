@@ -167,12 +167,12 @@ class Hardware:
         no SUNDOWN), "mine" = it took them back,
         "bye" = it quits, "tonight <key> ..." = a bedtime moved for tonight (see Player.moved)."""
         try:                                   # anyone in the home Wi-Fi could say this; it only makes us step back
-            word, addr = self.ear.recvfrom(96) if self.ear else (b"", None)
+            word, addr = self.ear.recvfrom(160) if self.ear else (b"", None)
         except OSError:
             return None
         if word == b"strobocop":
             self.pc_ip = addr[0]
-        return word if word in (b"strobocop", b"yours", b"yours keep", b"mine", b"bye") or word.startswith(b"tonight ") else None
+        return word if word in (b"strobocop", b"yours", b"yours keep", b"mine", b"bye") or word.startswith((b"tonight ", b"wiz ")) else None
 
     def tell_pc(self, word):
         if self.ear and self.pc_ip:

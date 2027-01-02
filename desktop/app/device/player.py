@@ -367,6 +367,10 @@ class Player:
         self.told = {}                         # lamp number -> (light, when)
         self.fails = {}                        # lamp number -> (count, when)
         self.on = read("off.flag") is None
+        try:                                   # HAND TO WIZ: (1/0, unix time of that choice), the same on the PC
+            self.free, self.free_t = [int(x) for x in read("free.txt").split()]
+        except (AttributeError, ValueError):
+            self.free, self.free_t = 0, 0
         self.clock = None                      # "wifi", "battery", "saved" or None: how the time was found
 
     def start_time(self):
@@ -583,12 +587,25 @@ class Player:
 
     def toggle(self):
         """The button: off = this device leaves the lamps alone (somebody is home)."""
+        if self.free:                          # handed to WiZ: the button takes them back
+            self.set_free(0)
+            self.hw.tell_pc("wiz 0 %d" % self.free_t)
+            if self.on:
+                return
         self.on = not self.on
         if self.on:
             self.hw.remove("off.flag")
             self.told, self.fails = {}, {}
         else:
             write("off.flag", "1")
+
+    def set_free(self, on, t=None):
+        """HAND TO WIZ: not a word to the lamps until somebody takes them back."""
+        self.free, self.free_t = int(on), t or max(self.hw.now(), self.free_t + 1)
+        write("free.txt", "%d %d" % (self.free, self.free_t))
+        self.took, self.own, self.timer, self.breath = False, {}, {}, set()
+        self.told, self.fails, self.open = {}, {}, {}
+        self.taps += 1
 
     def pc_here(self):
         return self.pc is not None and self.hw.uptime() - self.pc < PC_GONE
@@ -603,6 +620,12 @@ class Player:
     def do(self, a):
         """One tap on the page. lamp or room = numbers, or nothing for all; set = auto, off, a level, a colour, a white or an effect."""
         what = a.get("set", "")
+        if "free" in a:
+            self.set_free(a["free"] == "1")
+            self.hw.tell_pc("wiz %d %d" % (self.free, self.free_t))
+            return
+        if self.free:                          # nothing else works until they are taken back
+            return
         if "pc" in a:
             self.took, self.said = a["pc"] == "take", -1e9
             if not self.took:
@@ -709,7 +732,7 @@ class Player:
         for r in self.rooms:
             lamps = [dict(self.shown(i, want[i]), id=i, name=l["name"]) for i, l in enumerate(self.lamps) if l.get("room") == r]
             rooms.append(dict(lamps[0], name=r, lamps=lamps, miss=sum([x["miss"] for x in lamps]), wait=sum([x["wait"] for x in lamps])))
-        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "eve": self.eve, "move": self.move, "amount": self.amount, "on": self.on, "rooms": rooms, "bed": self.off_at(self.hw.now()),
+        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "eve": self.eve, "move": self.move, "amount": self.amount, "on": self.on, "free": self.free, "rooms": rooms, "bed": self.off_at(self.hw.now()),
                 "next": self.next_light(), "clock": self.clock != "saved", "pcip": getattr(self.hw, "pc_ip", None)}
 
     def next_light(self):
@@ -736,7 +759,7 @@ class Player:
             way = {i: x for i, x in way.items() if i not in self.fails}      # a silent lamp must not hold up the others
             self.hw.feed()
             await self.pause(0.3)
-            if n != self.taps or not self.on or self.pc_here():
+            if n != self.taps or not self.on or self.free or self.pc_here():
                 return False
         return True
 
@@ -851,7 +874,7 @@ class Player:
             self.hw.restart()
 
     def show(self):
-        self.hw.led("off" if not self.on else "clock" if self.clock == "saved" else "lamp" if self.fails else "ok")
+        self.hw.led("off" if not self.on or self.free else "clock" if self.clock == "saved" else "lamp" if self.fails else "ok")
 
     async def run(self):
         self.start_time()
@@ -872,7 +895,7 @@ class Player:
             if up - saved > 900:
                 saved = up
                 write("time.txt", str(self.hw.now()))
-            if self.pc_here() or not self.on:
+            if self.pc_here() or not self.on or self.free:
                 self.fresh = set()
                 self.lent = self.lent or self.pc_here()
             else:
@@ -907,7 +930,7 @@ class Player:
                     self.hw.feed()
                     self.show()
                     await self.pause(2)
-                    if n != self.taps or not self.on or self.pc_here():
+                    if n != self.taps or not self.on or self.free or self.pc_here():
                         break
                 if n == self.taps:
                     self.picked = set()
@@ -925,7 +948,7 @@ class Player:
         n = self.taps
         for k in range(5):
             await self.pause(0.2)
-            if k == 4 or n != self.taps or self.fresh or not self.on or self.pc_here():
+            if k == 4 or n != self.taps or self.fresh or not self.on or self.free or self.pc_here():
                 return
             want = self.wanted(self.hw.now())       # may end a scene: then lively() is over too
             self.hw.flick({self.lamps[i]["mac"]: wiz_params(self.lamps[i], want[i]) for i in lamps
@@ -976,7 +999,7 @@ class Player:
 
     async def pause(self, s):
         for _ in range(round(s * 10)):
-            if self.on and not self.pc_here():
+            if self.on and not self.free and not self.pc_here():
                 self.watch()
             else:
                 self.open = {}
@@ -989,7 +1012,14 @@ class Player:
                 if x and x != self.tonight:
                     self.tonight = x
                     write("tonight.txt", text.decode())
-            if word == b"strobocop" and not self.pc_here() and (self.away or self.timer or any([o[1] != "keep" for o in self.own.values()])):
+            if word and word.startswith(b"wiz "):
+                p = word.split()
+                if len(p) == 4 and p[3] == (self.conf.get("key") or " ").encode() and p[1] + p[2] and p[2].isdigit():
+                    if int(p[2]) > self.free_t:
+                        self.set_free(p[1] == b"1", int(p[2]))
+                    elif int(p[2]) < self.free_t:
+                        self.hw.tell_pc("wiz %d %d" % (self.free, self.free_t))
+            if word == b"strobocop" and not self.free and not self.pc_here() and (self.away or self.timer or any([o[1] != "keep" for o in self.own.values()])):
                 self.took = True               # the PC was just switched on: VACATION and rooms set by hand go on
             if word == b"yours keep" and self.took and self.pc is not None and not self.away:
                 for i in range(len(self.lamps)):               # STROBOCOP showed a scene: the other rooms stay as they are

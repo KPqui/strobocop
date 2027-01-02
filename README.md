@@ -12,7 +12,9 @@ No Govee app, no cloud, no account. A PC app plus a phone remote with the same c
 
 1. Download this repo (green **Code** button > Download ZIP) and unzip it somewhere, e.g. `Documents\Strobocop`.
 2. Double-click `desktop\Strobocop.bat`. The first start installs Python parts (a few minutes).
-   Every start checks GitHub and updates itself; your settings in `desktop\DATA` are never touched.
+   When you start it by hand and GitHub has a newer version, it shows its number and one line on what changed and
+   installs it only if you press **Y**. The hidden start at Windows sign-in never updates. Your settings in `desktop\DATA`
+   are never touched.
 3. Windows Firewall asks about Python: allow **Private networks** only. That lets your phone connect at home.
 4. The control page opens in your browser. The **PHONE REMOTE** box shows a link: open it on your phone
    (same Wi-Fi) and "Add to Home Screen". The link holds a pairing key, so other devices on the
@@ -33,6 +35,7 @@ It starts in **simulator** mode: nothing is sent to bulbs until `desktop\DATA\fi
 
 ```
 desktop/Strobocop.bat        launcher (sets up Python the first time)
+desktop/app/updater.py       asks before installing a newer version (app/WHATSNEW: its one line, set with every VERSION)
 desktop/app/server.py        local web server + show loop (40 fps)
 desktop/app/engine.py        MOOD curves and RAVE layer engine -> one colour per fixture
 desktop/app/audio.py         kick detection from PC sound (loopback) or a mic

@@ -3,14 +3,23 @@ title STROBOCOP
 cd /d "%~dp0app"
 rem ------------------------------------------------------------------
 rem  STROBOCOP launcher. Double-click. First start sets things up once.
-rem  Every start it fetches the newest version from GitHub (KPqui/strobocop).
+rem  Started by hand it looks for a newer version on GitHub (KPqui/strobocop) and asks before installing it.
 rem  Your settings live in ..\DATA and are never touched by updates.
 rem ------------------------------------------------------------------
 echo.
 echo   STROBOCOP  ^|  UNIT SC-808
-echo   Checking for updates...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $z=Join-Path $env:TEMP 'strobocop_main.zip'; $x=Join-Path $env:TEMP 'strobocop_main'; Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/KPqui/strobocop/archive/refs/heads/main.zip' -OutFile $z -TimeoutSec 60; if (Test-Path $x) { Remove-Item $x -Recurse -Force }; Expand-Archive -Path $z -DestinationPath $x -Force; $src=Join-Path $x 'strobocop-main\desktop\app'; $new=(Get-Content (Join-Path $src 'VERSION') -Raw).Trim(); $vf=Join-Path (Get-Location) 'VERSION'; $old=''; if (Test-Path $vf) { $old=(Get-Content $vf -Raw).Trim() }; if ($new -ne $old) { Get-ChildItem -Path $src | Where-Object { $_.Name -ne '.venv' } | Copy-Item -Destination (Get-Location) -Recurse -Force; Copy-Item (Join-Path $x 'strobocop-main\desktop\Strobocop.bat') (Join-Path (Get-Location) '..\Strobocop.new.bat') -Force; Write-Host ('  Updated to ' + $new) } else { Write-Host ('  Up to date (' + $old + ')') } } catch { Write-Host '  Could not reach GitHub - starting the version you have.' }"
 set "VENV=%~dp0app\.venv"
+rem Nothing new without a yes. A hidden start (Windows sign-in) does not even look; a first start has nothing to ask.
+if /i "%~1"=="--background" goto ready
+if not exist "%VENV%\Scripts\python.exe" goto ready
+echo   Checking for updates...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $z=Join-Path $env:TEMP 'strobocop_main.zip'; $x=Join-Path $env:TEMP 'strobocop_main'; Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/KPqui/strobocop/archive/refs/heads/main.zip' -OutFile $z -TimeoutSec 60; if (Test-Path $x) { Remove-Item $x -Recurse -Force }; Expand-Archive -Path $z -DestinationPath $x -Force } catch { exit 1 }"
+if errorlevel 1 (
+  echo   Could not reach GitHub - starting the version you have.
+) else (
+  "%VENV%\Scripts\python.exe" updater.py "%TEMP%\strobocop_main\strobocop-main\desktop"
+)
+:ready
 if not exist "%VENV%\Scripts\pythonw.exe" goto setup
 fc /b "requirements.txt" "%VENV%\.req" >nul 2>nul
 if errorlevel 1 goto deps

@@ -204,6 +204,9 @@ or wall switch always wins for a while. A room that never reported is never dark
 
 Order: 2, 1, then the motion check, then the rest of 3 by what the check shows.
 
-**The iPad / phone page without the PC** (the M5Stack's own page) is to have every key control. Missing there, in the order
-proposed: 1. the Party and String-light scenes with their gentle movement, 2. the movement choice on a scene, 3. the
-lowest / highest sliders, 4. motion. Not meant for it: shows to music (they need the PC's sound) and house tricks.
+**Phones and tablets go through the M5Stack only** (the owner's aim). The PC is for shows to music, albums, setup and
+updating the M5Stack. Done in 0.77: Party and String-light scenes with their movement. Still missing on the M5Stack's page:
+the movement choice on a scene, the lowest / highest sliders, motion. After that: a list of connected phones with Remove
+(on the M5Stack; phones would scan the code again), and the PC no longer listening to phones (shows then start at the PC).
+Safety: the page is plain HTTP inside the home network, and WiZ lamps obey anyone on that network, so the Wi-Fi password
+is the real lock; nothing is reachable from outside unless the router forwards a port.

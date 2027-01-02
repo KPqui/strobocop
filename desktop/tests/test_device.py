@@ -1,6 +1,7 @@
 """The stand-alone device: the plan the PC writes, and the player in the real MicroPython (skipped if not installed)."""
 import datetime
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -597,6 +598,41 @@ def test_scenes_follow_the_evening_on_the_board_too(tmp_path, monkeypatch):
     assert lv() == round(full * 0.35)                              # picked after bedtime: a night light
     p.do({"eve": "0"})
     assert lv() == full and p.state()["eve"] is False
+
+
+def test_party_and_string_lights_on_the_board_are_as_on_home():
+    page = (Path(player.__file__).parent.parent / "static" / "index.html").read_text(encoding="utf-8")
+    names = {"golden": "Golden hour", "aperitivo": "Aperitivo", "cocktail": "Cocktail lounge", "bluehour": "Blue hour",
+             "fairy": "Fairy lights", "champagne": "Champagne fizz", "candle": "Candle and rouge", "winter": "Winter night",
+             "wandering": "Wandering glow", "jewel": "Jewel box", "peacock": "Peacock", "flash": "Flashbulbs"}
+    assert set(names) == set(player.MOVING)
+    for key, name in names.items():
+        level, cols, move, per, depth = player.MOVING[key]
+        block = page[page.index(f"n:'{name}'"):]
+        block = block[:block.index("},\n  {") if "},\n  {" in block[:600] else block.index("}},\n];") + 2]
+        assert move.upper() == re.search(r"motion: \{type:'(\w+)'", block).group(1), key
+        pal = re.findall(r"#([0-9A-F]{6})", block.split("pal:")[1].split("]")[0]) if "pal:" in block else []
+        if pal:
+            assert [tuple(int(c[k:k + 2], 16) for k in (0, 2, 4)) for c in pal] == list(cols), key
+        want = re.search(r"level: (\d+)|intensity:(\d+)", block)
+        assert int(want.group(1) or want.group(2)) == level, key
+
+
+def test_a_moving_scene_moves_on_the_board():
+    p = logic()
+    now = [0.0]
+    p.hw.uptime = lambda: now[0]
+    for key in player.MOVING:
+        p.do({"set": key, "room": ""})
+        seen = set()
+        for k in range(200):
+            now[0] = k * 0.9
+            lights = p.wanted(p.hw.now())
+            assert all(0 <= x[0] <= 100 and all(0 <= c <= 255 for c in x[1]) for x in lights), key
+            seen.add(str(lights))
+        assert len(seen) > 3, key
+    p.do({"set": "60", "room": ""})                                   # the brightness slider keeps the scene
+    assert p.own[0][1] == "flash" and p.own[0][0] == 60
 
 
 class SoftHw:

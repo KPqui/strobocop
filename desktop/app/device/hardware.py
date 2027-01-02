@@ -247,6 +247,23 @@ class Hardware:
         finally:
             s.close()
 
+    def flick(self, jobs):
+        """A step of a movement: {mac: params}, said once to the lamps whose address is known."""
+        import socket
+        try:                                   # an own socket: the answers must not crowd out the wall-switch news
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        except OSError:
+            return
+        try:
+            for mac, params in jobs.items():
+                if mac in self.wiz_ip:
+                    s.sendto(json.dumps({"method": "setPilot", "params": params}).encode(),
+                             socket.getaddrinfo(self.wiz_ip[mac], WIZ_PORT)[0][-1])
+        except OSError:                        # the radio is busy: the next step comes in a moment
+            pass
+        finally:
+            s.close()
+
     async def wiz(self, jobs):
         """All WiZ lamps in one go: jobs = {mac: params}, returns the macs that answered. Lamps are found by their mac
         with one broadcast for all of them; a lamp that stays silent is asked again, then searched again."""

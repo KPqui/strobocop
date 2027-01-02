@@ -696,6 +696,30 @@ class SoftHw:
         return set(jobs) - self.gone
 
 
+def test_a_movement_flows_in_between_the_full_rounds(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sundown.txt").write_text("")
+    hw = SoftHw(1000)
+    hw.flicks = []
+    hw.flick = lambda jobs: hw.flicks.append((hw.t, jobs))
+    p = player.Player({"made": 0, "key": "K", "lamps": export.lamps(WIZ)[0]}, hw)
+    p.do({"set": "candle", "room": ""})
+    p.fresh = set()
+    lamps = [i for i in p.own if p.lively(i)]
+    asyncio.run(p.glide(lamps))
+    assert len(hw.flicks) == 4 and len({str(x[1]) for x in hw.flicks}) == 4 and not hw.sent
+    assert 0.9 < hw.t - 1000 < 1.1
+    p.fails = {lamps[0]: (1, hw.now())}                               # a silent lamp is left to the full rounds
+    hw.flicks = []
+    asyncio.run(p.glide(lamps))
+    assert p.lamps[lamps[0]]["mac"] not in hw.flicks[0][1]
+    hw.flicks, p.taps = [], p.taps
+    p.pc_here = lambda: True                                          # the PC has the lamps: not one more word
+    asyncio.run(p.glide(lamps))
+    assert not hw.flicks
+
+
 def vacation(tmp_path, monkeypatch, plan):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "away.flag").write_text("1")

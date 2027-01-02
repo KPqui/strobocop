@@ -38,7 +38,7 @@ SHOTS = ((30, (150, 175, 255)), (14, (120, 150, 255)), (48, (190, 205, 255)), (2
 SCENES = {"cosy": (55, (255, 146, 39)), "daylight": (100, (255, 219, 186)), "moonlight": (28, (61, 91, 255)),
           "velvet": (24, (255, 23, 84)), "rouge": (40, (255, 8, 0))}                               # as on HOME in STROBOCOP (a test compares them)
 # the Party and String lights of HOME, with their movements (a test compares them): level, colours, movement, its seconds
-# and depth in %. The box talks to the lamps once a second here, so the quickest ones are a little slower than on the PC.
+# and depth in %. The box says about five steps a second (glide()); the lamps follow about six cleanly.
 MOVING = {"golden": (85, ((255, 154, 48), (255, 180, 90), (255, 122, 32)), "rotate", 90, 0),
           "aperitivo": (80, ((255, 90, 40), (255, 160, 96), (255, 106, 72)), "rotate", 75, 0),
           "cocktail": (70, ((255, 42, 24), (255, 138, 40), (255, 58, 72)), "rotate", 60, 0),
@@ -191,9 +191,8 @@ def moving(how, per, depth, cols, level, i, n, t):
         k = 1 - d * (1 - v * v * (3 - 2 * v))
     elif how == "golden":                  # two waves in the golden ratio: it never repeats
         k = 1 - d * 0.5 * (1 - (math.sin(w + i * 2.4) + math.sin(w / 1.618 + i * 3.9)) / 2)
-    elif how == "candle":                  # a restless shimmer, slower than on the PC: the box speaks once a second
-        x = t * 0.7
-        k = 1 - d * 0.5 * (1 - (math.sin(x * 2.3 + i * 5.1) * math.sin(x * 3.7 + i * 1.7) + 0.5 * math.sin(x * 6.1 + i * 2.9)) / 1.5)
+    elif how == "candle":                  # a restless shimmer
+        k = 1 - d * 0.5 * (1 - (math.sin(t * 2.3 + i * 5.1) * math.sin(t * 3.7 + i * 1.7) + 0.5 * math.sin(t * 6.1 + i * 2.9)) / 1.5)
     elif how == "drift":                   # the colour sways around itself
         rgb = turned(rgb, 60 * d * math.sin(w - i * 0.5))
     elif i == int(int(t / per) * 0.618034 % 1 * n) and t % per < 1.5:     # sparkle: now and then one lamp flares
@@ -913,8 +912,24 @@ class Player:
                 if n == self.taps:
                     self.picked = set()
             self.show()
-            lively = any([self.lively(i) for i in self.own]) or self.away and TV in [x[1] for x in self.plan.state.values()]
-            await self.pause(1 if lively else 2 if self.breath else 5)
+            lively = [i for i in self.own if self.lively(i)]
+            if lively and getattr(self.hw, "flick", None):
+                await self.glide(lively)
+            else:
+                tv = self.away and TV in [x[1] for x in self.plan.state.values()]
+                await self.pause(1 if lively or tv else 2 if self.breath else 5)
+
+    async def glide(self, lamps):
+        """The second until the next full round: four more steps of the movement in between, so that it flows.
+        They are only said, no answer is awaited; the full round hears which lamps are there."""
+        n = self.taps
+        for k in range(5):
+            await self.pause(0.2)
+            if k == 4 or n != self.taps or self.fresh or not self.on or self.pc_here():
+                return
+            want = self.wanted(self.hw.now())       # may end a scene: then lively() is over too
+            self.hw.flick({self.lamps[i]["mac"]: wiz_params(self.lamps[i], want[i]) for i in lamps
+                           if self.lamps[i]["kind"] == "wiz" and self.lively(i) and i not in self.fails})
 
     def flipped(self, i):
         """The wall switch: light in this lamp's room for a while, then back to whatever is planned. The same as flick() in

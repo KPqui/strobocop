@@ -182,7 +182,7 @@ track, by what is seen and heard. (Not yet heard: chords and parts on real music
 **1. A scene can follow the evening.** A switch "Follow the evening" beside the scenes on HOME. Colour and movement stay
 the scene's own; brightness follows Sundown's curve: full by day, dimming as the evening goes on, out at bedtime.
 One switch for whatever scene is on, a single room's too. At bedtime the scene goes out and the lamps are Sundown's
-again; a scene picked after bedtime is a night light. "Later tonight" moves bedtime for it too. PC only so far.
+again; a scene picked after bedtime is a night light. "Later tonight" moves bedtime for it too. The M5Stack's page has its own switch for it.
 
 **2. One slider per lamp, two handles: lowest and highest.** Replaces "Usual brightness" (- / +) on HOME. Everything the
 app asks of a lamp lands between the two. Off stays off. The lowest counts for everyday light only, so shows can still
@@ -203,3 +203,7 @@ or wall switch always wins for a while. A room that never reported is never dark
   StroboCop. Not known until tried on the real lamps. Only while the PC has the lamps; the M5Stack comes later.
 
 Order: 2, 1, then the motion check, then the rest of 3 by what the check shows.
+
+**The iPad / phone page without the PC** (the M5Stack's own page) is to have every key control. Missing there, in the order
+proposed: 1. the Party and String-light scenes with their gentle movement, 2. the movement choice on a scene, 3. the
+lowest / highest sliders, 4. motion. Not meant for it: shows to music (they need the PC's sound) and house tricks.

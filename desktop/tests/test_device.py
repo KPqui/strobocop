@@ -574,6 +574,31 @@ def test_full_light_ignores_the_usual_maximum():
 WIZ = [{"id": f"w{n}", "name": f"w{n}", "room": r, "model": "WIZ", "mac": "0011223344%02d" % n} for n, r in enumerate(("music", "kitchen"))]
 
 
+def test_scenes_follow_the_evening_on_the_board_too(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    now = [1000000]
+    p = logic(now[0])
+    p.hw.now = lambda: now[0]
+    p.hw.remove = player.drop
+    # an evening: bright at its start, half later, out at +7200 s
+    (tmp_path / "sundown.txt").write_text(f"{1000000} 0 80 255 200 150\n{1003600} 0 40 255 150 60\n{1007200} 0 0 0 0 0\n")
+    p.sun = player.Plan("sundown.txt")
+    p.do({"eve": "1"})
+    now[0] = 999000                                                # picked in the daytime
+    p.do({"set": "cosy", "room": ""})
+    lv = lambda: p.wanted(now[0])[0][0]
+    full = player.SCENES["cosy"][0]
+    assert lv() == full                                            # by day as it is
+    now[0] = 1004000
+    assert lv() == round(full * 40 / 80)                           # dimmed with the evening
+    now[0] = 1007300
+    assert p.wanted(now[0])[0] == player.OFF and not p.own         # out at bedtime, SUNDOWN again
+    p.do({"set": "cosy", "room": ""})
+    assert lv() == round(full * 0.35)                              # picked after bedtime: a night light
+    p.do({"eve": "0"})
+    assert lv() == full and p.state()["eve"] is False
+
+
 class SoftHw:
     """Notes what the lamps are told; time runs with every sleep."""
     def __init__(self, t):

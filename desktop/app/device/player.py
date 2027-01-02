@@ -279,6 +279,9 @@ class Player:
         self.lamps = conf["lamps"]
         self.plan, self.sun = Plan(), Plan("sundown.txt")
         self.away = read("away.flag") is not None                   # VACATION instead of SUNDOWN
+        self.eve = read("eve.flag") is not None                     # scenes dim with the evening and go out at bedtime
+        self.nights = set()                    # lamps given a scene after bedtime: a night light, as it is
+        self.top = (None, 0, 1)                # (the evening, when it is brightest, how bright)
         self.tonight = self.moved(read("tonight.txt", "")) or (0, 0, 0, 0)
         self.untold = False                    # tonight was moved here and the PC doesn't know yet
         self.night = None                      # (first light, lights out) of the usual evening
@@ -424,10 +427,41 @@ class Player:
                 out.append(OFF)
             else:
                 fx = EFFECTS.get(name)
+                if self.eve and not self.away and (name in SCENES or fx):      # FOLLOW THE EVENING (scenes, not picked colours)
+                    k = self.dim(now, i)
+                    if k is None:              # it was on when bedtime came: the evening is over, SUNDOWN again
+                        del self.own[i]
+                        self.breath.discard(i)
+                        out.append(plan.get(0, OFF))
+                        continue
+                    level = max(1, round(level * k))
                 if i in self.breath:           # up and down by a seventh in 14 s, every lamp a little later than the one before
                     level = max(1, min(100, round(level * (1 + 0.14 * math.sin(now * 0.449 + i * 0.8)))))
                 out.append((level, fx[(now // STEP + i) % len(fx)] if fx else COLOURS.get(name) or name in SCENES and SCENES[name][1] or white(name) or full_strength(name)))
         return out
+
+    def dim(self, now, i):
+        """As evening_factor() in engine.py: what is left of lamp i's scene, 1 by day, down SUNDOWN's evening; None = lights
+        out came while it was on."""
+        u = self.evening(now)
+        night = self.usual(u)
+        if not night:
+            return 1
+        first, off = night
+        if i in self.nights:
+            if u < first or u >= off:
+                return 0.35
+            self.nights.discard(i)             # the next evening has begun
+        if u >= off:
+            return None
+        if u < first:
+            return 1
+        if self.top[0] != night:
+            lines = []
+            self.sun.evening(u, lines)
+            best = max(lines, key=lambda x: x[1]) if lines else (u, 1)
+            self.top = (night, best[0], best[1] or 1)
+        return 1 if u <= self.top[1] else min(1, self.sun.at(u).get(0, OFF)[0] / self.top[2])
 
     def due(self, now):
         """The lamps to talk to now, [(lamp number, light)]: those somebody waits for first (the quick Wi-Fi ones before
@@ -503,6 +537,14 @@ class Player:
                 self.hw.tell_pc("back")
                 self.step_back()               # at once; if the PC is off after all, this runs out
             return
+        if "eve" in a:                         # a setting of this box: it takes no lamps from the PC
+            self.eve = a["eve"] == "1"
+            if self.eve:
+                write("eve.flag", "1")
+            else:
+                self.hw.remove("eve.flag")
+            self.taps += 1
+            return
         if "bed" in a:
             self.shift(int(a["bed"]), self.hw.now())
             self.taps += 1
@@ -527,9 +569,13 @@ class Player:
         mins = int(a["timer"]) if "timer" in a else None
         was = self.wanted(now)
         plan = self.plan.at(now) if self.away else self.sun.at(self.evening(now))
+        ends = self.off_at(now)
+        late = bool(ends) and ends[0] <= now < ends[0] + 6 * 3600     # picked after bedtime
         for i, l in enumerate(self.lamps):
             if l.get("room") not in rooms or only is not None and i not in only:
                 continue
+            if what != "breathe" and mins is None:
+                self.nights.add(i) if late else self.nights.discard(i)
             level, name, _ = self.own.get(i, (0, None, 0))
             name = None if name == "keep" else name
             if mins is not None:
@@ -583,7 +629,7 @@ class Player:
         for r in self.rooms:
             lamps = [dict(self.shown(i, want[i]), id=i, name=l["name"]) for i, l in enumerate(self.lamps) if l.get("room") == r]
             rooms.append(dict(lamps[0], name=r, lamps=lamps, miss=sum([x["miss"] for x in lamps]), wait=sum([x["wait"] for x in lamps])))
-        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "on": self.on, "rooms": rooms, "bed": self.off_at(self.hw.now()),
+        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "eve": self.eve, "on": self.on, "rooms": rooms, "bed": self.off_at(self.hw.now()),
                 "next": self.next_light(), "clock": self.clock != "saved", "pcip": getattr(self.hw, "pc_ip", None)}
 
     def next_light(self):

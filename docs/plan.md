@@ -177,3 +177,24 @@ second apart by themselves.
 
 **Steps, each tried on the real lamps before the next:** 1. listening + the lanes. 2. the light rules. 3. track by
 track, by what is seen and heard. (Not yet heard: chords and parts on real music.)
+
+## Next: evening-following scenes, lamp ranges, motion (plan, waiting for a yes)
+**1. A scene can follow the evening.** A switch "Follow the evening" beside the scenes on HOME. Colour and movement stay
+the scene's own; brightness follows Sundown's curve: full by day, dimming as the evening goes on, out at bedtime.
+Works for one room too. Data: one flag with the picked scene. Can fail: after bedtime a picked scene is dark; "Later
+tonight" moves it like Sundown.
+
+**2. One slider per lamp, two handles: lowest and highest.** Replaces "Usual brightness" (- / +) on HOME. Everything the
+app asks of a lamp lands between the two. Off stays off. The lowest counts for everyday light only, so shows can still
+go dark. Data: low and high per lamp; today's value becomes the high. Can fail: a high low-end makes dim scenes alike.
+
+**3. Motion.** A switch on HOME that stays on after a restart, and per room: **off after** 5 / 10 / 20 / 60 minutes without
+movement, and **on when somebody comes in** (about 7 s late, fine). Whatever scene or mode is on is what lights up. A tap
+or wall switch always wins for a while. A room that never reported is never darkened; shows and vacation are left alone.
+- Senses: WiZ SpaceSense. Needs 2 or more WiZ lamps in a room, 2 m apart, switched on per room in the WiZ app. People
+  sitting still are often missed, so short times will be annoying: start with 20 minutes. A room with one lamp cannot
+  sense; a small WiZ motion sensor there would fix that (bought only if wanted).
+- First, a check in the app: walk about and see which rooms report, and whether the WiZ app's own motion action fights
+  StroboCop. Not known until tried on the real lamps. Only while the PC has the lamps; the M5Stack comes later.
+
+Order: 2, 1, then the motion check, then the rest of 3 by what the check shows.

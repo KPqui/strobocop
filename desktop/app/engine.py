@@ -79,6 +79,7 @@ def default_state():
         "room_level": {},         # per room, %: the slider on a room card, on every lamp of the room, lit or not (Engine._rooms)
         "work": {"ids": [], "level": 100, "kelvin": 3600},   # WORK LIGHT lamps: bright cooler white, out of every show
         "show_rooms": ["music"],
+        "scene_evening": False,   # HOME scenes dim like SUNDOWN and go out at bedtime, colour and movement their own
         "set_rooms": ["music"],   # the rooms a recorded set or album plays in: its own choice, music room only unless picked
         "follow_on": False,       # another app on this PC (screen visuals) may follow the set or album: off unless switched on
         "rooms_mode": "COPY",     # COPY: every room gets the main room's show by place; FLAT: one show over all of them  # rooms the RAVE / SET shows play in (others copy the main room); lamps elsewhere keep DIRECT / SUNDOWN light           # ids of single lamps switched off on the PLAY stage
@@ -349,6 +350,28 @@ def sundown_level(sl, lt):
     return rgb, inten, phase
 
 
+def evening_factor(sl, lt):
+    """How bright a scene that follows the evening is at lt: 1 by day, down SUNDOWN's curve, 0 as it goes out;
+    None = the night (after lights out, before morning)."""
+    phase, _, u = sundown_phase(sl, lt)
+    if phase == "WAITING":
+        return 1.0
+    if phase == "BEDTIME":
+        return 1.0 if 5 <= lt.tm_hour < 17 else None       # (in summer "last night" lasts into the afternoon)
+    full = sundown_shift(sl, *sleep_colour(sl, 0.0))[1] or 1
+    now = sundown_level(sl, lt)[1] if phase == "LIGHTS OUT" else sundown_shift(sl, *sleep_colour(sl, min(1.0, max(0.0, u))))[1]
+    return min(1.0, now / full)
+
+
+def in_range(v, low, high):
+    """A lamp's light inside its own range: full strength lands on high, the dimmest lit on low, black stays black."""
+    m = max(v) / 255
+    if m <= 0 or not low and high >= 1:
+        return v
+    floor = min(low, high) * min(1.0, m / 0.04)            # a fade to black still ends in black
+    return tuple(c * (floor + (high - floor) * m) / m for c in v)
+
+
 FLICK_S = 300                   # s: light after a flick of the wall switch
 
 
@@ -468,6 +491,7 @@ class Engine:
         self.exec = {}                                 # running executors: name -> start beat
         self.frozen = None
         self.fade = None                               # (start, seconds, from_frame) for "going to bed now"
+        self.ev, self.evening_over = None, False       # a scene that follows the evening (_evening)
         self.last = {f["id"]: (0, 0, 0) for f in fixtures}
 
     # ---- inputs -------------------------------------------------------------
@@ -950,13 +974,14 @@ class Engine:
         return out
 
     def _output(self, now_clock=None):
-        """Return {fixture_id: (r, g, b)} for this instant, master, blackout and each lamp's LEVEL applied.
-        LEVEL (fixture "trim", %) tones down a lamp that looks brighter in the room than the others (e.g. an
-        open lamp on the wall). It scales every mode, but not the lamp tests (they measure the lamp itself)."""
+        """Return {fixture_id: (r, g, b)} for this instant, master, blackout and each lamp's own range applied.
+        Each lamp works between its lowest (fixture "low", %: everyday light only, so shows can go dark) and its
+        highest (fixture "trim"). Not the lamp tests (they measure the lamp itself)."""
         out = self._frame(now_clock)
         if self.testing():
             return out
         out = self._holds(out, now_clock)
+        out = self._evening(out, now_clock)
         out = self._work(out)
         out = self._power(out)
         inten = self.sundown_now()
@@ -973,20 +998,23 @@ class Engine:
         out = self._rooms(out)
         out = self._house(out)
         out = self._newyear(out)
-        # LEVEL (trim) and COLOUR BALANCE (gain, % per red/green/blue): a lamp without a shade, or with a
+        # each lamp's range, then its COLOUR BALANCE (gain, % per red/green/blue): a lamp without a shade, or with a
         # different shade, shows the same colour warmer or cooler than the others; its balance evens that out
+        st = self.state
+        show = st.get("mode") == "rave" and not (st.get("vacation") or {}).get("on") and not self.vac_prev
         g = {}
         for f in self.fixtures:
             if f["id"] in self.work_full:
                 continue                                  # WORK LIGHT is its own fixed white
             t = float(f.get("trim", 100) or 100) / 100
-            t += (1 - t) * max(up, base)                             # at the very top a lamp's usual brightness no longer holds it back
+            t += (1 - t) * max(up, base)                             # at the very top a lamp's highest no longer holds it back
+            low = 0.0 if show and f["id"] not in self.held else float(f.get("low") or 0) / 100
             gn = f.get("gain") or [100, 100, 100]
-            if t < 1 or any(float(x) < 100 for x in gn[:3]):
-                g[f["id"]] = (t, gn[:3])
+            if low or t < 1 or any(float(x) < 100 for x in gn[:3]):
+                g[f["id"]] = (low, t, gn[:3])
         if not g:
             return out
-        return {k: (tuple(x * g[k][0] for x in balance(v, g[k][1])) if k in g else v) for k, v in out.items()}
+        return {k: (balance(in_range(v, *g[k][:2]), g[k][2]) if k in g else v) for k, v in out.items()}
 
     def _holds(self, out, now_clock):
         """A room given its own light on HOME keeps it whatever the rest of the flat does: also through shows, sync
@@ -1012,6 +1040,32 @@ class Engine:
             out.update(new)
             self.held.update(ids)
         return out
+
+    def _evening(self, out, now_clock):
+        """FOLLOW THE EVENING: a HOME scene keeps its colour and movement, and dims with SUNDOWN's curve. One that is
+        still on when bedtime comes goes out (evening_over: the server gives its lamps back to SUNDOWN). One picked after
+        bedtime is a night light and stays as it is."""
+        s = self.state
+        if not s.get("scene_evening") or s.get("blackout") or (s.get("vacation") or {}).get("on") or self.vac_prev:
+            return out
+        holds = s.get("room_hold") or {}
+        room = {f["id"]: f.get("room") or self.MAIN_ROOM for f in self.fixtures}
+        scene = [i for i in out if i in self.held and not (holds.get(room.get(i)) or {}).get("sundown")]
+        if s.get("mode") == "direct" and s.get("home_scene"):
+            scene += [i for i in out if i not in self.held]
+        if not scene:
+            return out
+        sl, lt = s["sleep"], now_clock or time.localtime()
+        f, was = evening_factor(sl, lt), getattr(self, "ev", None)
+        night = lambda: min(1.0, sleep_colour(sl, 0.8)[1] / max(1.0, sleep_colour(sl, 0.0)[1]))
+        if f is None and was in ("lit", "over"):
+            self.evening_over = self.evening_over or was == "lit"
+            self.ev, f = "over", 0.0
+        elif f is None or was == "night" and sundown_phase(sl, lt)[0] in ("WAITING", "BEDTIME"):
+            self.ev, f = "night", night()
+        else:
+            self.ev = "lit"
+        return {i: tuple(c * f for c in v) if i in scene else v for i, v in out.items()}
 
     def _rooms(self, out):
         """The room sliders: one factor for every lamp of a room, so a lamp switched on later comes on like the others.

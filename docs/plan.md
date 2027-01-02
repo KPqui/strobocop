@@ -178,11 +178,11 @@ second apart by themselves.
 **Steps, each tried on the real lamps before the next:** 1. listening + the lanes. 2. the light rules. 3. track by
 track, by what is seen and heard. (Not yet heard: chords and parts on real music.)
 
-## Next: evening-following scenes, lamp ranges, motion (plan, waiting for a yes)
+## Evening-following scenes, lamp ranges (built in 0.76), motion (next)
 **1. A scene can follow the evening.** A switch "Follow the evening" beside the scenes on HOME. Colour and movement stay
 the scene's own; brightness follows Sundown's curve: full by day, dimming as the evening goes on, out at bedtime.
-Works for one room too. Data: one flag with the picked scene. Can fail: after bedtime a picked scene is dark; "Later
-tonight" moves it like Sundown.
+One switch for whatever scene is on, a single room's too. At bedtime the scene goes out and the lamps are Sundown's
+again; a scene picked after bedtime is a night light. "Later tonight" moves bedtime for it too. PC only so far.
 
 **2. One slider per lamp, two handles: lowest and highest.** Replaces "Usual brightness" (- / +) on HOME. Everything the
 app asks of a lamp lands between the two. Off stays off. The lowest counts for everyday light only, so shows can still

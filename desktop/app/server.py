@@ -878,6 +878,21 @@ FB = {"since": None, "dark": None}
 VAC_DARK_S = 3600         # VACATION on but everything switched off (ALL OFF on the way out): undone after this long
 
 
+def evening_over():
+    """Bedtime came while a scene was following the evening: back to SUNDOWN, which is dark now and returns tomorrow."""
+    st = ENGINE.state
+    st["room_hold"] = {r: h if h.get("sundown") else {"n": "Sundown", "sundown": True} for r, h in (st.get("room_hold") or {}).items()}
+    if st["mode"] == "direct" and st.get("home_scene"):
+        st["mode"], st["home_scene"], st["sleep"]["auto"] = "mood", None, True
+        ENGINE.direct_pick, ENGINE.hold, ENGINE.hold_mode = False, None, None
+    _dirty["t"] = time.perf_counter()
+    logt("bedtime: the scene went out, SUNDOWN again")
+    try:
+        asyncio.get_running_loop().create_task(broadcast({"type": "state", "state": ENGINE.state}))
+    except RuntimeError:
+        pass
+
+
 def hand_back(mode, why):
     """Safety net: the lamps go back to SUNDOWN by themselves."""
     st = getattr(ENGINE, "set", None)
@@ -1020,6 +1035,8 @@ async def ws_handler(request):
             op = m.get("op")
             if op in LIGHT_OPS or op == "set" and m["path"][0] in LIGHT_PATHS:
                 ENGINE.melting = None                        # picked by hand: no slow glide in the way
+                if op == "set" and m["path"][0] in ("mode", "direct", "home_scene", "room_hold", "scene_evening"):
+                    ENGINE.ev = None                         # a new pick: the evening counts for it afresh
                 if BOARD["has"]:
                     await board_back()
             if op == "set":
@@ -1363,7 +1380,9 @@ async def ws_handler(request):
                     patch["tint"] = max(0, min(100, int(m["tint"])))
                 if "gain" in m:                       # COLOUR BALANCE per lamp: [red, green, blue] in %
                     patch["gain"] = [max(30, min(100, int(x))) for x in list(m["gain"])[:3]]
-                if "trim" in m:                       # LEVEL per lamp: a lamp that is brighter in the room
+                if "low" in m:                        # the lamp's own range: never dimmer than this while lit (everyday light)
+                    patch["low"] = max(0, min(90, int(m["low"])))
+                if "trim" in m:                       # ... and never brighter than this
                     patch["trim"] = max(5, min(100, int(m["trim"])))
                 if "keep_level" in m:
                     patch["keep_level"] = max(1, min(100, int(m["keep_level"])))
@@ -1617,6 +1636,9 @@ async def show_loop(app):
                 if BOARD["has"] and ENGINE.newyear_running():
                     await board_back()                     # someone used the phone page: the countdown needs the lamps
             frame = boot_blend(safe_frame())
+            if ENGINE.evening_over:
+                ENGINE.evening_over = False
+                evening_over()
             if getattr(ENGINE, "rot_changed", False):          # ROTATION moved on: show the new look and colours
                 ENGINE.rot_changed = False
                 _dirty["t"] = time.perf_counter()
@@ -1856,7 +1878,7 @@ async def board_back():
 
 LIGHT_OPS = {"quick", "cook", "house", "hit", "follow_me", "go", "rot_go", "arr_go", "bed_now", "bed_shift", "preset", "sync", "vacation", "vac_preview", "set_cmd", "board_back", "newyear"}
 LIGHT_PATHS = {"mode", "direct", "rave", "mood", "sleep", "power", "lamp_off", "blackout", "vacation", "master", "boost", "home_scene", "work",
-               "room_level", "room_hold", "set_rooms"}
+               "room_level", "room_hold", "set_rooms", "scene_evening"}
 
 
 async def device_hello():

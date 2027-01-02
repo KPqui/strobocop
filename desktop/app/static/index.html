@@ -40,14 +40,20 @@ input[type=range]{width:100%;accent-color:var(--am);height:28px}
 #mstC{position:absolute;left:calc(17px + (100% - 34px) * .848 - 15px);top:50%;transform:translateY(-50%);width:30px;height:40px;padding:0;border:0;background:none;cursor:pointer}
 #mstC::before{content:"";position:absolute;left:13px;top:2px;width:4px;height:36px;border-radius:2px;background:#F3D3A0;opacity:.75}
 #mstC.at{pointer-events:none}#mstC.at::before{height:8px;top:-2px}
-.usual{display:flex;align-items:center;gap:8px;font-size:14px}.usual span{flex:1}.usual b{min-width:44px;text-align:center;font-weight:400}
-.usual button{width:44px;height:40px;border-radius:12px;border:1px solid #4A4256;background:#1D1C26;color:inherit;font-size:20px;cursor:pointer}
+.usual{display:flex;align-items:center;gap:10px;font-size:14px}.usual span{flex:0 0 32%;min-width:0}.usual b{min-width:72px;text-align:right;font-weight:400}
 /* touch: only the knob moves a slider; a finger anywhere else on it just scrolls the page */
 @media (pointer:coarse){input[type=range]{-webkit-appearance:none;appearance:none;background:none;height:40px;pointer-events:none}
 input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:#6B5A48}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;touch-action:pan-y;width:34px;height:34px;margin-top:-14px;border-radius:50%;border:6px solid #1B1822;background:var(--am)}
 input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:#6B5A48}
 input[type=range]::-moz-range-thumb{pointer-events:auto;touch-action:pan-y;width:24px;height:24px;border-radius:50%;border:6px solid #1B1822;background:var(--am)}}
+/* one bar, two handles (lowest and highest of a lamp): two ranges on top of each other, only their handles take a touch */
+.dual{position:relative;flex:1;height:44px}.dual::before,.dual i{content:"";position:absolute;left:0;right:0;top:19px;height:6px;border-radius:3px;background:#2E2A3A}.dual i{background:#C89B5A}
+.dual input[type=range]{position:absolute;inset:0;width:100%;height:44px;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
+.dual input[type=range]::-webkit-slider-runnable-track{height:44px;background:none}
+.dual input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;touch-action:pan-y;width:30px;height:30px;margin-top:7px;border-radius:50%;border:3px solid #16131C;background:#E9B872}
+.dual input[type=range]::-moz-range-track{background:none}
+.dual input[type=range]::-moz-range-thumb{pointer-events:auto;touch-action:pan-y;width:26px;height:26px;border-radius:50%;border:3px solid #16131C;background:#E9B872}
 select,input[type=number],input[type=time]{font:14px var(--mono);background:var(--lo);color:var(--am);border:1px solid var(--hi);border-radius:6px;padding:6px}
 .hide{display:none!important}
 .view{padding:16px 18px;display:flex;flex-direction:column;gap:16px}
@@ -321,6 +327,8 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
    </section>
    <section class="panel pScenes">
     <h3 class="serif">Scenes</h3>
+    <div class="rHead"><div><b>Follow the evening</b><p class="note" style="margin:4px 0 0">Scenes dim like Sundown and go out at bedtime. Their colour and movement stay.</p></div>
+     <button class="tog" id="hEve" aria-label="Scenes follow the evening on or off"><i></i></button></div>
     <div class="lbl2" style="margin:0">For</div>
     <div class="segH" id="hWho" role="group" aria-label="which rooms the next scene goes to"></div>
     <div class="scenes" id="hScenes"></div>
@@ -1472,14 +1480,21 @@ function homeBuild(){
      <button class="sb gold hide" data-hq="off">Back to normal</button>
     </div>
     ${hSetups(r).length ? `<div class="rBtns moods">${hSetups(r).map((su, k) => `<button class="sb mood" data-setup="${k}" title="${hEsc(su.n)}: ${su.on.length} lamp${su.on.length > 1 ? 's' : ''} on for ${(su.s || 7200) / 3600} h, the rest of the room out · tap again to end">${hEsc(su.n)}</button>`).join('')}</div>` : ''}
-    <details class="usualBox" data-usr="${hEsc(r)}" ${USUAL[r] ? 'open' : ''}><summary class="note" style="cursor:pointer;min-height:32px">Usual brightness of each lamp</summary>${CFG.fixtures.filter(f => (f.room || 'music') === r).map(f =>
-      `<div class="usual"><span>${hEsc(f.name || f.id)}</span><button data-us="${hEsc(f.id)}" data-d="-10" aria-label="${hEsc(f.name || f.id)} usually darker">&minus;</button><b id="us_${hEsc(f.id)}">${f.trim ?? 100}%</b><button data-us="${hEsc(f.id)}" data-d="10" aria-label="${hEsc(f.name || f.id)} usually brighter">+</button></div>`).join('')}</details>
+    <details class="usualBox" data-usr="${hEsc(r)}" ${USUAL[r] ? 'open' : ''}><summary class="note" style="cursor:pointer;min-height:32px">Lowest and highest of each lamp</summary>${CFG.fixtures.filter(f => (f.room || 'music') === r).map(f =>
+      `<div class="usual" data-rng="${hEsc(f.id)}"><span>${hEsc(f.name || f.id)}</span><div class="dual"><i></i><input type="range" min="0" max="100" step="5" value="${f.low || 0}" aria-label="${hEsc(f.name || f.id)} lowest"><input type="range" min="0" max="100" step="5" value="${f.trim ?? 100}" aria-label="${hEsc(f.name || f.id)} highest"></div><b></b></div>`).join('')}</details>
     <div class="rBtns moods">${hMoods(r).filter(m => !(r === 'kitchen' && m.k === 'read')).map(m => `<button class="sb mood" data-mood="${m.k}" data-s="${m.s || 0}" title="${hEsc(m.t)}">${hEsc(m.n)}</button>`).join('')}</div>
    </article>`).join('');
   $('hRooms').querySelectorAll('[data-usr]').forEach(d => d.ontoggle = () => { USUAL[d.dataset.usr] = d.open; });
-  $('hRooms').querySelectorAll('[data-us]').forEach(b => b.onclick = () => {
-    const f = CFG.fixtures.find(x => x.id === b.dataset.us); f.trim = Math.max(10, Math.min(100, (f.trim ?? 100) + +b.dataset.d));
-    $('us_' + f.id).textContent = f.trim + '%'; send({op:'fixture', id: f.id, trim: f.trim}); });
+  // one slider, two handles: the lamp works between them (the lowest never above 90, the two at least 5 apart)
+  $('hRooms').querySelectorAll('[data-rng]').forEach(row => {
+    const f = CFG.fixtures.find(x => x.id === row.dataset.rng), [lo, hi] = row.querySelectorAll('input'), bar = row.querySelector('i'), out = row.querySelector('b');
+    const show = () => { out.textContent = lo.value + '–' + hi.value + '%'; bar.style.left = lo.value + '%'; bar.style.right = (100 - hi.value) + '%'; };
+    const move = moved => { let a = Math.min(90, +lo.value), z = Math.max(10, +hi.value);
+      if (z - a < 5) { if (moved === lo) z = a + 5; else a = z - 5; }
+      lo.value = Math.max(0, a); hi.value = Math.min(100, z); show(); };
+    lo.oninput = () => move(lo); hi.oninput = () => move(hi);
+    lo.onchange = hi.onchange = () => { f.low = +lo.value; f.trim = +hi.value; send({op:'fixture', id: f.id, low: f.low, trim: f.trim}); };
+    show(); });
   $('hRooms').querySelectorAll('[data-mood]').forEach(b => b.onclick = () => {
     const room = b.closest('[data-hroom]').dataset.hroom, k = b.dataset.mood;
     if (k === 'cook') { send({op:'cook', room}); return; }
@@ -1528,6 +1543,7 @@ function homeBuild(){
     if ((S.direct || {}).rotation) set(['direct', 'rotation'], null);                  // a picked scene stays
     set(['home_scene'], sc.n); });
   $('hSceneOff').onclick = () => $('hScenes').querySelector('[data-hsc="0"]').click();
+  $('hEve').onclick = () => { set(['scene_evening'], !S.scene_evening); homeRender(); };
   $('hWho').innerHTML = [''].concat(hRooms()).map(r => `<button data-who="${hEsc(r)}">${r ? hEsc(hName(r)) : 'All'}</button>`).join('');
   $('hWho').querySelectorAll('[data-who]').forEach(b => b.onclick = () => { const r = b.dataset.who;
     if (!r) HOME.sel.clear(); else HOME.sel.has(r) ? HOME.sel.delete(r) : HOME.sel.add(r);
@@ -1621,6 +1637,7 @@ function homeRender(){
     b.classList.toggle('on', on); b.textContent = (on ? '✓ ' : '') + (r ? hName(r) : 'All'); });
   document.querySelectorAll('#hRooms [data-hlamp]').forEach(b => b.classList.toggle('off', !pw || (S.lamp_off || []).includes(b.dataset.hlamp)));
   $('hSunTog').classList.toggle('on', !!S.sleep.auto);
+  $('hEve').classList.toggle('on', !!S.scene_evening);
   document.querySelectorAll('#hScenes [data-hsc]').forEach(b => { const sc = HSCENES[+b.dataset.hsc];       // ticked rooms: what they all have
     b.classList.toggle('on', sel.length ? held.every(n => n === sc.n) : sc.sundown ? S.mode === 'mood' && !(S.vacation || {}).on : sc.n === hScene()); });
   { const no = S.mode !== 'direct' || !!(S.vacation || {}).on; $('hSceneOff').classList.toggle('hide', no);

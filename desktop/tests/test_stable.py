@@ -1572,3 +1572,49 @@ def test_another_app_may_follow_only_when_switched_on(start):
     body = json.loads(got.text)
     assert got.headers["Access-Control-Allow-Origin"] == "*" and body["t"] == 12.5 and body["kicks"] == [[1.0, 0.5]]
     assert body["tracks"][0]["colours"][0].startswith("#") and "secret" not in got.text
+
+
+def test_each_lamp_keeps_its_own_range(start):
+    s = start({"mode": "direct", "master": 100, "boost": 0})
+    en = s.ENGINE
+    en.state["direct"].update(assign={f["id"]: {"type": "colour", "colour": "#ff0000", "intensity": 100} for f in en.fixtures},
+                              motion={"type": "STILL"}, rotation=None)
+    a = en.fixtures[0]
+    a["low"], a["trim"] = 20, 60
+    red = lambda: en.frame()[a["id"]][0]
+    assert red() == pytest.approx(0.6 * 255, abs=1)                       # full lands on the highest
+    en.state["master"] = 10
+    assert red() == pytest.approx((0.2 + 0.4 * 0.1) * 255, abs=1)         # dim never goes under the lowest
+    en.state.update(power=False)
+    en.pw_env = {f["id"]: 0.0 for f in en.fixtures}
+    assert red() == 0                                                     # off stays off
+    en.state.update(power=True, master=10, mode="rave")
+    assert s.E.in_range((25.5, 0, 0), 0.0, 0.6)[0] == pytest.approx(0.06 * 255)      # a show may go below it
+    assert s.E.in_range((0, 0, 0), 0.2, 0.6) == (0, 0, 0)
+    assert s.E.in_range((1.0, 0, 0), 0.2, 0.6)[0] < 0.05 * 255           # fading to black ends in black
+
+
+def test_a_scene_follows_the_evening_and_goes_out_at_bedtime(start):
+    s = start({"mode": "direct", "master": 100, "boost": 0})
+    en = s.ENGINE
+    sl = en.state["sleep"]
+    sl.update(bedtime="23:00", auto=False)
+    at = lambda h, mi=0: time.struct_time((2027, 1, 13, h, mi, 0, 2, 13, 0), {"tm_gmtoff": 3600, "tm_zone": "CET"})
+    en.state.update(home_scene="Cosy", scene_evening=True)
+    en.state["direct"].update(assign={f["id"]: {"type": "colour", "colour": "#ff0000", "intensity": 100} for f in en.fixtures},
+                              motion={"type": "STILL"}, rotation=None)
+    red = lambda when: en.frame(when)[en.fixtures[0]["id"]][0]
+    noon, early, late = red(at(12)), red(at(17, 30)), red(at(22, 30))
+    assert noon == pytest.approx(255, abs=1) and early > late > 0 and early < noon + 1      # full by day, dimmer and dimmer
+    assert not en.evening_over
+    assert red(at(23, 30)) == 0 and en.evening_over                                         # out at bedtime ...
+    s.evening_over()
+    en.evening_over = False
+    assert en.state["mode"] == "mood" and en.state["sleep"]["auto"] and not en.state["home_scene"]      # ... and SUNDOWN again
+    en.state.update(mode="direct", home_scene="Cosy")
+    en.ev = None                                                                            # picked after bedtime
+    sl.update(auto=False, asleep=False)                                                     # (a pick on HOME wakes it):
+    night = red(at(1))
+    assert 0 < night < late + 60 and red(at(9)) == pytest.approx(night) and not en.evening_over    # a night light, and it stays
+    en.state["scene_evening"] = False
+    assert red(at(22, 30)) == pytest.approx(255, abs=1)                                     # switched off: the scene as it is

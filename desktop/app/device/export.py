@@ -29,7 +29,7 @@ def lamps(fixtures):
         else:
             no.append(f.get("name", f["id"]))
             continue
-        out[-1].update({k: f[k] for k in ("trim", "gain", "tint") if f.get(k) is not None}, room=f.get("room") or "music")
+        out[-1].update({k: f[k] for k in ("trim", "low", "gain", "tint") if f.get(k) is not None}, room=f.get("room") or "music")
     return out, no
 
 

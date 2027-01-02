@@ -71,13 +71,15 @@ def white(name):
 
 
 def fit(lamp, light):
-    """LEVEL and COLOUR BALANCE of this lamp, as set in STROBOCOP."""
+    """This lamp's range (lowest .. highest) and COLOUR BALANCE, as set in STROBOCOP."""
     level, rgb = light
     if len(rgb) > 3:
         return level, rgb[:3]                      # full light is full, whatever the lamp usually gives
     m = max(rgb)                               # the balance is for warm light only, see balance() in engine.py
     k = max(0, min(1, ((rgb[0] - rgb[2]) / m - 0.3) / 0.3)) if m else 0
-    return level * lamp.get("trim", 100) / 100, [c * (1 - k * (1 - g / 100)) for c, g in zip(rgb, lamp.get("gain") or (100, 100, 100))]
+    high = lamp.get("trim", 100)
+    low = min(lamp.get("low", 0), high) * min(1, level / 4)      # as in engine.py: a fade to black still ends in black
+    return low + (high - low) * level / 100 if level else 0, [c * (1 - k * (1 - g / 100)) for c, g in zip(rgb, lamp.get("gain") or (100, 100, 100))]
 
 
 def govee_packets(lamp, light):

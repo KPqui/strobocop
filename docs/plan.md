@@ -194,6 +194,11 @@ or wall switch always wins for a while. A room that never reported is never dark
 - Senses: WiZ SpaceSense. Needs 2 or more WiZ lamps in a room, 2 m apart, switched on per room in the WiZ app. People
   sitting still are often missed, so short times will be annoying: start with 20 minutes. A room with one lamp cannot
   sense; a small WiZ motion sensor there would fix that (bought only if wanted).
+- Why two: sensing happens on the radio path between two points, not in a lamp. The pair need not be a room: whatever is
+  grouped as a room in the WiZ app senses together (two lamps either side of a doorway make a tripwire). StroboCop keeps
+  its own rooms and decides which lamps light, one by one if wanted. Not tried yet.
+- Own sensing would need extra hardware: an ESP32 board that listens to the lamps' radio (CSI) and judges each
+  lamp-to-board path itself. Possible, unproven here, new firmware on a second board; only if the pairing falls short.
 - First, a check in the app: walk about and see which rooms report, and whether the WiZ app's own motion action fights
   StroboCop. Not known until tried on the real lamps. Only while the PC has the lamps; the M5Stack comes later.
 

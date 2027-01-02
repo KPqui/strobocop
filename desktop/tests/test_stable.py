@@ -712,6 +712,13 @@ def test_flick_of_the_wall_switch(start, monkeypatch):
     answers(5, "k2", "c")
     answers(1, "k1", "k2", "c")
     assert d.flipped == ["k1"]
+    d.flipped, b = [], d.bulbs["c"]
+    b.sent_p = {"state": False}                                                             # the corridor was told: off
+    answers(2, "k1", "k2", "c")                                                             # lit without a silence (WiZ app): no
+    assert d.flipped == []
+    answers(1.5, "k1", "k2")                                                                # flicked off and on quickly
+    answers(1, "k1", "k2", "c")
+    assert d.flipped == ["c"]
     d.flipped.clear()
     answers(20)                                                                             # router off, then all come back one by one
     answers(10, "c")

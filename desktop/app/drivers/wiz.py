@@ -180,6 +180,7 @@ def norm_mac(m):
 
 
 OFF_S = 3.0          # a bulb silent this long, while others answered, had its power cut (they are asked 25 times a second)
+QUICK_S = 0.8       # a shorter silence counts too if the lamp comes back lit although it was told to be off
 BOOT_WAIT = 3.0     # s after start: a bulb isn't told anything before its own state was read (or this passed)
 
 
@@ -230,6 +231,7 @@ class _Bulb:
         self.changed = asyncio.Event()
         self.sent_at = None          # monotonic time of the newest unanswered message
         self.last_reply = 0.0
+        self.back = -1e9             # when it last answered again after a short silence
         self.rtt = collections.deque(maxlen=200)
         self.status = "searching"
         self.sent_p = None           # what the bulb was last told
@@ -340,9 +342,14 @@ class WizDriver:
                 if now - self.heard > 1.5:
                     self.blind = now
                 self.heard = now
-                if now - self.t0 > 60 and now - b.last_reply > OFF_S and now - self.blind > 180:
+                if now - b.last_reply > QUICK_S:
+                    b.back = now
+                # a quick off and on at the wall: dark here, but back and lit (else the "off" is said again in a moment)
+                quick = (now - b.back < 3 and msg.get("method") == "getPilot" and res.get("state")
+                         and b.sent_p is not None and not b.sent_p.get("state"))
+                if now - self.t0 > 60 and now - self.blind > 180 and (now - b.last_reply > OFF_S or quick):
                     self.flipped.append(b.fx["id"])
-                    b.sent_p = None                      # it shows its own light now: say ours again
+                    b.sent_p, b.back = None, -1e9        # it shows its own light now: say ours again
                 b.last_reply = now
                 if b.seen is None and b.sent_p is None and msg.get("method") == "getPilot" and "state" in res:
                     b.seen = from_pilot(res)

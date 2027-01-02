@@ -35,22 +35,22 @@ FADE = 17                 # steps of 0.3 s (5 s): a lamp that changes by itself 
 TV = (1, 1, 1)            # a lamp with this colour plays TV: a new picture every few seconds
 SHOTS = ((30, (150, 175, 255)), (14, (120, 150, 255)), (48, (190, 205, 255)), (24, (255, 190, 130)), (40, (150, 175, 255)),
          (18, (255, 120, 80)), (34, (140, 220, 170)))
-SCENES = {"cosy": (55, (255, 146, 39)), "daylight": (100, (255, 219, 186)), "moonlight": (28, (61, 91, 255)),
-          "velvet": (24, (255, 23, 84)), "rouge": (40, (255, 8, 0))}                               # as on HOME in STROBOCOP (a test compares them)
+SCENES = {"cosy": (85, (255, 146, 39)), "daylight": (100, (255, 219, 186)), "moonlight": (76, (61, 91, 255)),
+          "velvet": (75, (255, 23, 84)), "rouge": (80, (255, 8, 0))}                               # as on HOME in STROBOCOP (a test compares them)
 # the Party and String lights of HOME, with their movements (a test compares them): level, colours, movement, its seconds
 # and depth in %. The box says about five steps a second (glide()); the lamps follow about six cleanly.
-MOVING = {"golden": (85, ((255, 154, 48), (255, 180, 90), (255, 122, 32)), "rotate", 90, 0),
-          "aperitivo": (80, ((255, 90, 40), (255, 160, 96), (255, 106, 72)), "rotate", 75, 0),
-          "cocktail": (70, ((255, 42, 24), (255, 138, 40), (255, 58, 72)), "rotate", 60, 0),
-          "bluehour": (75, ((24, 80, 255), (255, 154, 48)), "breathe", 24, 30),
-          "fairy": (75, ((255, 146, 39),), "twinkle", 9, 70),
-          "champagne": (90, ((255, 177, 110),), "twinkle", 5, 60),
-          "candle": (75, ((255, 154, 40), (255, 26, 8)), "twinkle", 8, 65),
-          "winter": (75, ((32, 64, 255), (255, 160, 48)), "twinkle", 10, 65),
-          "wandering": (75, ((255, 138, 32),), "wander", 30, 75),
-          "jewel": (80, ((255, 16, 48), (16, 192, 96), (24, 72, 255), (255, 160, 24), (144, 24, 224)), "twinkle", 7, 70),
-          "peacock": (80, ((0, 192, 160), (24, 56, 224), (128, 16, 200), (208, 16, 112)), "rotate", 24, 0),
-          "flash": (40, ((255, 138, 32),), "sparkle", 4, 100)}
+MOVING = {"golden": (95, ((255, 154, 48), (255, 180, 90), (255, 122, 32)), "rotate", 90, 0),
+          "aperitivo": (93, ((255, 90, 40), (255, 160, 96), (255, 106, 72)), "rotate", 75, 0),
+          "cocktail": (90, ((255, 42, 24), (255, 138, 40), (255, 58, 72)), "rotate", 60, 0),
+          "bluehour": (92, ((24, 80, 255), (255, 154, 48)), "breathe", 24, 30),
+          "fairy": (92, ((255, 146, 39),), "twinkle", 9, 70),
+          "champagne": (97, ((255, 177, 110),), "twinkle", 5, 60),
+          "candle": (92, ((255, 154, 40), (255, 26, 8)), "twinkle", 8, 65),
+          "winter": (92, ((32, 64, 255), (255, 160, 48)), "twinkle", 10, 65),
+          "wandering": (92, ((255, 138, 32),), "wander", 30, 75),
+          "jewel": (93, ((255, 16, 48), (16, 192, 96), (24, 72, 255), (255, 160, 24), (144, 24, 224)), "twinkle", 7, 70),
+          "peacock": (93, ((0, 192, 160), (24, 56, 224), (128, 16, 200), (208, 16, 112)), "rotate", 24, 0),
+          "flash": (65, ((255, 138, 32),), "sparkle", 4, 100)}
 # the movements HOME lays over a scene: how, seconds, depth % (a test compares them too)
 MOVES = {"breathing": ("breathe", 12, 45), "focus": ("focus", 40, 85), "golden": ("golden", 17, 65), "candle": ("candle", 1, 40),
          "tide": ("tide", 18, 70), "wander": ("wander", 30, 75), "twinkle": ("twinkle", 8, 70), "drift": ("drift", 40, 50),

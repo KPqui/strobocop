@@ -552,17 +552,17 @@ def test_sleep_timer_fades_one_room_and_stays_off():
 
 
 def test_scenes_look_as_in_strobocop_and_breathe_softly():
-    for name, want in (("cosy", [c * 0.55 for c in E.kelvin_rgb(2200)]), ("daylight", E.kelvin_rgb(4500)),
-                       ("moonlight", [c * 0.28 for c in (0x3D, 0x5B, 0xFF)]), ("velvet", [c * 0.35 for c in (0xB0, 0x10, 0x3A)]),
-                       ("rouge", [c * 0.40 for c in (0xFF, 0x08, 0x00)])):
+    for name, want in (("cosy", [c * 0.85 for c in E.kelvin_rgb(2200)]), ("daylight", E.kelvin_rgb(4500)),
+                       ("moonlight", [c * 0.76 for c in (0x3D, 0x5B, 0xFF)]), ("velvet", [c * 0.75 for c in (0xFF, 0x17, 0x54)]),
+                       ("rouge", [c * 0.80 for c in (0xFF, 0x08, 0x00)])):
         level, rgb = player.SCENES[name]
         assert [c * level / 100 for c in rgb] == pytest.approx(want, abs=3), name
     p = logic()
     p.do({"set": "cosy", "room": ""})
     p.do({"set": "breathe", "room": "0"})
     a = [p.wanted(p.hw.t + s)[0][0] for s in range(0, 60, 2)]
-    assert 45 <= min(a) < 50 and 60 < max(a) <= 63 and max(abs(x - y) for x, y in zip(a, a[1:])) <= 7
-    assert {p.wanted(p.hw.t + s)[3][0] for s in range(0, 60, 2)} == {55}
+    assert 72 <= min(a) < 76 and 94 < max(a) <= 97 and max(abs(x - y) for x, y in zip(a, a[1:])) <= 11
+    assert {p.wanted(p.hw.t + s)[3][0] for s in range(0, 60, 2)} == {85}
     p.do({"set": "auto", "room": ""})
     assert not p.breath
 

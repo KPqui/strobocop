@@ -79,6 +79,7 @@ def default_state():
         "room_level": {},         # per room, %: the slider on a room card, on every lamp of the room, lit or not (Engine._rooms)
         "work": {"ids": [], "level": 100, "kelvin": 3600},   # WORK LIGHT lamps: bright cooler white, out of every show
         "show_rooms": ["music"],
+        "move_amount": 100,       # HOME's movement strength, % of each movement's own depth
         "scene_evening": False,   # HOME scenes dim like SUNDOWN and go out at bedtime, colour and movement their own
         "set_rooms": ["music"],   # the rooms a recorded set or album plays in: its own choice, music room only unless picked
         "follow_on": False,       # another app on this PC (screen visuals) may follow the set or album: off unless switched on
@@ -1683,6 +1684,11 @@ class Engine:
             per = max(1.0, float(mo.get("period", 20)))
             step_len = max(0.2, float(mo.get("step_s", 1.0)))
         depth, spread = mo.get("depth", 40) / 100, math.radians(mo.get("spread", 90))
+        if dr.get("n") or self.state.get("home_scene"):          # a HOME scene: its movement as strong as HOME says
+            try:
+                depth = min(1.0, depth * max(0.0, float(self.state.get("move_amount", 100))) / 100)
+            except (TypeError, ValueError):
+                pass
         out = {}
         for i, f in enumerate(self.fixtures):
             rgb, lvl = base[i]

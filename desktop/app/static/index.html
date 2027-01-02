@@ -306,6 +306,7 @@ body.homeMode #waitBanner{display:none!important}   /* HOME says it in its first
    <section class="panel pMove">
     <div><h3 class="serif">Movement</h3><p class="note" style="margin:4px 0 0">On top of the scene that is on</p></div>
     <div class="scenes" id="hMoves"></div>
+    <label class="sl"><span>Strength</span><input type="range" id="hAmt" min="25" max="175" step="25" aria-label="how strong the movement is"></label>
     <div class="rHead" style="margin-top:4px"><span class="note" style="font-size:14px">Change colours by itself, every 4 minutes</span></div>
     <div class="segH" id="hRot"><button data-g="">Off</button><button data-g="Party">Party</button><button data-g="String lights">String lights</button></div>
     <p class="note hide" id="hMoveN" style="margin:0" role="status"></p>
@@ -1358,6 +1359,11 @@ const HMOVES = [
   {n:'Shifting focus', d:'some lamps sink while others rise', m:{type:'FOCUS', period:40, depth:85}},
   {n:'Golden drift', d:'slow waves that never repeat', m:{type:'GOLDEN', period:17, depth:65}},
   {n:'Candlelight', d:'a soft, restless shimmer', m:{type:'CANDLE', depth:40}},
+  {n:'Slow tide', d:'one wave rolls through the room', m:{type:'BREATHE', period:18, depth:70, spread:360}},
+  {n:'Travelling light', d:'one glow goes from lamp to lamp', m:{type:'WANDER', period:30, depth:75}},
+  {n:'Twinkle', d:'each lamp in its own time', m:{type:'TWINKLE', period:8, depth:70}},
+  {n:'Colour drift', d:'the colour sways around itself', m:{type:'DRIFT', period:40, depth:50, spread:90}},
+  {n:'Sparkle', d:'now and then one lamp flares', m:{type:'SPARKLE', period:3, depth:90}},
 ];
 const HSCENES = [
   {n:'Sundown', d:'the evening curve, our default', bg:'linear-gradient(135deg,#3A2A16,#1A1410)', bd:'#C89B5A', tx:'#F3D3A0', sundown: true},
@@ -1424,7 +1430,7 @@ const sceneAssign = sc => Object.fromEntries(CFG.fixtures.map((f, i) => [f.id, s
 function hSundown(){ set(['home_scene'], null); set(['mode'], 'mood'); set(['sleep', 'auto'], true); }
 // WHICH ROOMS the next pick goes to: All, or the ticked ones. A ticked room keeps its own light (room_hold, Engine._holds)
 const hPicked = () => { const all = hRooms(), p = all.filter(r => HOME.sel.has(r)); return p.length < all.length ? p : []; };   // [] = all
-const hMotion = sc => Object.assign({}, S.direct.motion || {}, hMove().m || (sc || {}).motion || {type: 'STILL'});
+const hMotion = sc => Object.assign({}, S.direct.motion || {}, {spread: 90}, hMove().m || (sc || {}).motion || {type: 'STILL'});
 function hHold(rooms, h){ const o = Object.assign({}, S.room_hold); rooms.forEach(r => o[r] = h); set(['room_hold'], o); }
 function hOwn(rooms){ const ids = rooms.flatMap(hIds), work = (S.work || {}).ids || [];     // nothing older hides the new pick
   hFree(); send({op:'quick', ids, off: true});
@@ -1539,11 +1545,12 @@ function homeBuild(){
     Object.assign(assign, sceneAssign(sc));
     if ((S.lamp_off || []).length) set(['lamp_off'], []);
     // a scene is exactly its own light: a movement left over from ADVANCED made Daylight drift to a cold blue-white
-    set(['mode'], 'direct'); set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, hMove().m || sc.motion || {type: 'STILL'})); set(['direct', 'assign'], assign);
+    set(['mode'], 'direct'); set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, {spread: 90}, hMove().m || sc.motion || {type: 'STILL'})); set(['direct', 'assign'], assign);
     if ((S.direct || {}).rotation) set(['direct', 'rotation'], null);                  // a picked scene stays
     set(['home_scene'], sc.n); });
   $('hSceneOff').onclick = () => $('hScenes').querySelector('[data-hsc="0"]').click();
   $('hEve').onclick = () => { set(['scene_evening'], !S.scene_evening); homeRender(); };
+  $('hAmt').oninput = e => set(['move_amount'], +e.target.value);
   $('hWho').innerHTML = [''].concat(hRooms()).map(r => `<button data-who="${hEsc(r)}">${r ? hEsc(hName(r)) : 'All'}</button>`).join('');
   $('hWho').querySelectorAll('[data-who]').forEach(b => b.onclick = () => { const r = b.dataset.who;
     if (!r) HOME.sel.clear(); else HOME.sel.has(r) ? HOME.sel.delete(r) : HOME.sel.add(r);
@@ -1558,7 +1565,7 @@ function homeBuild(){
       if (!own.length) { $('hMoveN').textContent = 'Saved. It starts with the next scene you pick for these rooms.'; $('hMoveN').classList.remove('hide'); }
       homeRender(); return; }
     if (S.mode !== 'direct' || (S.vacation || {}).on) { $('hMoveN').textContent = 'Saved. It starts with the next scene you pick (Sundown and music shows move by themselves).'; $('hMoveN').classList.remove('hide'); }
-    else set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, m.m || (HSCENES.find(s => s.n === S.home_scene) || {}).motion || {type: 'STILL'}));
+    else set(['direct', 'motion'], Object.assign({}, S.direct.motion || {}, {spread: 90}, m.m || (HSCENES.find(s => s.n === S.home_scene) || {}).motion || {type: 'STILL'}));
     homeRender(); });
   $('hRot').querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
     const list = HSCENES.filter(s => s.g === b.dataset.g && !s.solo);     // solo: nothing without its movement
@@ -1642,10 +1649,12 @@ function homeRender(){
     b.classList.toggle('on', sel.length ? held.every(n => n === sc.n) : sc.sundown ? S.mode === 'mood' && !(S.vacation || {}).on : sc.n === hScene()); });
   { const no = S.mode !== 'direct' || !!(S.vacation || {}).on; $('hSceneOff').classList.toggle('hide', no);
     const now = no ? (hMove().m || {}).type : ((S.direct || {}).motion || {}).type || 'STILL', g = !no && ((S.direct || {}).rotation || {}).group || '';
-    const at = Math.max(0, HMOVES.findIndex(m => m.m && m.m.type === now));
+    const cur = no ? hMove().m || {} : (S.direct || {}).motion || {};
+    const at = Math.max(0, HMOVES.findIndex(m => m.m && m.m.type === now && (m.m.period === undefined || m.m.period === cur.period)));
     document.querySelectorAll('#hMoves [data-mv]').forEach(b => b.classList.toggle('on', +b.dataset.mv === at));
     document.querySelectorAll('#hRot [data-g]').forEach(b => b.classList.toggle('on', b.dataset.g === g));
-    if (!no) $('hMoveN').classList.add('hide'); }
+    if (!no) $('hMoveN').classList.add('hide');
+    if (document.activeElement !== $('hAmt')) $('hAmt').value = S.move_amount ?? 100; }
   { const rave = S.mode === 'rave', ro = S.rave.rotate || {};
     $('hShow').textContent = rave ? 'Stop' : 'Start';
     $('hPartyNote').textContent = rave ? 'Playing · ' + (S.rave.preset || '') : 'They listen and change look by themselves';

@@ -618,6 +618,44 @@ def test_party_and_string_lights_on_the_board_are_as_on_home():
         assert int(want.group(1) or want.group(2)) == level, key
 
 
+def test_the_boards_movements_are_those_of_home_and_can_be_laid_over_a_scene(tmp_path, monkeypatch):
+    page = (Path(player.__file__).parent.parent / "static" / "index.html").read_text(encoding="utf-8")
+    names = {"breathing": "Breathing", "focus": "Shifting focus", "golden": "Golden drift", "candle": "Candlelight",
+             "tide": "Slow tide", "wander": "Travelling light", "twinkle": "Twinkle", "drift": "Colour drift", "sparkle": "Sparkle"}
+    assert set(names) == set(player.MOVES)
+    for key, name in names.items():
+        line = page[page.index(f"{{n:'{name}', d:"):].split("\n")[0]
+        got = dict(re.findall(r"(period|depth):(\d+)", line))
+        how, per, depth = player.MOVES[key]
+        assert int(got["depth"]) == depth and (key in ("candle", "sparkle") or int(got["period"]) == per), key
+    monkeypatch.chdir(tmp_path)
+    p = logic()
+    now = [0.0]
+    p.hw.uptime = lambda: now[0]
+    p.do({"set": "cosy", "room": ""})
+    still = p.wanted(p.hw.now())
+    for key in player.MOVES:
+        p.do({"move": key})
+        seen = set()
+        for k in range(120):
+            now[0] = k * 0.9
+            seen.add(str(p.wanted(p.hw.now())))
+        assert len(seen) > 3 and p.lively(0), key
+
+    def swing():
+        lows = []
+        for k in range(120):
+            now[0] = k * 0.9
+            lows.append(min(x[0] for x in p.wanted(p.hw.now())))
+        return still[0][0] - min(lows)
+    p.do({"move": "breathing"})
+    usual = swing()
+    p.do({"amount": "175"})
+    assert swing() > 1.5 * usual and p.state()["amount"] == 175          # STRENGTH moves it more
+    p.do({"move": ""})
+    assert p.wanted(p.hw.now()) == still and (tmp_path / "move.txt").read_text() == "- 175"
+
+
 def test_a_moving_scene_moves_on_the_board():
     p = logic()
     now = [0.0]

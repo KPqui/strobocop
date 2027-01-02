@@ -51,6 +51,10 @@ MOVING = {"golden": (85, ((255, 154, 48), (255, 180, 90), (255, 122, 32)), "rota
           "jewel": (80, ((255, 16, 48), (16, 192, 96), (24, 72, 255), (255, 160, 24), (144, 24, 224)), "twinkle", 7, 70),
           "peacock": (80, ((0, 192, 160), (24, 56, 224), (128, 16, 200), (208, 16, 112)), "rotate", 24, 0),
           "flash": (40, ((255, 138, 32),), "sparkle", 4, 100)}
+# the movements HOME lays over a scene: how, seconds, depth % (a test compares them too)
+MOVES = {"breathing": ("breathe", 12, 45), "focus": ("focus", 40, 85), "golden": ("golden", 17, 65), "candle": ("candle", 1, 40),
+         "tide": ("tide", 18, 70), "wander": ("wander", 30, 75), "twinkle": ("twinkle", 8, 70), "drift": ("drift", 40, 50),
+         "sparkle": ("sparkle", 4, 90)}
 STEP = 30                 # s: in an effect every lamp moves on to the next colour this often
 EFFECTS = {"embers": ((255, 60, 0), (255, 110, 20), (200, 16, 0)), "sea": ((0, 60, 255), (0, 200, 180), (0, 20, 200)),
            "night": ((122, 0, 255), (255, 0, 96), (0, 60, 255))}
@@ -155,25 +159,45 @@ def far_apart(a, b):
     return abs(a[0] - b[0]) > 8 or bool(a[0] and b[0]) and max([abs(p - q) for p, q in zip(a[1], b[1])]) > 60
 
 
-def moving(name, level, i, n, t):
-    """(level, colour) of lamp i of n in a moving scene at time t (seconds): the maths of engine.py's movements."""
-    _, cols, move, per, depth = MOVING[name]
-    rgb, k, d = cols[i % len(cols)], 1.0, depth / 100
-    if move == "rotate":                   # the colours travel from lamp to lamp
+def turned(rgb, deg):
+    """The colour turned round the colour circle by deg; white stays white."""
+    hi, lo = max(rgb), min(rgb)
+    if hi == lo:
+        return rgb
+    r, g, b = rgb
+    h = ((g - b) / (hi - lo) if hi == r else (b - r) / (hi - lo) + 2 if hi == g else (r - g) / (hi - lo) + 4) + deg / 60
+    return tuple([round(lo + (hi - lo) * max(0, min(1, abs((h + q) % 6 - 3) - 1))) for q in (0, 4, 2)])
+
+
+def moving(how, per, depth, cols, level, i, n, t):
+    """(level, colour) of lamp i of n under a movement at time t (seconds): the maths of engine.py's movements."""
+    rgb, k, d = cols[i % len(cols)], 1.0, min(1, depth / 100)
+    w = 2 * math.pi * t / per
+    if how == "rotate":                    # the colours travel from lamp to lamp
         pos = (t / per * n + i) % n
         j, x = int(pos), pos - int(pos)
         x = x * x * (3 - 2 * x)
         a, b = cols[j % len(cols)], cols[(j + 1) % n % len(cols)]
         rgb = tuple([round(p + (q - p) * x) for p, q in zip(a, b)])
-    elif move == "breathe":
-        k = 1 - d * 0.5 * (1 - math.sin(2 * math.pi * t / per - i * 0.8))
-    elif move == "twinkle":                # every lamp softly up and down in its own time
-        k = 1 - d * (0.5 - 0.5 * math.sin(2 * math.pi * t / (per * (0.7 + 0.6 * (i * 0.618 % 1))) + i * 2.4))
-    elif move == "wander":                 # one glow goes from lamp to lamp
+    elif how in ("breathe", "tide"):       # all swell together, or one wave rolls through
+        k = 1 - d * 0.5 * (1 - math.sin(w - i * (2 * math.pi / n if how == "tide" else 0.2)))
+    elif how == "twinkle":                 # every lamp softly up and down in its own time
+        k = 1 - d * (0.5 - 0.5 * math.sin(w / (0.7 + 0.6 * (i * 0.618 % 1)) + i * 2.4))
+    elif how == "wander":                  # one glow goes from lamp to lamp
         away = abs((t / per * n - i + n / 2) % n - n / 2)
         k = 1 - d + d * max(0.0, 1 - away / 2) ** 2
+    elif how == "focus":                   # some lamps sink while others rise
+        v = min(1.0, max(0.0, math.sin(w + 2 * math.pi * (i * 0.618 % 1)) * 1.7 + 0.5))
+        k = 1 - d * (1 - v * v * (3 - 2 * v))
+    elif how == "golden":                  # two waves in the golden ratio: it never repeats
+        k = 1 - d * 0.5 * (1 - (math.sin(w + i * 2.4) + math.sin(w / 1.618 + i * 3.9)) / 2)
+    elif how == "candle":                  # a restless shimmer, slower than on the PC: the box speaks once a second
+        x = t * 0.7
+        k = 1 - d * 0.5 * (1 - (math.sin(x * 2.3 + i * 5.1) * math.sin(x * 3.7 + i * 1.7) + 0.5 * math.sin(x * 6.1 + i * 2.9)) / 1.5)
+    elif how == "drift":                   # the colour sways around itself
+        rgb = turned(rgb, 60 * d * math.sin(w - i * 0.5))
     elif i == int(int(t / per) * 0.618034 % 1 * n) and t % per < 1.5:     # sparkle: now and then one lamp flares
-        return 100, (255, 215, 160)
+        return round(level + (100 - level) * d), tuple([round(c + (x - c) * d) for c, x in zip(rgb, (255, 215, 160))])
     return max(1, round(level * k)), rgb
 
 
@@ -317,6 +341,9 @@ class Player:
         self.away = read("away.flag") is not None                   # VACATION instead of SUNDOWN
         self.eve = read("eve.flag") is not None                     # scenes dim with the evening and go out at bedtime
         self.nights = set()                    # lamps given a scene after bedtime: a night light, as it is
+        how = (read("move.txt") or "- 100").split()
+        self.move = how[0] if how[0] in MOVES else ""        # the movement laid over whatever scene is on
+        self.amount = max(25, min(175, int(how[1])))         # and how strong movements are, %
         self.top = (None, 0, 1)                # (the evening, when it is brightest, how bright)
         self.tonight = self.moved(read("tonight.txt", "")) or (0, 0, 0, 0)
         self.untold = False                    # tonight was moved here and the PC doesn't know yet
@@ -473,11 +500,18 @@ class Player:
                     level = max(1, round(level * k))
                 if i in self.breath:           # up and down by a seventh in 14 s, every lamp a little later than the one before
                     level = max(1, min(100, round(level * (1 + 0.14 * math.sin(now * 0.449 + i * 0.8)))))
-                if name in MOVING:
-                    out.append(moving(name, level, i, len(self.lamps), self.hw.uptime()))
+                if name in MOVING or self.move and (name in SCENES or fx):
+                    how, per, depth = MOVES[self.move] if self.move else MOVING[name][2:]
+                    cols = MOVING[name][1] if name in MOVING else (fx[(now // STEP + i) % len(fx)],) if fx else (SCENES[name][1],)
+                    out.append(moving(how, per, depth * self.amount / 100, cols, level, i, len(self.lamps), self.hw.uptime()))
                     continue
                 out.append((level, fx[(now // STEP + i) % len(fx)] if fx else COLOURS.get(name) or name in SCENES and SCENES[name][1] or white(name) or full_strength(name)))
         return out
+
+    def lively(self, i):
+        """Is this lamp's light moving?"""
+        o = self.own.get(i)
+        return bool(o and o[0] and (o[1] in MOVING or self.move and (o[1] in SCENES or o[1] in EFFECTS)))
 
     def dim(self, now, i):
         """As evening_factor() in engine.py: what is left of lamp i's scene, 1 by day, down SUNDOWN's evening; None = lights
@@ -576,6 +610,14 @@ class Player:
                 self.hw.tell_pc("back")
                 self.step_back()               # at once; if the PC is off after all, this runs out
             return
+        if "move" in a or "amount" in a:       # settings of this box too
+            if "move" in a:
+                self.move = a["move"] if a["move"] in MOVES else ""
+            if "amount" in a:
+                self.amount = max(25, min(175, int(a["amount"])))
+            write("move.txt", "%s %d" % (self.move or "-", self.amount))
+            self.taps += 1
+            return
         if "eve" in a:                         # a setting of this box: it takes no lamps from the PC
             self.eve = a["eve"] == "1"
             if self.eve:
@@ -668,7 +710,7 @@ class Player:
         for r in self.rooms:
             lamps = [dict(self.shown(i, want[i]), id=i, name=l["name"]) for i, l in enumerate(self.lamps) if l.get("room") == r]
             rooms.append(dict(lamps[0], name=r, lamps=lamps, miss=sum([x["miss"] for x in lamps]), wait=sum([x["wait"] for x in lamps])))
-        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "eve": self.eve, "on": self.on, "rooms": rooms, "bed": self.off_at(self.hw.now()),
+        return {"pc": self.pc_here(), "took": self.took, "away": self.away, "eve": self.eve, "move": self.move, "amount": self.amount, "on": self.on, "rooms": rooms, "bed": self.off_at(self.hw.now()),
                 "next": self.next_light(), "clock": self.clock != "saved", "pcip": getattr(self.hw, "pc_ip", None)}
 
     def next_light(self):
@@ -684,7 +726,7 @@ class Player:
     async def soften(self, todo, n):
         """Lamps that change by themselves get there in 5 s. False = somebody else has the lamps now."""
         way = {i: (self.told[i][0], light) for i, light in todo if i in self.told and i not in self.fails and light not in SHOTS
-               and far_apart(self.told[i][0], light) and self.own.get(i, (0, None))[1] not in MOVING}     # (movement is meant)
+               and far_apart(self.told[i][0], light) and not self.lively(i)}     # (movement is meant)
         at_once = [x for x in todo if x[0] not in self.told and x[0] not in self.fails]
         if way and at_once:                    # set by hand: they don't wait for the others' fade
             await self.tell_wiz(at_once)
@@ -871,7 +913,7 @@ class Player:
                 if n == self.taps:
                     self.picked = set()
             self.show()
-            lively = any([o[0] and o[1] in MOVING for o in self.own.values()]) or self.away and TV in [x[1] for x in self.plan.state.values()]
+            lively = any([self.lively(i) for i in self.own]) or self.away and TV in [x[1] for x in self.plan.state.values()]
             await self.pause(1 if lively else 2 if self.breath else 5)
 
     def flipped(self, i):

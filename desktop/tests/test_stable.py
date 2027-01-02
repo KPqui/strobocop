@@ -1618,3 +1618,21 @@ def test_a_scene_follows_the_evening_and_goes_out_at_bedtime(start):
     assert 0 < night < late + 60 and red(at(9)) == pytest.approx(night) and not en.evening_over    # a night light, and it stays
     en.state["scene_evening"] = False
     assert red(at(22, 30)) == pytest.approx(255, abs=1)                                     # switched off: the scene as it is
+
+
+def test_movement_strength_moves_a_home_scene_more(start, monkeypatch):
+    s = start({"mode": "direct", "master": 100, "boost": 0})
+    en, now = s.ENGINE, [0.0]
+    monkeypatch.setattr(s.E.time, "perf_counter", lambda: now[0])
+    en.state.update(home_scene="Cosy")
+    en.state["direct"].update(assign={f["id"]: {"type": "colour", "colour": "#ff0000", "intensity": 100} for f in en.fixtures},
+                              motion={"type": "BREATHE", "period": 12, "depth": 45, "spread": 70}, rotation=None)
+
+    def dip(amount):
+        en.state["move_amount"] = amount
+        seen = []
+        for k in range(120):
+            now[0] = en.t0 + k / 10
+            seen.append(en._direct()[en.fixtures[0]["id"]][0])
+        return max(seen) - min(seen)
+    assert dip(25) < dip(100) < dip(175)
